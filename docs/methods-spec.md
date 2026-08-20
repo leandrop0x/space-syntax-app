@@ -254,7 +254,7 @@ Desktop CI harness: for a given segment map (DXF/GML + unlinks), run depthmapXcl
 
 1. **Synthetic fixtures:** regular grid, grid+diagonal, single roundabout, dual-carriageway pair — hand-computed expected topology after cleaning (unit tests for §6).
 2. **A GB city area** covered by Space Syntax OpenMapping: run the full pipeline (S2→S8) and compare NACH/NAIN rankings against the published OpenMapping values. Advisory target (different source data vintage + ruleset): Spearman ≥ 0.9 on NACH R2000 within the study area. Investigate systematic divergence.
-3. **Metro Manila suburban pin** (project owner's locality — coordinates to be supplied; explicitly **not** Intramuros, whose colonial grid is unrepresentative): full-pipeline smoke test + the data-quality stress case (gated subdivisions, service roads, heavy OSM variance). No numeric oracle exists here; acceptance = cleaning audit review + all engine tests green on the produced segment map.
+3. **Metro Manila suburban pin — Ayala Alabang area, Muntinlupa: 14.4059 N, 121.0237 E** (explicitly **not** Intramuros, whose colonial grid is unrepresentative). Full-pipeline smoke test + the data-quality stress case: the pin sits in Metro Manila's largest gated village, so it exercises R4.1 (private/gated network detection and reporting) directly, plus cul-de-sac preservation, service roads, and heavy OSM variance. No numeric oracle exists here; acceptance = cleaning audit review + all engine tests green on the produced segment map.
 
 ### 12.4 Performance benchmark protocol
 
