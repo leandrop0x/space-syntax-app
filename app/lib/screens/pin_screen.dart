@@ -116,7 +116,9 @@ class _PinScreenState extends State<PinScreen> {
     return Scaffold(
       backgroundColor: _bg,
       body: SafeArea(
-        child: Padding(
+        child: Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const SizedBox(height: 24),
@@ -182,6 +184,7 @@ class _PinScreenState extends State<PinScreen> {
             ),
           ]),
         ),
+        )),
       ),
     );
   }

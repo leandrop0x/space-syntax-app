@@ -1,5 +1,8 @@
-// Results map: custom-painted segment network with pinch zoom, measure/radius
-// toggles, and tap-to-inspect. Rendering is vector at every zoom by design.
+// Results map with adaptive layout (mockups 05/06):
+//  - compact portrait: full-bleed map, floating controls, bottom detail sheet
+//  - wide (>= 700 pt: iPad any orientation, iPhone landscape): docked left
+//    sidebar with controls + detail; the map keeps the full remaining canvas.
+// Rendering is custom-painted vector at every zoom.
 
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -11,6 +14,7 @@ const _surface = Color(0xFF161B22);
 const _border = Color(0xFF232A33);
 const _text = Color(0xFFEDF1F6);
 const _dim = Color(0xFF8B95A3);
+const _wideBreakpoint = 700.0;
 
 class ResultsScreen extends StatefulWidget {
   final StudyResults results;
@@ -27,73 +31,48 @@ class _ResultsScreenState extends State<ResultsScreen> {
   bool showNames = false;
   SegmentResult? selected;
   final _transform = TransformationController();
+  Size _mapSize = Size.zero;
 
   String get key => '${measure}_R$radius';
 
   @override
   Widget build(BuildContext context) {
-    final res = widget.results;
-    final classes = res.quantileClasses(key);
-    return Scaffold(
-      backgroundColor: _bg,
-      body: Stack(children: [
-        Positioned.fill(
-          child: GestureDetector(
-            onTapUp: (d) => _handleTap(d.localPosition, context.size ?? Size.zero),
-            child: InteractiveViewer(
-              transformationController: _transform,
-              maxScale: 40,
-              minScale: 0.5,
-              child: CustomPaint(
-                size: Size.infinite,
-                painter: _NetworkPainter(res, classes, selected, showNames),
-              ),
-            ),
-          ),
-        ),
-        SafeArea(
-          child: Column(children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Row(children: [
-                _circleButton(Icons.arrow_back, () => Navigator.of(context).pop()),
-                const Spacer(),
-                _segmented(),
-                const Spacer(),
-                _circleButton(showNames ? Icons.label : Icons.label_off,
-                    () => setState(() => showNames = !showNames)),
-              ]),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 40,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                children: [
-                  for (final r in widget.results.radii)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: _chip('R$r', r == radius, () => setState(() => radius = r)),
-                    ),
-                ],
-              ),
-            ),
-          ]),
-        ),
-        Positioned(left: 16, bottom: selected == null ? 24 : 190, child: _legend()),
-        if (selected != null)
-          Positioned(left: 0, right: 0, bottom: 0, child: _detailSheet(selected!)),
-      ]),
-    );
+    return LayoutBuilder(builder: (context, constraints) {
+      final wide = constraints.maxWidth >= _wideBreakpoint;
+      return Scaffold(
+        backgroundColor: wide ? const Color(0xFF10141A) : _bg,
+        body: wide ? _buildWide(context) : _buildCompact(context),
+      );
+    });
   }
 
-  void _handleTap(Offset screenPos, Size size) {
+  // ---------- shared map ----------
+
+  Widget _map() {
+    final classes = widget.results.quantileClasses(key);
+    return LayoutBuilder(builder: (context, c) {
+      _mapSize = Size(c.maxWidth, c.maxHeight);
+      return GestureDetector(
+        onTapUp: (d) => _handleTap(d.localPosition),
+        child: InteractiveViewer(
+          transformationController: _transform,
+          maxScale: 40,
+          minScale: 0.5,
+          child: CustomPaint(
+            size: _mapSize,
+            painter: _NetworkPainter(widget.results, classes, selected, showNames),
+          ),
+        ),
+      );
+    });
+  }
+
+  void _handleTap(Offset screenPos) {
     final res = widget.results;
     final scene = _transform.toScene(screenPos);
-    final fit = _NetworkPainter.fitFor(res, size);
+    final fit = _NetworkPainter.fitFor(res, _mapSize);
     SegmentResult? best;
-    var bestD = 14.0 / _transform.value.getMaxScaleOnAxis(); // touch slop in scene px
+    var bestD = 14.0 / _transform.value.getMaxScaleOnAxis();
     for (final s in res.segments) {
       if (!s.inStudy) continue;
       for (var i = 0; i + 1 < s.pts.length; i++) {
@@ -118,13 +97,166 @@ class _ResultsScreenState extends State<ResultsScreen> {
     return (p - (a + ab * t)).distance;
   }
 
+  // ---------- compact portrait ----------
+
+  Widget _buildCompact(BuildContext context) {
+    return Stack(children: [
+      Positioned.fill(child: _map()),
+      SafeArea(
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Row(children: [
+              _circleButton(Icons.arrow_back, () => Navigator.of(context).pop()),
+              const Spacer(),
+              _segmented(),
+              const Spacer(),
+              _circleButton(showNames ? Icons.label : Icons.label_off,
+                  () => setState(() => showNames = !showNames)),
+            ]),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 40,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              children: [
+                for (final r in widget.results.radii)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: _chip('R$r', r == radius, () => setState(() => radius = r)),
+                  ),
+              ],
+            ),
+          ),
+        ]),
+      ),
+      Positioned(left: 16, bottom: selected == null ? 24 : 200, child: _legend()),
+      if (selected != null)
+        Positioned(left: 0, right: 0, bottom: 0, child: _detailSheet(selected!)),
+    ]);
+  }
+
+  // ---------- wide: docked sidebar (mockup 05) ----------
+
+  Widget _buildWide(BuildContext context) {
+    final w = MediaQuery.of(context).size.width;
+    final sidebarW = math.min(380.0, math.max(300.0, w * 0.32));
+    return SafeArea(
+      child: Row(children: [
+        SizedBox(
+          width: sidebarW,
+          child: Container(
+            decoration: const BoxDecoration(
+                border: Border(right: BorderSide(color: _border))),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                _circleButton(Icons.arrow_back, () => Navigator.of(context).pop()),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('Study results',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: _text)),
+                    Text(widget.place,
+                        style: const TextStyle(
+                            fontSize: 12, fontFamily: 'monospace', color: _dim)),
+                  ]),
+                ),
+                _circleButton(showNames ? Icons.label : Icons.label_off,
+                    () => setState(() => showNames = !showNames)),
+              ]),
+              const SizedBox(height: 16),
+              SizedBox(width: double.infinity, child: Center(child: _segmented())),
+              const SizedBox(height: 16),
+              const Text('Radius', style: TextStyle(fontSize: 13, color: _dim)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final r in widget.results.radii)
+                  _chip('R$r', r == radius, () => setState(() => radius = r)),
+              ]),
+              const SizedBox(height: 16),
+              Row(children: [
+                Expanded(
+                  child: Container(
+                    height: 6,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(3),
+                      gradient: const LinearGradient(colors: _ramp),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Text('LOW - HIGH',
+                    style: TextStyle(
+                        fontSize: 9.5, fontFamily: 'monospace', color: _dim, letterSpacing: 1)),
+              ]),
+              const SizedBox(height: 16),
+              if (selected != null) _detailCard(selected!),
+              const Spacer(),
+              Text(
+                '${widget.results.inStudyCount} segments in study area\nvehicular graph - tulip 1024',
+                style: const TextStyle(
+                    fontSize: 11.5, fontFamily: 'monospace', color: _dim, height: 1.5),
+              ),
+            ]),
+          ),
+        ),
+        Expanded(child: ClipRect(child: Container(color: _bg, child: _map()))),
+      ]),
+    );
+  }
+
+  Widget _detailCard(SegmentResult s) {
+    final pct = widget.results.percentile(s, key);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: _surface,
+        border: Border.all(color: _border),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Text(s.name ?? '(unnamed ${s.highway})',
+                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: _text)),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+                color: const Color(0xFFE8A28A), borderRadius: BorderRadius.circular(6)),
+            child: Text('${pct.toStringAsFixed(0)}th pct',
+                style: const TextStyle(fontSize: 10.5, fontFamily: 'monospace', color: _bg)),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        Text('$key ${(s.values[key] ?? 0).toStringAsFixed(3)} - ${s.lengthM.toStringAsFixed(0)} m',
+            style: const TextStyle(fontSize: 12, fontFamily: 'monospace', color: Color(0xFF9AA5B2))),
+        const SizedBox(height: 10),
+        Wrap(spacing: 14, runSpacing: 6, children: [
+          for (final r in widget.results.radii)
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('R$r', style: const TextStyle(fontSize: 9.5, fontFamily: 'monospace', color: _dim)),
+              Text((s.values['${measure}_R$r'] ?? 0).toStringAsFixed(3),
+                  style: const TextStyle(fontSize: 12.5, fontFamily: 'monospace', color: _text)),
+            ]),
+        ]),
+      ]),
+    );
+  }
+
+  // ---------- shared widgets ----------
+
   Widget _circleButton(IconData icon, VoidCallback onTap) => InkWell(
         onTap: onTap,
         child: Container(
           width: 44,
           height: 44,
           decoration: BoxDecoration(
-            color: _surface.withOpacity(0.92),
+            color: _surface.withValues(alpha: 0.92),
             border: Border.all(color: _border),
             borderRadius: BorderRadius.circular(22),
           ),
@@ -136,11 +268,11 @@ class _ResultsScreenState extends State<ResultsScreen> {
         height: 44,
         padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
-          color: _surface.withOpacity(0.92),
+          color: _surface.withValues(alpha: 0.92),
           border: Border.all(color: _border),
           borderRadius: BorderRadius.circular(22),
         ),
-        child: Row(children: [
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
           for (final m in ['NACH', 'NAIN'])
             GestureDetector(
               onTap: () => setState(() => measure = m),
@@ -164,10 +296,11 @@ class _ResultsScreenState extends State<ResultsScreen> {
   Widget _chip(String label, bool sel, VoidCallback onTap) => GestureDetector(
         onTap: onTap,
         child: Container(
+          height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: sel ? _text : _surface.withOpacity(0.92),
+            color: sel ? _text : _surface.withValues(alpha: 0.92),
             border: Border.all(color: sel ? _text : _border),
             borderRadius: BorderRadius.circular(20),
           ),
@@ -183,13 +316,14 @@ class _ResultsScreenState extends State<ResultsScreen> {
   Widget _legend() => Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: _surface.withOpacity(0.9),
+          color: _surface.withValues(alpha: 0.9),
           border: Border.all(color: _border),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('$measure · R$radius',
-              style: const TextStyle(fontSize: 10.5, fontFamily: 'monospace', color: _dim, letterSpacing: 1)),
+          Text('$measure - R$radius',
+              style: const TextStyle(
+                  fontSize: 10.5, fontFamily: 'monospace', color: _dim, letterSpacing: 1)),
           const SizedBox(height: 6),
           Container(
             width: 120,
@@ -219,7 +353,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(color: const Color(0xFFE8A28A), borderRadius: BorderRadius.circular(6)),
+            decoration: BoxDecoration(
+                color: const Color(0xFFE8A28A), borderRadius: BorderRadius.circular(6)),
             child: Text('${pct.toStringAsFixed(0)}th pct',
                 style: const TextStyle(fontSize: 11, fontFamily: 'monospace', color: _bg)),
           ),
@@ -230,7 +365,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
         ]),
         const SizedBox(height: 6),
         Text(
-          '$key ${(s.values[key] ?? 0).toStringAsFixed(3)} · ${s.lengthM.toStringAsFixed(0)} m · vehicular graph',
+          '$key ${(s.values[key] ?? 0).toStringAsFixed(3)} - ${s.lengthM.toStringAsFixed(0)} m - vehicular graph',
           style: const TextStyle(fontSize: 13, fontFamily: 'monospace', color: Color(0xFF9AA5B2)),
         ),
         const SizedBox(height: 8),
@@ -241,7 +376,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
               Padding(
                 padding: const EdgeInsets.only(right: 14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('R$r', style: const TextStyle(fontSize: 10, fontFamily: 'monospace', color: _dim)),
+                  Text('R$r',
+                      style: const TextStyle(fontSize: 10, fontFamily: 'monospace', color: _dim)),
                   Text((s.values['${measure}_R$r'] ?? 0).toStringAsFixed(3),
                       style: const TextStyle(fontSize: 13, fontFamily: 'monospace', color: _text)),
                 ]),
@@ -255,7 +391,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
 class _Fit {
   final double scale;
-  final Offset origin; // canvas px of bounds top-left
+  final Offset origin;
   final Rect bounds;
   _Fit(this.scale, this.origin, this.bounds);
   Offset toCanvas(Offset local) =>
@@ -330,7 +466,8 @@ class _NetworkPainter extends CustomPainter {
         final tp = TextPainter(
           text: TextSpan(
               text: s.name,
-              style: const TextStyle(fontSize: 9, color: Color(0xFFB8C2CE), fontFamily: 'monospace')),
+              style: const TextStyle(
+                  fontSize: 9, color: Color(0xFFB8C2CE), fontFamily: 'monospace')),
           textDirection: TextDirection.ltr,
         )..layout();
         tp.paint(canvas, mid + const Offset(3, 3));
