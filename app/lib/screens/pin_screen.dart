@@ -1,0 +1,195 @@
+// Pin & setup screen (walking skeleton): coordinates + study radius + radii,
+// then fetch -> analyse -> results. Map-based pin drop arrives with the
+// basemap layer (issue #4); numeric entry keeps the skeleton honest.
+
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import '../engine.dart';
+import '../models.dart';
+import '../overpass.dart';
+import 'results_screen.dart';
+
+const _bg = Color(0xFF10141A);
+const _surface = Color(0xFF161B22);
+const _border = Color(0xFF232A33);
+const _text = Color(0xFFEDF1F6);
+const _dim = Color(0xFF8B95A3);
+
+class PinScreen extends StatefulWidget {
+  const PinScreen({super.key});
+  @override
+  State<PinScreen> createState() => _PinScreenState();
+}
+
+class _PinScreenState extends State<PinScreen> {
+  final latCtl = TextEditingController(text: '14.4059');
+  final lonCtl = TextEditingController(text: '121.0237');
+  double studyM = 2000;
+  final radii = [400.0, 800.0, 1200.0];
+  bool includePrivate = true;
+  bool running = false;
+  String status = '';
+
+  Future<void> _run() async {
+    final lat = double.tryParse(latCtl.text), lon = double.tryParse(lonCtl.text);
+    if (lat == null || lon == null) return;
+    setState(() {
+      running = true;
+      status = 'Preparing…';
+    });
+    try {
+      final rmax = radii.reduce((a, b) => a > b ? a : b);
+      final fetchR = studyM + 2.0 * rmax; // spec S1
+      final extract = await fetchExtract(
+        lat: lat,
+        lon: lon,
+        radiusM: fetchR,
+        onStatus: (s) => setState(() => status = s),
+      );
+      setState(() => status = 'Cleaning network & running angular analysis…');
+      final out = await runStudy(
+        jsonEncode({
+          'pin_lat': lat,
+          'pin_lon': lon,
+          'study_radius_m': studyM,
+          'radii': radii,
+          'include_rn': true,
+          'include_private_roads': includePrivate,
+        }),
+        extract,
+      );
+      final results = StudyResults.parse(out, lat, lon);
+      if (!mounted) return;
+      Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => ResultsScreen(results: results, place: '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}')));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
+      }
+    } finally {
+      if (mounted)
+
+        setState(() {
+          running = false;
+          status = '';
+        });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _bg,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const SizedBox(height: 24),
+            const Text('ANALYSIS ORIGIN',
+                style: TextStyle(fontSize: 11, letterSpacing: 1.6, fontFamily: 'monospace', color: Color(0xFF6E7987))),
+            const SizedBox(height: 8),
+            const Text('Drop a pin',
+                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
+            const SizedBox(height: 20),
+            Row(children: [
+              Expanded(child: _field('Latitude', latCtl)),
+              const SizedBox(width: 12),
+              Expanded(child: _field('Longitude', lonCtl)),
+            ]),
+            const SizedBox(height: 20),
+            const Text('Study area', style: TextStyle(fontSize: 13, color: _dim)),
+            const SizedBox(height: 10),
+            Row(children: [
+              for (final s in [1000.0, 2000.0, 3000.0])
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: _chip('${(s / 1000).toStringAsFixed(0)} km', studyM == s,
+                      () => setState(() => studyM = s)),
+                ),
+            ]),
+            const SizedBox(height: 20),
+            Row(children: [
+              const Expanded(
+                  child: Text('Include gated / private roads',
+                      style: TextStyle(fontSize: 14.5, color: _text))),
+              Switch(
+                value: includePrivate,
+                activeColor: const Color(0xFF3FB566),
+                onChanged: (v) => setState(() => includePrivate = v),
+              ),
+            ]),
+            const SizedBox(height: 6),
+            Text('Radii: ${radii.map((r) => r.toStringAsFixed(0)).join(' · ')} · Rn — vehicular graph, tulip 1024',
+                style: const TextStyle(fontSize: 12.5, color: _dim, fontFamily: 'monospace')),
+            const Spacer(),
+            if (running) ...[
+              Row(children: [
+                const SizedBox(
+                    width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: _dim)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(status, style: const TextStyle(fontSize: 13, color: _dim))),
+              ]),
+              const SizedBox(height: 14),
+            ],
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _text,
+                  foregroundColor: _bg,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+                ),
+                onPressed: running ? null : _run,
+                child: const Text('Run analysis',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _field(String label, TextEditingController ctl) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 12, color: _dim)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: ctl,
+            style: const TextStyle(fontFamily: 'monospace', color: _text, fontSize: 15),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: _surface,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: _border)),
+              focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: _dim)),
+            ),
+          ),
+        ],
+      );
+
+  Widget _chip(String label, bool sel, VoidCallback onTap) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: sel ? _text : const Color(0xFF1B212A),
+            border: Border.all(color: sel ? _text : const Color(0xFF2A313B)),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
+                  color: sel ? _bg : const Color(0xFFB8C2CE))),
+        ),
+      );
+}

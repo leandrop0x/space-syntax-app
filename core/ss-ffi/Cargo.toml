@@ -1,0 +1,11 @@
+[package]
+name = "ss-ffi"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["staticlib", "cdylib"]
+
+[dependencies]
+ss-core = { path = "../ss-core" }
+serde_json = "1"

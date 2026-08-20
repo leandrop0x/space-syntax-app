@@ -1,5 +1,5 @@
 [workspace]
-members = ["ss-core", "ss-cli"]
+members = ["ss-core", "ss-cli", "ss-ffi"]
 resolver = "2"
 
 [workspace.package]

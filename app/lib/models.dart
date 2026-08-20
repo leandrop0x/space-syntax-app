@@ -1,0 +1,119 @@
+// Parsed study results, projected to local display metres for the painter.
+// Display projection is equirectangular at the pin latitude — DISPLAY ONLY:
+// every analysis measurement happens in UTM inside the engine (spec §2).
+
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:ui';
+
+class SegmentResult {
+  final String id;
+  final String? name;
+  final String highway;
+  final double lengthM;
+  final bool inStudy;
+  final List<Offset> pts; // local metres, y up handled by painter
+  final Map<String, double> values; // e.g. "NACH_R1200" -> value
+  SegmentResult(this.id, this.name, this.highway, this.lengthM, this.inStudy, this.pts, this.values);
+}
+
+class StudyResults {
+  final List<SegmentResult> segments;
+  final List<String> radii; // labels: "400"..."n"
+  final Map<String, dynamic> cleaning;
+  final int inStudyCount;
+  final Rect bounds; // of in-study segments, local metres
+  StudyResults(this.segments, this.radii, this.cleaning, this.inStudyCount, this.bounds);
+
+  static StudyResults parse(String engineJson, double pinLat, double pinLon) {
+    final v = jsonDecode(engineJson) as Map<String, dynamic>;
+    if (v['error'] != null) {
+      throw Exception('engine: ${v['error']}');
+    }
+    final mPerDegLon = 111320.0 * math.cos(pinLat * math.pi / 180.0);
+    const mPerDegLat = 110600.0;
+    final segs = <SegmentResult>[];
+    var minX = double.infinity, minY = double.infinity;
+    var maxX = -double.infinity, maxY = -double.infinity;
+    for (final f in (v['segments'] as List)) {
+      final m = f as Map<String, dynamic>;
+      final props = m['props'] as Map<String, dynamic>;
+      final pts = <Offset>[];
+      for (final c in (m['coords'] as List)) {
+        final lon = (c[0] as num).toDouble(), lat = (c[1] as num).toDouble();
+        pts.add(Offset((lon - pinLon) * mPerDegLon, (lat - pinLat) * mPerDegLat));
+      }
+      final values = <String, double>{};
+      props.forEach((k, val) {
+        if (val is num && (k.startsWith('NACH_') || k.startsWith('NAIN_') ||
+            k.startsWith('CH_') || k.startsWith('TD_') || k.startsWith('NC_'))) {
+          values[k] = val.toDouble();
+        }
+      });
+      final inStudy = props['in_study_area'] == true;
+      if (inStudy) {
+        for (final p in pts) {
+          minX = math.min(minX, p.dx);
+          minY = math.min(minY, p.dy);
+          maxX = math.max(maxX, p.dx);
+          maxY = math.max(maxY, p.dy);
+        }
+      }
+      segs.add(SegmentResult(
+        props['segment_id'] as String,
+        props['name'] as String?,
+        (props['highway'] ?? '') as String,
+        (props['length_m'] as num).toDouble(),
+        inStudy,
+        pts,
+        values,
+      ));
+    }
+    return StudyResults(
+      segs,
+      (v['radii'] as List).cast<String>(),
+      (v['cleaning'] as Map<String, dynamic>?) ?? {},
+      (v['counts']?['in_study'] ?? 0) as int,
+      Rect.fromLTRB(minX, minY, maxX, maxY),
+    );
+  }
+
+  /// Quantile class 0..4 for a segment under measure+radius, among in-study segs.
+  List<int> quantileClasses(String key) {
+    final vals = <double>[];
+    for (final s in segments) {
+      if (s.inStudy && s.values[key] != null) vals.add(s.values[key]!);
+    }
+    vals.sort();
+    int classOf(double v) {
+      if (vals.isEmpty) return 0;
+      var lo = 0, hi = vals.length;
+      while (lo < hi) {
+        final mid = (lo + hi) >> 1;
+        if (vals[mid] <= v) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
+      }
+      return math.min(4, (lo * 5) ~/ (vals.length + 1));
+    }
+    return [for (final s in segments) classOf(s.values[key] ?? 0)];
+  }
+
+  /// Percentile (0..100) of a segment's value among in-study segments.
+  double percentile(SegmentResult seg, String key) {
+    final vals = <double>[];
+    for (final s in segments) {
+      if (s.inStudy && s.values[key] != null) vals.add(s.values[key]!);
+    }
+    if (vals.isEmpty || seg.values[key] == null) return 0;
+    vals.sort();
+    final v = seg.values[key]!;
+    var below = 0;
+    for (final x in vals) {
+      if (x <= v) below++;
+    }
+    return 100.0 * below / vals.length;
+  }
+}
