@@ -412,18 +412,19 @@ class _ResultsScreenState extends State<ResultsScreen> {
         child: Container(
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: sel ? _text : _surface.withValues(alpha: 0.92),
             border: Border.all(color: sel ? _text : _border),
             borderRadius: BorderRadius.circular(20),
           ),
-          child: Text(label,
-              style: TextStyle(
-                  fontSize: 13,
-                  fontFamily: 'monospace',
-                  fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-                  color: sel ? _bg : const Color(0xFFB8C2CE))),
+          child: Center(
+              widthFactor: 1,
+              child: Text(label,
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontFamily: 'monospace',
+                      fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+                      color: sel ? _bg : const Color(0xFFB8C2CE)))),
         ),
       );
 

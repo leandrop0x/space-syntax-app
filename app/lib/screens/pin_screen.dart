@@ -47,8 +47,13 @@ class _PinScreenState extends State<PinScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _run());
     }
   }
-  double studyM = 2000;
-  final radii = [400.0, 800.0, 1200.0, 1500.0, 2000.0, 2500.0, 3000.0, 5000.0];
+  static const allRadii = [400.0, 800.0, 1200.0, 1500.0, 2000.0, 2500.0, 3000.0, 5000.0];
+  final Set<double> radiiSel = {400.0, 800.0, 1200.0, 1500.0, 2000.0};
+  List<double> get radii => allRadii.where(radiiSel.contains).toList();
+  double get rmax => radii.isEmpty ? 0 : radii.reduce((a, b) => a > b ? a : b);
+  // Derived per practice rule: map = 2 x Rmax; results valid within Rmax.
+  double get studyM => rmax;
+  double get fetchR => 2.0 * rmax;
   bool includePrivate = true;
   bool running = false;
   String status = '';
@@ -106,7 +111,7 @@ class _PinScreenState extends State<PinScreen> {
 
   Future<void> _run() async {
     final lat = double.tryParse(latCtl.text), lon = double.tryParse(lonCtl.text);
-    if (lat == null || lon == null) return;
+    if (lat == null || lon == null || radii.isEmpty) return;
     setState(() {
       running = true;
       status = 'Preparing…';
@@ -168,93 +173,146 @@ class _PinScreenState extends State<PinScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _bg,
-      body: SafeArea(
-        child: Center(child: ConstrainedBox(
+    return LayoutBuilder(builder: (context, c) {
+      final wide = c.maxWidth >= 700;
+      return Scaffold(
+        backgroundColor: _bg,
+        body: SafeArea(
+          child: wide ? _buildWide() : _buildCompact(),
+        ),
+      );
+    });
+  }
+
+  Widget _buildCompact() => Center(
+        child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
           child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const SizedBox(height: 24),
-            const Text('ANALYSIS ORIGIN',
-                style: TextStyle(fontSize: 11, letterSpacing: 1.6, fontFamily: 'monospace', color: Color(0xFF6E7987))),
-            const SizedBox(height: 8),
-            const Text('Drop a pin',
-                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
-            const SizedBox(height: 20),
-            Expanded(
-              child: PinMapView(
-                initialLat: double.tryParse(latCtl.text) ?? 14.4059,
-                initialLon: double.tryParse(lonCtl.text) ?? 121.0237,
-                tiles: tiles,
-                onMoved: (lat, lon) {
-                  latCtl.text = lat.toStringAsFixed(5);
-                  lonCtl.text = lon.toStringAsFixed(5);
-                },
-              ),
+            padding: const EdgeInsets.all(20),
+            child: SingleChildScrollView(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ..._header(),
+                    SizedBox(height: 240, child: _mapView()),
+                    const SizedBox(height: 12),
+                    ..._controls(),
+                  ]),
             ),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(child: _field('Latitude', latCtl)),
-              const SizedBox(width: 12),
-              Expanded(child: _field('Longitude', lonCtl)),
-            ]),
-            const SizedBox(height: 16),
-            const Text('Study area', style: TextStyle(fontSize: 13, color: _dim)),
-            const SizedBox(height: 10),
-            Row(children: [
-              for (final s in [1000.0, 2000.0, 3000.0])
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: _chip('${(s / 1000).toStringAsFixed(0)} km', studyM == s,
-                      () => setState(() => studyM = s)),
-                ),
-            ]),
-            const SizedBox(height: 20),
-            Row(children: [
-              const Expanded(
-                  child: Text('Include gated / private roads',
-                      style: TextStyle(fontSize: 14.5, color: _text))),
-              Switch(
-                value: includePrivate,
-                activeColor: const Color(0xFF3FB566),
-                onChanged: (v) => setState(() => includePrivate = v),
-              ),
-            ]),
-            const SizedBox(height: 6),
-            Text('Radii: ${radii.map((r) => r.toStringAsFixed(0)).join('/')} + Rn — vehicular graph, tulip 1024',
-                style: const TextStyle(fontSize: 12.5, color: _dim, fontFamily: 'monospace')),
-            const SizedBox(height: 12),
-            if (running) ...[
-              Row(children: [
-                const SizedBox(
-                    width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: _dim)),
-                const SizedBox(width: 10),
-                Expanded(child: Text(status, style: const TextStyle(fontSize: 13, color: _dim))),
-              ]),
-              const SizedBox(height: 14),
-            ],
-            SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: _text,
-                  foregroundColor: _bg,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-                ),
-                onPressed: running ? null : _run,
-                child: const Text('Run analysis',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-              ),
-            ),
-          ]),
+          ),
         ),
-        )),
-      ),
+      );
+
+  /// iPad / landscape: controls rail on the left, the map owns the canvas.
+  Widget _buildWide() => Row(children: [
+        SizedBox(
+          width: 400,
+          child: Container(
+            decoration: const BoxDecoration(
+                border: Border(right: BorderSide(color: _border))),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+            child: SingleChildScrollView(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [..._header(), ..._controls()]),
+            ),
+          ),
+        ),
+        Expanded(child: _mapView(rounded: false)),
+      ]);
+
+  List<Widget> _header() => const [
+        SizedBox(height: 16),
+        Text('ANALYSIS ORIGIN',
+            style: TextStyle(
+                fontSize: 11,
+                letterSpacing: 1.6,
+                fontFamily: 'monospace',
+                color: Color(0xFF6E7987))),
+        SizedBox(height: 8),
+        Text('Drop a pin',
+            style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
+        SizedBox(height: 16),
+      ];
+
+  Widget _mapView({bool rounded = true}) {
+    final map = PinMapView(
+      initialLat: double.tryParse(latCtl.text) ?? 14.4059,
+      initialLon: double.tryParse(lonCtl.text) ?? 121.0237,
+      tiles: tiles,
+      onMoved: (lat, lon) {
+        latCtl.text = lat.toStringAsFixed(5);
+        lonCtl.text = lon.toStringAsFixed(5);
+      },
     );
+    return rounded ? map : ClipRRect(borderRadius: BorderRadius.zero, child: map);
   }
+
+  List<Widget> _controls() => [
+        Row(children: [
+          Expanded(child: _field('Latitude', latCtl)),
+          const SizedBox(width: 12),
+          Expanded(child: _field('Longitude', lonCtl)),
+        ]),
+        const SizedBox(height: 16),
+        const Text('Ranges of analysis (metric radii)',
+            style: TextStyle(fontSize: 13, color: _dim)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final r in allRadii)
+            _chip(
+                r >= 1000
+                    ? '${(r / 1000).toStringAsFixed(r % 1000 == 0 ? 0 : 1)}km'
+                    : '${r.toInt()}m',
+                radiiSel.contains(r),
+                () => setState(() =>
+                    radiiSel.contains(r) ? radiiSel.remove(r) : radiiSel.add(r))),
+        ]),
+        const SizedBox(height: 14),
+        Row(children: [
+          const Expanded(
+              child: Text('Include gated / private roads',
+                  style: TextStyle(fontSize: 14.5, color: _text))),
+          Switch(
+            value: includePrivate,
+            activeColor: const Color(0xFF3FB566),
+            onChanged: (v) => setState(() => includePrivate = v),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        Text(
+            radii.isEmpty
+                ? 'Select at least one range'
+                : 'Downloads a ${(fetchR / 1000).toStringAsFixed(0)} km map - results reported within ${(studyM / 1000).toStringAsFixed(1)} km of the pin - Rn included',
+            style: const TextStyle(fontSize: 12.5, color: _dim, fontFamily: 'monospace')),
+        const SizedBox(height: 12),
+        if (running) ...[
+          Row(children: [
+            const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2, color: _dim)),
+            const SizedBox(width: 10),
+            Expanded(
+                child: Text(status, style: const TextStyle(fontSize: 13, color: _dim))),
+          ]),
+          const SizedBox(height: 14),
+        ],
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: _text,
+              foregroundColor: _bg,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+            ),
+            onPressed: running || radii.isEmpty ? null : _run,
+            child: const Text('Run analysis',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          ),
+        ),
+      ];
 
   Widget _field(String label, TextEditingController ctl) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -283,17 +341,18 @@ class _PinScreenState extends State<PinScreen> {
         child: Container(
           height: 44,
           padding: const EdgeInsets.symmetric(horizontal: 18),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: sel ? _text : const Color(0xFF1B212A),
             border: Border.all(color: sel ? _text : const Color(0xFF2A313B)),
             borderRadius: BorderRadius.circular(22),
           ),
-          child: Text(label,
-              style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
-                  color: sel ? _bg : const Color(0xFFB8C2CE))),
+          child: Center(
+              widthFactor: 1,
+              child: Text(label,
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
+                      color: sel ? _bg : const Color(0xFFB8C2CE)))),
         ),
       );
 }
