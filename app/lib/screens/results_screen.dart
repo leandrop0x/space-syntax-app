@@ -99,7 +99,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
           minScale: 0.5,
           child: CustomPaint(
             size: _mapSize,
-            painter: _NetworkPainter(res, classes, selected, showNames),
+            painter: _NetworkPainter(res, classes, selected, showNames, _transform),
           ),
         ),
       );
@@ -506,7 +506,10 @@ class _NetworkPainter extends CustomPainter {
   final List<int> classes;
   final SegmentResult? selected;
   final bool showNames;
-  _NetworkPainter(this.res, this.classes, this.selected, this.showNames);
+  final TransformationController transform;
+  // repaint: repaints live during pinch so stroke widths stay constant on screen
+  _NetworkPainter(this.res, this.classes, this.selected, this.showNames, this.transform)
+      : super(repaint: transform);
 
   static _Fit fitFor(StudyResults res, Size size) {
     final b = res.bounds;
@@ -522,10 +525,12 @@ class _NetworkPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = _bg);
     final fit = fitFor(res, size);
+    // screen-space stroke widths: divide by the live zoom scale
+    final z = transform.value.getMaxScaleOnAxis();
     for (var klass = 0; klass < 5; klass++) {
       final paint = Paint()
         ..color = _ramp[klass]
-        ..strokeWidth = 1.0 + klass * 0.45
+        ..strokeWidth = (1.0 + klass * 0.45) / z
         ..strokeCap = StrokeCap.round
         ..style = PaintingStyle.stroke;
       for (var i = 0; i < res.segments.length; i++) {
@@ -546,7 +551,7 @@ class _NetworkPainter extends CustomPainter {
     if (selected != null) {
       final glow = Paint()
         ..color = Colors.white
-        ..strokeWidth = 5
+        ..strokeWidth = 5 / z
         ..strokeCap = StrokeCap.round
         ..style = PaintingStyle.stroke;
       final path = Path();
@@ -562,19 +567,20 @@ class _NetworkPainter extends CustomPainter {
     }
     for (final g in res.gates) {
       final p = fit.toCanvas(g.pt);
-      canvas.drawCircle(p, 7, Paint()..color = _bg);
+      final r = 7 / z;
+      canvas.drawCircle(p, r, Paint()..color = _bg);
       canvas.drawCircle(
           p,
-          7,
+          r,
           Paint()
             ..color = g.applied ? const Color(0xFFE8A28A) : _dim
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.5);
+            ..strokeWidth = 2.5 / z);
       final bar = Paint()
         ..color = g.applied ? const Color(0xFFE8A28A) : _dim
-        ..strokeWidth = 2.5
+        ..strokeWidth = 2.5 / z
         ..strokeCap = StrokeCap.round;
-      canvas.drawLine(p + const Offset(-4, 4), p + const Offset(4, -4), bar);
+      canvas.drawLine(p + Offset(-4 / z, 4 / z), p + Offset(4 / z, -4 / z), bar);
     }
     if (showNames) {
       final seen = <String>{};
@@ -585,11 +591,11 @@ class _NetworkPainter extends CustomPainter {
         final tp = TextPainter(
           text: TextSpan(
               text: s.name,
-              style: const TextStyle(
-                  fontSize: 9, color: Color(0xFFB8C2CE), fontFamily: 'monospace')),
+              style: TextStyle(
+                  fontSize: 9 / z, color: const Color(0xFFB8C2CE), fontFamily: 'monospace')),
           textDirection: TextDirection.ltr,
         )..layout();
-        tp.paint(canvas, mid + const Offset(3, 3));
+        tp.paint(canvas, mid + Offset(3 / z, 3 / z));
       }
     }
   }
