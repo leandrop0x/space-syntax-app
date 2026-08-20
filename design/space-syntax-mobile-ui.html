@@ -1,0 +1,990 @@
+<title>Space Syntax Mobile UI</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; background: #0A0D11; color: #EDF1F6; font-family: 'Space Grotesk', system-ui, sans-serif; }
+  .wrap { padding: 56px 40px 72px; }
+  .eyebrow { font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: 2px; color: #6E7987; margin-bottom: 12px; }
+  h1 { font-size: 34px; font-weight: 600; letter-spacing: -0.5px; margin: 0 0 10px; text-wrap: balance; }
+  .lede { font-size: 15px; line-height: 1.55; color: #8B95A3; max-width: 62ch; margin: 0 0 12px; }
+  .ramp { display: inline-flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .rampbar { width: 120px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, #2E55D4, #3FB3C6, #3FB566, #C9C83B, #E23B2B); }
+  .ramplabel { font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; color: #6E7987; letter-spacing: 1px; }
+  .strip { display: flex; gap: 48px; overflow-x: auto; padding: 40px 8px 24px; align-items: flex-start; }
+  .shot { flex-shrink: 0; display: flex; flex-direction: column; gap: 16px; width: 394px; }
+  .frame { width: 390px; height: 844px; border-radius: 44px; border: 2px solid #242C36; overflow: hidden; position: relative; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5); background: #0C1015; }
+  .cap { display: flex; flex-direction: column; gap: 4px; padding: 0 8px; }
+  .capnum { font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: 1.6px; color: #FF5C38; }
+  .captitle { font-size: 16px; font-weight: 600; }
+  .capnote { font-size: 13px; line-height: 1.5; color: #8B95A3; max-width: 46ch; }
+  :focus-visible { outline: 2px solid #EDF1F6; outline-offset: 2px; }
+</style>
+<div class="wrap">
+  <div class="eyebrow">UI CONCEPT &middot; iOS &middot; 4 SCREENS</div>
+  <h1>Space Syntax Mobile UI</h1>
+  <p class="lede">Dark cartographic-instrument direction: the interface stays monochrome so the analysis ramp carries all the color. Space Grotesk for UI, IBM Plex Mono for coordinates and measures. The flow reads left to right &mdash; drop a pin, configure radii per graph variant, watch results land progressively, export the audit bundle.</p>
+  <div class="ramp"><div class="rampbar"></div><div class="ramplabel">SEGMENT RAMP &middot; LOW &rarr; HIGH</div></div>
+  <div class="strip">
+    <div class="shot" style="width: 390px">
+      <div class="frame" style="width: 390px; height: 844px; border-radius: 44px">
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #0C1015; font-family: 'Space Grotesk', system-ui, sans-serif; color: #EDF1F6">
+
+  <svg width="390" height="844" viewBox="0 0 390 844" xmlns="http://www.w3.org/2000/svg" style="position: absolute; top: 0; left: 0">
+    <rect width="390" height="844" fill="#0C1015"></rect>
+    <g transform="rotate(-9 195 420)">
+      <path d="M 352 -40 C 332 140, 386 300, 352 460 C 326 600, 372 740, 348 900" stroke="#101C26" stroke-width="22" fill="none"></path>
+      <rect x="40" y="196" width="70" height="52" rx="8" fill="#131D15"></rect>
+      <g stroke="#28303B" stroke-width="2" stroke-linecap="round">
+        <line x1="22" y1="120" x2="22" y2="790"></line>
+        <line x1="76" y1="60" x2="76" y2="820"></line>
+        <line x1="132" y1="90" x2="132" y2="760"></line>
+        <line x1="246" y1="100" x2="246" y2="800"></line>
+        <line x1="356" y1="140" x2="356" y2="730"></line>
+        <line x1="40" y1="110" x2="360" y2="110"></line>
+        <line x1="20" y1="260" x2="340" y2="260"></line>
+        <line x1="40" y1="410" x2="370" y2="410"></line>
+        <line x1="30" y1="562" x2="350" y2="562"></line>
+        <line x1="50" y1="715" x2="360" y2="715"></line>
+        <line x1="20" y1="788" x2="330" y2="788"></line>
+      </g>
+      <g stroke="#39424D" stroke-width="3" stroke-linecap="round">
+        <line x1="188" y1="30" x2="188" y2="830"></line>
+        <line x1="304" y1="60" x2="304" y2="780"></line>
+        <line x1="0" y1="185" x2="390" y2="185"></line>
+        <line x1="0" y1="335" x2="390" y2="335"></line>
+        <line x1="0" y1="487" x2="390" y2="487"></line>
+        <line x1="0" y1="640" x2="390" y2="640"></line>
+      </g>
+      <line x1="-30" y1="760" x2="420" y2="150" stroke="#454F5C" stroke-width="3.5" stroke-linecap="round"></line>
+    </g>
+  </svg>
+
+  <div style="position: absolute; top: 62px; left: 16px; right: 16px; height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: rgba(23, 28, 35, 0.92); border: 1px solid #232A33; border-radius: 24px; backdrop-filter: blur(12px)">
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="5.5" stroke="#8B95A3" stroke-width="1.6"></circle><line x1="12.2" y1="12.2" x2="16" y2="16" stroke="#8B95A3" stroke-width="1.6" stroke-linecap="round"></line></svg>
+    <div style="flex-grow: 1; font-size: 15px; color: #8B95A3">Search place or coordinates</div>
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 15 3 L 8 15 L 7.5 10.5 L 3 10 Z" stroke="#B8C2CE" stroke-width="1.5" stroke-linejoin="round"></path></svg>
+  </div>
+
+  <svg width="88" height="88" viewBox="0 0 88 88" xmlns="http://www.w3.org/2000/svg" style="position: absolute; left: 151px; top: 336px">
+    <circle cx="44" cy="44" r="34" stroke="#FF5C38" stroke-width="1.2" fill="none" opacity="0.35"></circle>
+    <circle cx="44" cy="44" r="18" stroke="#FF5C38" stroke-width="1.2" fill="none" opacity="0.6"></circle>
+  </svg>
+  <svg width="30" height="42" viewBox="0 0 30 42" xmlns="http://www.w3.org/2000/svg" style="position: absolute; left: 180px; top: 352px">
+    <path d="M 15 41 C 15 41, 2.5 24, 2.5 14 C 2.5 7 8 1.5 15 1.5 C 22 1.5 27.5 7 27.5 14 C 27.5 24, 15 41, 15 41 Z" fill="#FF5C38"></path>
+    <circle cx="15" cy="14" r="5" fill="#0C1015"></circle>
+  </svg>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; background: rgba(22, 27, 34, 0.97); border-top: 1px solid #232A33; border-radius: 24px 24px 0 0; backdrop-filter: blur(12px); padding: 10px 20px 40px; display: flex; flex-direction: column; gap: 16px">
+    <div style="width: 36px; height: 4px; border-radius: 2px; background: #2E3641; align-self: center"></div>
+    <div style="display: flex; flex-direction: column; gap: 4px">
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: 1.6px; color: #6E7987">ANALYSIS ORIGIN</div>
+      <div style="font-size: 21px; font-weight: 600; letter-spacing: -0.2px">Shoreditch, London</div>
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: #9AA5B2">51.5246 N &middot; 0.0786 W</div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="font-size: 13px; font-weight: 500; color: #8B95A3">Study area</div>
+      <div style="display: flex; gap: 8px">
+        <div style="height: 44px; display: flex; align-items: center; padding: 0 18px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #B8C2CE; font-size: 15px; font-weight: 500">1 km</div>
+        <div style="height: 44px; display: flex; align-items: center; padding: 0 18px; border-radius: 22px; background: #EDF1F6; color: #10141A; font-size: 15px; font-weight: 600">2 km</div>
+        <div style="height: 44px; display: flex; align-items: center; padding: 0 18px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #B8C2CE; font-size: 15px; font-weight: 500">5 km</div>
+        <div style="height: 44px; display: flex; align-items: center; padding: 0 18px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #B8C2CE; font-size: 15px; font-weight: 500">Custom</div>
+      </div>
+    </div>
+    <div style="display: flex; gap: 8px; align-items: flex-start">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" style="margin-top: 2px; flex-shrink: 0"><circle cx="8" cy="8" r="6.5" stroke="#6E7987" stroke-width="1.4"></circle><circle cx="8" cy="8" r="2.8" stroke="#6E7987" stroke-width="1.4" stroke-dasharray="2 2"></circle></svg>
+      <div style="font-size: 13px; line-height: 1.45; color: #8B95A3">Network fetched to 12 km &mdash; buffered beyond the largest radius to avoid edge effects. Compute stays on device.</div>
+    </div>
+    <div style="height: 52px; border-radius: 26px; background: #EDF1F6; color: #10141A; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; font-weight: 600">
+      Set up analysis
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 3 8 H 13 M 9 4 L 13 8 L 9 12" stroke="#10141A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    </div>
+  </div>
+
+</div>
+      </div>
+      <div class="cap"><div class="capnum">01 / PIN DROP</div><div class="captitle">Locate</div><div class="capnote">Drop a pin, choose the study area. The sheet states the edge-effect buffer plainly &mdash; the network is fetched well beyond the largest radius.</div></div>
+    </div>
+    <div class="shot" style="width: 390px">
+      <div class="frame" style="width: 390px; height: 844px; border-radius: 44px">
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #10141A; font-family: 'Space Grotesk', system-ui, sans-serif; color: #EDF1F6; display: flex; flex-direction: column">
+
+  <div style="padding: 62px 20px 0; display: flex; align-items: center; gap: 12px">
+    <div style="width: 44px; height: 44px; border-radius: 22px; background: #171C23; border: 1px solid #232A33; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 10 3 L 5 8 L 10 13" stroke="#B8C2CE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <div style="font-size: 21px; font-weight: 600; letter-spacing: -0.2px">Analysis setup</div>
+      <div style="font-size: 13px; color: #8B95A3">Shoreditch, London &middot; 2 km study area</div>
+    </div>
+  </div>
+
+  <div style="padding: 16px 20px 0; display: flex; flex-direction: column; gap: 12px">
+
+    <div style="background: #161B22; border: 1px solid #232A33; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; align-items: center; gap: 10px">
+          <div style="width: 32px; height: 32px; border-radius: 9px; background: #1E252E; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8.5" cy="2.8" r="1.6" fill="#B8C2CE"></circle><path d="M 8.3 5 L 7 9 L 4.6 13.4 M 7 9 L 9.6 10.6 L 10.4 13.6 M 8.3 5 L 10.6 6.4 L 12 7.6 M 8.3 5 L 6.2 6.2 L 5.4 8.4" stroke="#B8C2CE" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          </div>
+          <div style="flex-grow: 1; font-size: 15px; font-weight: 600">Pedestrian graph</div>
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #8B95A3; background: #1E252E; padding: 4px 8px; border-radius: 6px">R &le; 1200 m</div>
+        </div>
+        <div style="font-size: 12.5px; line-height: 1.45; color: #8B95A3">Twinned carriageways kept &middot; footways and crossings included</div>
+        <div style="display: flex; gap: 8px">
+          <div style="height: 44px; display: flex; align-items: center; padding: 0 18px; border-radius: 22px; background: #EDF1F6; color: #10141A; font-size: 14px; font-weight: 600; font-family: 'IBM Plex Mono', monospace">400</div>
+          <div style="height: 44px; display: flex; align-items: center; padding: 0 18px; border-radius: 22px; background: #EDF1F6; color: #10141A; font-size: 14px; font-weight: 600; font-family: 'IBM Plex Mono', monospace">800</div>
+          <div style="height: 44px; display: flex; align-items: center; padding: 0 18px; border-radius: 22px; background: #EDF1F6; color: #10141A; font-size: 14px; font-weight: 600; font-family: 'IBM Plex Mono', monospace">1200</div>
+        </div>
+      </div>
+
+      <div style="height: 1px; background: #232A33"></div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; align-items: center; gap: 10px">
+          <div style="width: 32px; height: 32px; border-radius: 9px; background: #1E252E; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 3 11 L 3.8 7.6 C 4 6.7 4.8 6 5.8 6 H 12.2 C 13.2 6 14 6.7 14.2 7.6 L 15 11 M 3 11 H 15 M 3 11 V 13.4 M 15 11 V 13.4" stroke="#B8C2CE" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="5.6" cy="12.9" r="1.1" fill="#B8C2CE"></circle><circle cx="12.4" cy="12.9" r="1.1" fill="#B8C2CE"></circle></svg>
+          </div>
+          <div style="flex-grow: 1; font-size: 15px; font-weight: 600">Vehicular graph</div>
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #8B95A3; background: #1E252E; padding: 4px 8px; border-radius: 6px">R &ge; 1500 m</div>
+        </div>
+        <div style="font-size: 12.5px; line-height: 1.45; color: #8B95A3">Dual carriageways collapsed &middot; grade separations unlinked</div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px">
+          <div style="height: 44px; display: flex; align-items: center; padding: 0 16px; border-radius: 22px; background: #EDF1F6; color: #10141A; font-size: 14px; font-weight: 600; font-family: 'IBM Plex Mono', monospace">1500</div>
+          <div style="height: 44px; display: flex; align-items: center; padding: 0 16px; border-radius: 22px; background: #EDF1F6; color: #10141A; font-size: 14px; font-weight: 600; font-family: 'IBM Plex Mono', monospace">2000</div>
+          <div style="height: 44px; display: flex; align-items: center; padding: 0 16px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #6E7987; font-size: 14px; font-weight: 500; font-family: 'IBM Plex Mono', monospace">2500</div>
+          <div style="height: 44px; display: flex; align-items: center; padding: 0 16px; border-radius: 22px; background: #EDF1F6; color: #10141A; font-size: 14px; font-weight: 600; font-family: 'IBM Plex Mono', monospace">3000</div>
+          <div style="height: 44px; display: flex; align-items: center; padding: 0 16px; border-radius: 22px; background: #EDF1F6; color: #10141A; font-size: 14px; font-weight: 600; font-family: 'IBM Plex Mono', monospace">5000</div>
+          <div style="height: 44px; display: flex; align-items: center; padding: 0 16px; border-radius: 22px; background: #EDF1F6; color: #10141A; font-size: 14px; font-weight: 600; font-family: 'IBM Plex Mono', monospace">Rn</div>
+        </div>
+      </div>
+
+    </div>
+
+    <div style="background: #161B22; border: 1px solid #232A33; border-radius: 16px; padding: 4px 16px">
+      <div style="min-height: 56px; display: flex; align-items: center; gap: 12px">
+        <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 2px">
+          <div style="font-size: 14.5px; font-weight: 500">Rn boundary</div>
+          <div style="font-size: 12.5px; color: #8B95A3">Urban footprint from pin &middot; 214 km&sup2;</div>
+        </div>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 5 3 L 9 7 L 5 11" stroke="#6E7987" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </div>
+    </div>
+
+    <div style="background: #161B22; border: 1px solid #232A33; border-radius: 16px; padding: 4px 16px; display: flex; flex-direction: column">
+      <div style="min-height: 54px; display: flex; align-items: center; gap: 12px">
+        <div style="flex-grow: 1; font-size: 14.5px; font-weight: 500">Keep twinned streets at pedestrian radii</div>
+        <div style="width: 46px; height: 28px; border-radius: 14px; background: #3FB566; display: flex; align-items: center; justify-content: flex-end; padding: 2px; flex-shrink: 0"><div style="width: 24px; height: 24px; border-radius: 12px; background: #EDF1F6"></div></div>
+      </div>
+      <div style="height: 1px; background: #232A33"></div>
+      <div style="min-height: 54px; display: flex; align-items: center; gap: 12px">
+        <div style="flex-grow: 1; font-size: 14.5px; font-weight: 500">Include footpaths and stairs</div>
+        <div style="width: 46px; height: 28px; border-radius: 14px; background: #3FB566; display: flex; align-items: center; justify-content: flex-end; padding: 2px; flex-shrink: 0"><div style="width: 24px; height: 24px; border-radius: 12px; background: #EDF1F6"></div></div>
+      </div>
+      <div style="height: 1px; background: #232A33"></div>
+      <div style="min-height: 54px; display: flex; align-items: center; gap: 12px">
+        <div style="flex-grow: 1; font-size: 14.5px; font-weight: 500">Angular precision</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: #8B95A3">1024 bins</div>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 5 3 L 9 7 L 5 11" stroke="#6E7987" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </div>
+    </div>
+
+  </div>
+
+  <div style="margin-top: auto; border-top: 1px solid #232A33; padding: 14px 20px 36px; display: flex; flex-direction: column; gap: 12px; background: #10141A">
+    <div style="display: flex; align-items: baseline; justify-content: space-between">
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 14px; color: #EDF1F6">&asymp; 48,300 segments</div>
+      <div style="font-size: 12.5px; color: #8B95A3">estimated 3 min on device</div>
+    </div>
+    <div style="height: 52px; border-radius: 26px; background: #EDF1F6; color: #10141A; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; font-weight: 600">
+      Run analysis
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 4.5 2.8 L 12.5 8 L 4.5 13.2 Z" stroke="#10141A" stroke-width="1.6" stroke-linejoin="round"></path></svg>
+    </div>
+  </div>
+
+</div>
+      </div>
+      <div class="cap"><div class="capnum">02 / SETUP</div><div class="captitle">Analysis setup</div><div class="capnote">Radii grouped by graph variant: pedestrian (twins kept, footways in) up to R1200, vehicular (collapsed, unlinked) from R1500 to Rn. Chips toggle individual radii.</div></div>
+    </div>
+    <div class="shot" style="width: 390px">
+      <div class="frame" style="width: 390px; height: 844px; border-radius: 44px">
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #0C1015; font-family: 'Space Grotesk', system-ui, sans-serif; color: #EDF1F6">
+
+  <svg width="390" height="844" viewBox="0 0 390 844" xmlns="http://www.w3.org/2000/svg" style="position: absolute; top: 0; left: 0">
+    <rect width="390" height="844" fill="#0C1015"></rect>
+    <g transform="rotate(-9 195 420)">
+      <path d="M 352 -40 C 332 140, 386 300, 352 460 C 326 600, 372 740, 348 900" stroke="#101C26" stroke-width="22" fill="none"></path>
+      <rect x="40" y="196" width="70" height="52" rx="8" fill="#131D15"></rect>
+      <g stroke-width="2.5" stroke-linecap="round">
+        <line x1="22" y1="120" x2="22" y2="790" stroke="#2E55D4"></line>
+        <line x1="76" y1="60" x2="76" y2="420" stroke="#3FB3C6"></line>
+        <line x1="76" y1="420" x2="76" y2="820" stroke="#3B78DE"></line>
+        <line x1="132" y1="90" x2="132" y2="410" stroke="#3B78DE"></line>
+        <line x1="132" y1="410" x2="132" y2="760" stroke="#3FB3C6"></line>
+        <line x1="246" y1="100" x2="246" y2="487" stroke="#3FB566"></line>
+        <line x1="246" y1="487" x2="246" y2="800" stroke="#3FB3C6"></line>
+        <line x1="356" y1="140" x2="356" y2="730" stroke="#2E55D4"></line>
+        <line x1="40" y1="110" x2="360" y2="110" stroke="#3FB3C6"></line>
+        <line x1="20" y1="260" x2="188" y2="260" stroke="#3FB566"></line>
+        <line x1="188" y1="260" x2="340" y2="260" stroke="#3FB3C6"></line>
+        <line x1="40" y1="410" x2="132" y2="410" stroke="#3FB3C6"></line>
+        <line x1="132" y1="410" x2="246" y2="410" stroke="#C9C83B"></line>
+        <line x1="246" y1="410" x2="370" y2="410" stroke="#3FB566"></line>
+        <line x1="30" y1="562" x2="188" y2="562" stroke="#3FB566"></line>
+        <line x1="188" y1="562" x2="350" y2="562" stroke="#3FB3C6"></line>
+        <line x1="50" y1="715" x2="360" y2="715" stroke="#3B78DE"></line>
+        <line x1="20" y1="788" x2="330" y2="788" stroke="#2E55D4"></line>
+      </g>
+      <g stroke-width="3.5" stroke-linecap="round">
+        <line x1="188" y1="30" x2="188" y2="185" stroke="#C9C83B"></line>
+        <line x1="188" y1="185" x2="188" y2="335" stroke="#E1892C"></line>
+        <line x1="188" y1="335" x2="188" y2="487" stroke="#E1892C"></line>
+        <line x1="188" y1="487" x2="188" y2="640" stroke="#C9C83B"></line>
+        <line x1="188" y1="640" x2="188" y2="830" stroke="#3FB566"></line>
+        <line x1="304" y1="60" x2="304" y2="335" stroke="#3FB566"></line>
+        <line x1="304" y1="335" x2="304" y2="640" stroke="#C9C83B"></line>
+        <line x1="304" y1="640" x2="304" y2="780" stroke="#3FB3C6"></line>
+        <line x1="0" y1="185" x2="188" y2="185" stroke="#3FB566"></line>
+        <line x1="188" y1="185" x2="390" y2="185" stroke="#C9C83B"></line>
+        <line x1="0" y1="335" x2="132" y2="335" stroke="#C9C83B"></line>
+        <line x1="132" y1="335" x2="246" y2="335" stroke="#E1892C"></line>
+        <line x1="246" y1="335" x2="390" y2="335" stroke="#3FB566"></line>
+        <line x1="0" y1="487" x2="76" y2="487" stroke="#3FB566"></line>
+        <line x1="76" y1="487" x2="188" y2="487" stroke="#C9C83B"></line>
+        <line x1="188" y1="487" x2="304" y2="487" stroke="#E1892C"></line>
+        <line x1="304" y1="487" x2="390" y2="487" stroke="#C9C83B"></line>
+        <line x1="0" y1="640" x2="132" y2="640" stroke="#3FB3C6"></line>
+        <line x1="132" y1="640" x2="304" y2="640" stroke="#3FB566"></line>
+        <line x1="304" y1="640" x2="390" y2="640" stroke="#3B78DE"></line>
+      </g>
+      <g stroke-width="4" stroke-linecap="round">
+        <line x1="-30" y1="760" x2="51" y2="650" stroke="#E1892C"></line>
+        <line x1="51" y1="650" x2="141" y2="528" stroke="#E23B2B"></line>
+        <line x1="141" y1="528" x2="231" y2="406" stroke="#FFFFFF" stroke-width="7.5"></line>
+        <line x1="141" y1="528" x2="231" y2="406" stroke="#E23B2B"></line>
+        <line x1="231" y1="406" x2="321" y2="284" stroke="#E1892C"></line>
+        <line x1="321" y1="284" x2="420" y2="150" stroke="#C9C83B"></line>
+      </g>
+    </g>
+  </svg>
+
+  <div style="position: absolute; top: 62px; left: 16px; width: 44px; height: 44px; border-radius: 22px; background: rgba(23, 28, 35, 0.92); border: 1px solid #232A33; backdrop-filter: blur(12px); display: flex; align-items: center; justify-content: center">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 10 3 L 5 8 L 10 13" stroke="#B8C2CE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+  </div>
+  <div style="position: absolute; top: 62px; left: 109px; width: 172px; height: 44px; border-radius: 22px; background: rgba(23, 28, 35, 0.92); border: 1px solid #232A33; backdrop-filter: blur(12px); display: flex; align-items: center; padding: 3px">
+    <div style="width: 83px; height: 38px; border-radius: 19px; background: #EDF1F6; color: #10141A; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600">NACH</div>
+    <div style="width: 83px; height: 38px; border-radius: 19px; color: #8B95A3; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500">NAIN</div>
+  </div>
+  <div style="position: absolute; top: 62px; right: 16px; width: 44px; height: 44px; border-radius: 22px; background: rgba(23, 28, 35, 0.92); border: 1px solid #232A33; backdrop-filter: blur(12px); display: flex; align-items: center; justify-content: center">
+    <svg width="17" height="17" viewBox="0 0 17 17" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 8.5 10 V 1.8 M 5.5 4.4 L 8.5 1.6 L 11.5 4.4 M 3.2 8.6 V 13.6 C 3.2 14.4 3.8 15 4.6 15 H 12.4 C 13.2 15 13.8 14.4 13.8 13.6 V 8.6" stroke="#B8C2CE" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+  </div>
+
+  <div style="position: absolute; top: 116px; left: 16px; right: -60px; display: flex; gap: 8px">
+    <div style="height: 44px; display: flex; align-items: center; padding: 0 14px; border-radius: 22px; background: rgba(27, 33, 42, 0.92); border: 1px solid #2A313B; color: #B8C2CE; font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace; backdrop-filter: blur(12px)">800</div>
+    <div style="height: 44px; display: flex; align-items: center; padding: 0 14px; border-radius: 22px; background: rgba(27, 33, 42, 0.92); border: 1px solid #2A313B; color: #B8C2CE; font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace; backdrop-filter: blur(12px)">1200</div>
+    <div style="height: 44px; display: flex; align-items: center; padding: 0 14px; border-radius: 22px; background: rgba(27, 33, 42, 0.92); border: 1px solid #2A313B; color: #B8C2CE; font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace; backdrop-filter: blur(12px)">1500</div>
+    <div style="height: 44px; display: flex; align-items: center; padding: 0 16px; border-radius: 22px; background: #EDF1F6; color: #10141A; font-size: 13px; font-weight: 600; font-family: 'IBM Plex Mono', monospace">2000</div>
+    <div style="height: 44px; display: flex; align-items: center; padding: 0 14px; border-radius: 22px; background: rgba(27, 33, 42, 0.92); border: 1px solid #2A313B; color: #B8C2CE; font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace; backdrop-filter: blur(12px)">2500</div>
+    <div style="height: 44px; display: flex; align-items: center; padding: 0 14px; border-radius: 22px; background: rgba(27, 33, 42, 0.92); border: 1px solid #2A313B; color: #B8C2CE; font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace; backdrop-filter: blur(12px)">3000</div>
+    <div style="height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 22px; background: rgba(27, 33, 42, 0.92); border: 1px solid #2A313B; color: #6E7987; font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace; backdrop-filter: blur(12px)">
+      5000
+      <svg width="13" height="13" viewBox="0 0 13 13" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 6.5 1.5 A 5 5 0 1 1 1.7 5" stroke="#8B95A3" stroke-width="1.6" stroke-linecap="round"></path></svg>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 200px; top: 396px; padding: 4px 8px; border-radius: 8px; background: rgba(23, 28, 35, 0.95); border: 1px solid #3A4250; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #EDF1F6">1.49</div>
+
+  <div style="position: absolute; left: 16px; bottom: 196px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; background: rgba(23, 28, 35, 0.9); border: 1px solid #232A33; backdrop-filter: blur(12px)">
+    <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; letter-spacing: 1px; color: #8B95A3">NACH &middot; R2000</div>
+    <div style="width: 132px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, #2E55D4, #3FB3C6, #3FB566, #C9C83B, #E23B2B)"></div>
+    <div style="display: flex; justify-content: space-between; font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #6E7987"><div>low</div><div>high</div></div>
+  </div>
+
+  <div style="position: absolute; right: 16px; bottom: 196px; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: rgba(23, 28, 35, 0.9); border: 1px solid #232A33; backdrop-filter: blur(12px)">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 7 1.5 A 5.5 5.5 0 1 1 1.8 5.3" stroke="#B8C2CE" stroke-width="1.7" stroke-linecap="round"></path></svg>
+    <div style="display: flex; flex-direction: column; gap: 3px">
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #B8C2CE">Computing R5000 &middot; 62%</div>
+      <div style="width: 120px; height: 3px; border-radius: 2px; background: #2A313B"><div style="width: 74px; height: 3px; border-radius: 2px; background: #B8C2CE"></div></div>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; background: rgba(22, 27, 34, 0.97); border-top: 1px solid #232A33; border-radius: 24px 24px 0 0; backdrop-filter: blur(12px); padding: 10px 20px 36px; display: flex; flex-direction: column; gap: 12px">
+    <div style="width: 36px; height: 4px; border-radius: 2px; background: #2E3641; align-self: center"></div>
+    <div style="display: flex; align-items: center; gap: 10px">
+      <div style="flex-grow: 1; font-size: 18px; font-weight: 600; letter-spacing: -0.2px">Kingsland Road</div>
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #10141A; background: #E8A28A; padding: 4px 8px; border-radius: 6px; font-weight: 500">97th percentile</div>
+    </div>
+    <div style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: #9AA5B2">NACH 1.492 &middot; 86 m &middot; vehicular graph</div>
+    <div style="height: 1px; background: #232A33"></div>
+    <div style="display: flex; justify-content: space-between; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6E7987">
+      <div>R2000 mean 0.874 &middot; max 1.542</div>
+      <div>31,204 segments</div>
+    </div>
+  </div>
+
+</div>
+      </div>
+      <div class="cap"><div class="capnum">03 / RESULTS</div><div class="captitle">Progressive results</div><div class="capnote">NACH/NAIN and radius switch instantly once computed; R5000 still cooking in the corner. Tapping a segment surfaces its street, value, and percentile.</div></div>
+    </div>
+    <div class="shot" style="width: 390px">
+      <div class="frame" style="width: 390px; height: 844px; border-radius: 44px">
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #10141A; font-family: 'Space Grotesk', system-ui, sans-serif; color: #EDF1F6; display: flex; flex-direction: column">
+
+  <div style="padding: 62px 20px 0; display: flex; align-items: center; gap: 12px">
+    <div style="width: 44px; height: 44px; border-radius: 22px; background: #171C23; border: 1px solid #232A33; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 10 3 L 5 8 L 10 13" stroke="#B8C2CE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <div style="font-size: 21px; font-weight: 600; letter-spacing: -0.2px">Export study</div>
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; color: #8B95A3">shoreditch_2026-08-20</div>
+    </div>
+  </div>
+
+  <div style="padding: 16px 20px 0; display: flex; flex-direction: column; gap: 12px">
+
+    <div style="background: #161B22; border: 1px solid #232A33; border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 9px">
+      <div style="display: flex; justify-content: space-between; font-size: 13px"><div style="color: #8B95A3">CRS</div><div style="font-family: 'IBM Plex Mono', monospace; color: #B8C2CE">EPSG:27700</div></div>
+      <div style="display: flex; justify-content: space-between; font-size: 13px"><div style="color: #8B95A3">Engine</div><div style="font-family: 'IBM Plex Mono', monospace; color: #B8C2CE">core 0.4.1 &middot; T1024</div></div>
+      <div style="display: flex; justify-content: space-between; font-size: 13px"><div style="color: #8B95A3">OSM extract</div><div style="font-family: 'IBM Plex Mono', monospace; color: #B8C2CE">2026-08-14</div></div>
+      <div style="display: flex; justify-content: space-between; font-size: 13px"><div style="color: #8B95A3">Cleaning ruleset</div><div style="font-family: 'IBM Plex Mono', monospace; color: #B8C2CE">v2.1</div></div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="border: 1.5px solid #EDF1F6; background: #171C23; border-radius: 16px; padding: 14px 16px; display: flex; gap: 12px; align-items: flex-start">
+        <div style="width: 20px; height: 20px; border-radius: 10px; border: 1.5px solid #EDF1F6; display: flex; align-items: center; justify-content: center; margin-top: 2px; flex-shrink: 0"><div style="width: 10px; height: 10px; border-radius: 5px; background: #EDF1F6"></div></div>
+        <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 4px">
+          <div style="display: flex; justify-content: space-between; align-items: baseline">
+            <div style="font-size: 15px; font-weight: 600">Full audit bundle</div>
+            <div style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #8B95A3">184 MB</div>
+          </div>
+          <div style="font-size: 12.5px; line-height: 1.45; color: #8B95A3">Networks, unlinks, results and cleaning log &mdash; reproducible in depthmapX and QGIS</div>
+        </div>
+      </div>
+      <div style="border: 1px solid #2A313B; background: #161B22; border-radius: 16px; padding: 14px 16px; display: flex; gap: 12px; align-items: flex-start">
+        <div style="width: 20px; height: 20px; border-radius: 10px; border: 1.5px solid #3A4250; margin-top: 2px; flex-shrink: 0"></div>
+        <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 4px">
+          <div style="display: flex; justify-content: space-between; align-items: baseline">
+            <div style="font-size: 15px; font-weight: 600; color: #B8C2CE">Results only</div>
+            <div style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #8B95A3">21 MB</div>
+          </div>
+          <div style="font-size: 12.5px; line-height: 1.45; color: #8B95A3">Results GPKG + CSV + manifest</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="background: #161B22; border: 1px solid #232A33; border-radius: 16px; padding: 4px 16px; display: flex; flex-direction: column">
+      <div style="height: 44px; display: flex; align-items: center; gap: 10px">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink: 0"><path d="M 2 4.5 C 2 3.7 2.7 3 3.5 3 H 6 L 7.5 4.5 H 12.5 C 13.3 4.5 14 5.2 14 6 V 11.5 C 14 12.3 13.3 13 12.5 13 H 3.5 C 2.7 13 2 12.3 2 11.5 Z" stroke="#6E7987" stroke-width="1.4" stroke-linejoin="round"></path></svg>
+        <div style="flex-grow: 1; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; color: #B8C2CE">networks/ &middot; gpkg + dxf + unlinks</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #6E7987">125 MB</div>
+      </div>
+      <div style="height: 1px; background: #232A33"></div>
+      <div style="height: 44px; display: flex; align-items: center; gap: 10px">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink: 0"><path d="M 2 4.5 C 2 3.7 2.7 3 3.5 3 H 6 L 7.5 4.5 H 12.5 C 13.3 4.5 14 5.2 14 6 V 11.5 C 14 12.3 13.3 13 12.5 13 H 3.5 C 2.7 13 2 12.3 2 11.5 Z" stroke="#6E7987" stroke-width="1.4" stroke-linejoin="round"></path></svg>
+        <div style="flex-grow: 1; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; color: #B8C2CE">results/ &middot; gpkg + csv + stats</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #6E7987">56 MB</div>
+      </div>
+      <div style="height: 1px; background: #232A33"></div>
+      <div style="height: 44px; display: flex; align-items: center; gap: 10px">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink: 0"><path d="M 2 4.5 C 2 3.7 2.7 3 3.5 3 H 6 L 7.5 4.5 H 12.5 C 13.3 4.5 14 5.2 14 6 V 11.5 C 14 12.3 13.3 13 12.5 13 H 3.5 C 2.7 13 2 12.3 2 11.5 Z" stroke="#6E7987" stroke-width="1.4" stroke-linejoin="round"></path></svg>
+        <div style="flex-grow: 1; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; color: #B8C2CE">audit/ &middot; manifest + cleaning log</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #6E7987">3 MB</div>
+      </div>
+    </div>
+
+  </div>
+
+  <div style="margin-top: auto; border-top: 1px solid #232A33; padding: 14px 20px 36px; display: flex; flex-direction: column; gap: 10px; background: #10141A">
+    <div style="height: 52px; border-radius: 26px; background: #EDF1F6; color: #10141A; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; font-weight: 600">
+      <svg width="16" height="16" viewBox="0 0 17 17" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 8.5 10 V 1.8 M 5.5 4.4 L 8.5 1.6 L 11.5 4.4 M 3.2 8.6 V 13.6 C 3.2 14.4 3.8 15 4.6 15 H 12.4 C 13.2 15 13.8 14.4 13.8 13.6 V 8.6" stroke="#10141A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      Share bundle (.zip)
+    </div>
+    <div style="height: 52px; border-radius: 26px; border: 1px solid #2A313B; color: #B8C2CE; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 500">Save to Files</div>
+  </div>
+
+</div>
+      </div>
+      <div class="cap"><div class="capnum">04 / EXPORT</div><div class="captitle">Export bundle</div><div class="capnote">Full audit bundle (networks + unlinks + cleaning log, depthmapX/QGIS-ready) or results-only, with provenance &mdash; CRS, engine, extract date, ruleset &mdash; up front.</div></div>
+    </div>
+  </div>
+  <div class="eyebrow" style="margin-top: 40px">ADAPTIVE LAYOUTS &middot; SAME TOKENS, SAME COMPONENTS</div>
+  <p class="lede">Regular size class (tablet) docks everything into a persistent left panel and gives the map the full canvas &mdash; a workstation layout. Compact landscape (phone) keeps the map full-bleed and floats a docked card on the left. Identical layouts on Android; only system gestures and share surfaces differ.</p>
+  <div class="strip">
+    <div class="shot" style="width: 1194px">
+      <div class="frame" style="width: 1194px; height: 834px; border-radius: 28px">
+<div style="position: relative; width: 1194px; height: 834px; overflow: hidden; background: #10141A; font-family: 'Space Grotesk', system-ui, sans-serif; color: #EDF1F6; display: flex">
+
+  <div style="width: 380px; flex-shrink: 0; border-right: 1px solid #232A33; display: flex; flex-direction: column; gap: 16px; padding: 28px 20px 24px; box-sizing: border-box">
+
+    <div style="display: flex; align-items: center; gap: 12px">
+      <div style="width: 44px; height: 44px; border-radius: 22px; background: #171C23; border: 1px solid #232A33; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 10 3 L 5 8 L 10 13" stroke="#B8C2CE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 2px">
+        <div style="font-size: 19px; font-weight: 600; letter-spacing: -0.2px">Shoreditch, London</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #8B95A3">51.5246 N &middot; 0.0786 W &middot; 2 km study</div>
+      </div>
+    </div>
+
+    <div style="height: 44px; border-radius: 22px; background: #171C23; border: 1px solid #232A33; display: flex; align-items: center; padding: 3px">
+      <div style="flex-grow: 1; height: 38px; border-radius: 19px; background: #EDF1F6; color: #10141A; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600">NACH</div>
+      <div style="flex-grow: 1; height: 38px; border-radius: 19px; color: #8B95A3; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500">NAIN</div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="font-size: 13px; font-weight: 500; color: #8B95A3">Radius</div>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+        <div style="height: 44px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #B8C2CE; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace">400</div>
+        <div style="height: 44px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #B8C2CE; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace">800</div>
+        <div style="height: 44px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #B8C2CE; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace">1200</div>
+        <div style="height: 44px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #B8C2CE; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace">1500</div>
+        <div style="height: 44px; border-radius: 22px; background: #EDF1F6; color: #10141A; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; font-family: 'IBM Plex Mono', monospace">2000</div>
+        <div style="height: 44px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #B8C2CE; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace">2500</div>
+        <div style="height: 44px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #B8C2CE; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace">3000</div>
+        <div style="height: 44px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #6E7987; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace">
+          5000
+          <svg width="12" height="12" viewBox="0 0 13 13" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 6.5 1.5 A 5 5 0 1 1 1.7 5" stroke="#8B95A3" stroke-width="1.6" stroke-linecap="round"></path></svg>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 12px">
+      <div style="flex-grow: 1; height: 6px; border-radius: 3px; background: linear-gradient(90deg, #2E55D4, #3FB3C6, #3FB566, #C9C83B, #E23B2B)"></div>
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #6E7987; letter-spacing: 1px">LOW &rarr; HIGH</div>
+    </div>
+
+    <div style="background: #161B22; border: 1px solid #232A33; border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; align-items: center; gap: 10px">
+        <div style="flex-grow: 1; font-size: 16px; font-weight: 600">Kingsland Road</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #10141A; background: #E8A28A; padding: 4px 8px; border-radius: 6px; font-weight: 500">97th percentile</div>
+      </div>
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; color: #9AA5B2">NACH 1.492 &middot; 86 m &middot; vehicular graph</div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 8px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6E7987">
+      <div style="display: flex; justify-content: space-between"><div>R2000 mean</div><div style="color: #B8C2CE">0.874</div></div>
+      <div style="display: flex; justify-content: space-between"><div>R2000 max</div><div style="color: #B8C2CE">1.542</div></div>
+      <div style="display: flex; justify-content: space-between"><div>Segments in radius</div><div style="color: #B8C2CE">31,204</div></div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: #161B22; border: 1px solid #232A33">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 7 1.5 A 5.5 5.5 0 1 1 1.8 5.3" stroke="#B8C2CE" stroke-width="1.7" stroke-linecap="round"></path></svg>
+      <div style="flex-grow: 1; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #B8C2CE">Computing R5000 &middot; 62%</div>
+      <div style="width: 90px; height: 3px; border-radius: 2px; background: #2A313B"><div style="width: 56px; height: 3px; border-radius: 2px; background: #B8C2CE"></div></div>
+    </div>
+
+    <div style="margin-top: auto; height: 50px; border-radius: 25px; background: #EDF1F6; color: #10141A; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 600">
+      <svg width="15" height="15" viewBox="0 0 17 17" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 8.5 10 V 1.8 M 5.5 4.4 L 8.5 1.6 L 11.5 4.4 M 3.2 8.6 V 13.6 C 3.2 14.4 3.8 15 4.6 15 H 12.4 C 13.2 15 13.8 14.4 13.8 13.6 V 8.6" stroke="#10141A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      Export study
+    </div>
+
+  </div>
+
+  <div style="flex-grow: 1; position: relative; background: #0C1015; overflow: hidden">
+    <svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" style="position: absolute; top: 0; left: 0">
+      <style>line, path { vector-effect: non-scaling-stroke; }</style>
+      <rect width="390" height="844" fill="#0C1015"></rect>
+      <g transform="rotate(-9 195 420)">
+        <path d="M 352 -40 C 332 140, 386 300, 352 460 C 326 600, 372 740, 348 900" stroke="#101C26" stroke-width="34" fill="none"></path>
+        <rect x="40" y="196" width="70" height="52" rx="8" fill="#131D15"></rect>
+        <g stroke-width="2.5" stroke-linecap="round">
+          <line x1="22" y1="120" x2="22" y2="790" stroke="#2E55D4"></line>
+          <line x1="76" y1="60" x2="76" y2="420" stroke="#3FB3C6"></line>
+          <line x1="76" y1="420" x2="76" y2="820" stroke="#3B78DE"></line>
+          <line x1="132" y1="90" x2="132" y2="410" stroke="#3B78DE"></line>
+          <line x1="132" y1="410" x2="132" y2="760" stroke="#3FB3C6"></line>
+          <line x1="246" y1="100" x2="246" y2="487" stroke="#3FB566"></line>
+          <line x1="246" y1="487" x2="246" y2="800" stroke="#3FB3C6"></line>
+          <line x1="356" y1="140" x2="356" y2="730" stroke="#2E55D4"></line>
+          <line x1="40" y1="110" x2="360" y2="110" stroke="#3FB3C6"></line>
+          <line x1="20" y1="260" x2="188" y2="260" stroke="#3FB566"></line>
+          <line x1="188" y1="260" x2="340" y2="260" stroke="#3FB3C6"></line>
+          <line x1="40" y1="410" x2="132" y2="410" stroke="#3FB3C6"></line>
+          <line x1="132" y1="410" x2="246" y2="410" stroke="#C9C83B"></line>
+          <line x1="246" y1="410" x2="370" y2="410" stroke="#3FB566"></line>
+          <line x1="30" y1="562" x2="188" y2="562" stroke="#3FB566"></line>
+          <line x1="188" y1="562" x2="350" y2="562" stroke="#3FB3C6"></line>
+          <line x1="50" y1="715" x2="360" y2="715" stroke="#3B78DE"></line>
+          <line x1="20" y1="788" x2="330" y2="788" stroke="#2E55D4"></line>
+        </g>
+        <g stroke-width="3.5" stroke-linecap="round">
+          <line x1="188" y1="30" x2="188" y2="185" stroke="#C9C83B"></line>
+          <line x1="188" y1="185" x2="188" y2="335" stroke="#E1892C"></line>
+          <line x1="188" y1="335" x2="188" y2="487" stroke="#E1892C"></line>
+          <line x1="188" y1="487" x2="188" y2="640" stroke="#C9C83B"></line>
+          <line x1="188" y1="640" x2="188" y2="830" stroke="#3FB566"></line>
+          <line x1="304" y1="60" x2="304" y2="335" stroke="#3FB566"></line>
+          <line x1="304" y1="335" x2="304" y2="640" stroke="#C9C83B"></line>
+          <line x1="304" y1="640" x2="304" y2="780" stroke="#3FB3C6"></line>
+          <line x1="0" y1="185" x2="188" y2="185" stroke="#3FB566"></line>
+          <line x1="188" y1="185" x2="390" y2="185" stroke="#C9C83B"></line>
+          <line x1="0" y1="335" x2="132" y2="335" stroke="#C9C83B"></line>
+          <line x1="132" y1="335" x2="246" y2="335" stroke="#E1892C"></line>
+          <line x1="246" y1="335" x2="390" y2="335" stroke="#3FB566"></line>
+          <line x1="0" y1="487" x2="76" y2="487" stroke="#3FB566"></line>
+          <line x1="76" y1="487" x2="188" y2="487" stroke="#C9C83B"></line>
+          <line x1="188" y1="487" x2="304" y2="487" stroke="#E1892C"></line>
+          <line x1="304" y1="487" x2="390" y2="487" stroke="#C9C83B"></line>
+          <line x1="0" y1="640" x2="132" y2="640" stroke="#3FB3C6"></line>
+          <line x1="132" y1="640" x2="304" y2="640" stroke="#3FB566"></line>
+          <line x1="304" y1="640" x2="390" y2="640" stroke="#3B78DE"></line>
+        </g>
+        <g stroke-width="4" stroke-linecap="round">
+          <line x1="-30" y1="760" x2="51" y2="650" stroke="#E1892C"></line>
+          <line x1="51" y1="650" x2="141" y2="528" stroke="#E23B2B"></line>
+          <line x1="141" y1="528" x2="231" y2="406" stroke="#FFFFFF" stroke-width="7.5"></line>
+          <line x1="141" y1="528" x2="231" y2="406" stroke="#E23B2B"></line>
+          <line x1="231" y1="406" x2="321" y2="284" stroke="#E1892C"></line>
+          <line x1="321" y1="284" x2="420" y2="150" stroke="#C9C83B"></line>
+        </g>
+      </g>
+    </svg>
+
+    <div style="position: absolute; top: 24px; right: 24px; display: flex; flex-direction: column; gap: 10px">
+      <div style="width: 44px; height: 44px; border-radius: 22px; background: rgba(23, 28, 35, 0.92); border: 1px solid #232A33; backdrop-filter: blur(12px); display: flex; align-items: center; justify-content: center">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 15 3 L 8 15 L 7.5 10.5 L 3 10 Z" stroke="#B8C2CE" stroke-width="1.5" stroke-linejoin="round"></path></svg>
+      </div>
+      <div style="width: 44px; height: 44px; border-radius: 22px; background: rgba(23, 28, 35, 0.92); border: 1px solid #232A33; backdrop-filter: blur(12px); display: flex; align-items: center; justify-content: center">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 9 2.5 L 16 6 L 9 9.5 L 2 6 Z M 3.5 9 L 9 11.8 L 14.5 9 M 3.5 12 L 9 14.8 L 14.5 12" stroke="#B8C2CE" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+      </div>
+    </div>
+
+    <div style="position: absolute; left: 470px; top: 386px; padding: 4px 8px; border-radius: 8px; background: rgba(23, 28, 35, 0.95); border: 1px solid #3A4250; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #EDF1F6">1.49</div>
+  </div>
+
+</div>
+      </div>
+      <div class="cap"><div class="capnum">05 / REGULAR</div><div class="captitle">iPad &middot; landscape</div><div class="capnote">Persistent sidebar: measure, radius grid, legend, selected segment and stats always visible. The map is never obscured &mdash; tablet portrait keeps this same panel.</div></div>
+    </div>
+    <div class="shot" style="width: 844px">
+      <div class="frame" style="width: 844px; height: 390px; border-radius: 40px">
+<div style="position: relative; width: 844px; height: 390px; overflow: hidden; background: #0C1015; font-family: 'Space Grotesk', system-ui, sans-serif; color: #EDF1F6">
+
+  <svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" style="position: absolute; top: 0; left: 0">
+    <style>line, path { vector-effect: non-scaling-stroke; }</style>
+    <rect width="390" height="844" fill="#0C1015"></rect>
+    <g transform="rotate(-9 195 420)">
+      <path d="M 352 -40 C 332 140, 386 300, 352 460 C 326 600, 372 740, 348 900" stroke="#101C26" stroke-width="34" fill="none"></path>
+      <rect x="40" y="196" width="70" height="52" rx="8" fill="#131D15"></rect>
+      <g stroke-width="2.5" stroke-linecap="round">
+        <line x1="22" y1="120" x2="22" y2="790" stroke="#2E55D4"></line>
+        <line x1="76" y1="60" x2="76" y2="420" stroke="#3FB3C6"></line>
+        <line x1="76" y1="420" x2="76" y2="820" stroke="#3B78DE"></line>
+        <line x1="132" y1="90" x2="132" y2="410" stroke="#3B78DE"></line>
+        <line x1="132" y1="410" x2="132" y2="760" stroke="#3FB3C6"></line>
+        <line x1="246" y1="100" x2="246" y2="487" stroke="#3FB566"></line>
+        <line x1="246" y1="487" x2="246" y2="800" stroke="#3FB3C6"></line>
+        <line x1="356" y1="140" x2="356" y2="730" stroke="#2E55D4"></line>
+        <line x1="40" y1="110" x2="360" y2="110" stroke="#3FB3C6"></line>
+        <line x1="20" y1="260" x2="188" y2="260" stroke="#3FB566"></line>
+        <line x1="188" y1="260" x2="340" y2="260" stroke="#3FB3C6"></line>
+        <line x1="40" y1="410" x2="132" y2="410" stroke="#3FB3C6"></line>
+        <line x1="132" y1="410" x2="246" y2="410" stroke="#C9C83B"></line>
+        <line x1="246" y1="410" x2="370" y2="410" stroke="#3FB566"></line>
+        <line x1="30" y1="562" x2="188" y2="562" stroke="#3FB566"></line>
+        <line x1="188" y1="562" x2="350" y2="562" stroke="#3FB3C6"></line>
+        <line x1="50" y1="715" x2="360" y2="715" stroke="#3B78DE"></line>
+        <line x1="20" y1="788" x2="330" y2="788" stroke="#2E55D4"></line>
+      </g>
+      <g stroke-width="3.5" stroke-linecap="round">
+        <line x1="188" y1="30" x2="188" y2="185" stroke="#C9C83B"></line>
+        <line x1="188" y1="185" x2="188" y2="335" stroke="#E1892C"></line>
+        <line x1="188" y1="335" x2="188" y2="487" stroke="#E1892C"></line>
+        <line x1="188" y1="487" x2="188" y2="640" stroke="#C9C83B"></line>
+        <line x1="188" y1="640" x2="188" y2="830" stroke="#3FB566"></line>
+        <line x1="304" y1="60" x2="304" y2="335" stroke="#3FB566"></line>
+        <line x1="304" y1="335" x2="304" y2="640" stroke="#C9C83B"></line>
+        <line x1="304" y1="640" x2="304" y2="780" stroke="#3FB3C6"></line>
+        <line x1="0" y1="185" x2="188" y2="185" stroke="#3FB566"></line>
+        <line x1="188" y1="185" x2="390" y2="185" stroke="#C9C83B"></line>
+        <line x1="0" y1="335" x2="132" y2="335" stroke="#C9C83B"></line>
+        <line x1="132" y1="335" x2="246" y2="335" stroke="#E1892C"></line>
+        <line x1="246" y1="335" x2="390" y2="335" stroke="#3FB566"></line>
+        <line x1="0" y1="487" x2="76" y2="487" stroke="#3FB566"></line>
+        <line x1="76" y1="487" x2="188" y2="487" stroke="#C9C83B"></line>
+        <line x1="188" y1="487" x2="304" y2="487" stroke="#E1892C"></line>
+        <line x1="304" y1="487" x2="390" y2="487" stroke="#C9C83B"></line>
+        <line x1="0" y1="640" x2="132" y2="640" stroke="#3FB3C6"></line>
+        <line x1="132" y1="640" x2="304" y2="640" stroke="#3FB566"></line>
+        <line x1="304" y1="640" x2="390" y2="640" stroke="#3B78DE"></line>
+      </g>
+      <g stroke-width="4" stroke-linecap="round">
+        <line x1="-30" y1="760" x2="51" y2="650" stroke="#E1892C"></line>
+        <line x1="51" y1="650" x2="141" y2="528" stroke="#E23B2B"></line>
+        <line x1="141" y1="528" x2="231" y2="406" stroke="#FFFFFF" stroke-width="7.5"></line>
+        <line x1="141" y1="528" x2="231" y2="406" stroke="#E23B2B"></line>
+        <line x1="231" y1="406" x2="321" y2="284" stroke="#E1892C"></line>
+        <line x1="321" y1="284" x2="420" y2="150" stroke="#C9C83B"></line>
+      </g>
+    </g>
+  </svg>
+
+  <div style="position: absolute; left: 12px; top: 12px; bottom: 12px; width: 300px; box-sizing: border-box; background: rgba(22, 27, 34, 0.95); border: 1px solid #232A33; border-radius: 20px; backdrop-filter: blur(12px); padding: 16px; display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; align-items: center; gap: 8px">
+      <div style="flex-grow: 1; font-size: 16px; font-weight: 600">Kingsland Road</div>
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; color: #10141A; background: #E8A28A; padding: 3px 7px; border-radius: 6px; font-weight: 500">97th pct</div>
+    </div>
+    <div style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #9AA5B2">NACH 1.492 &middot; 86 m &middot; vehicular</div>
+    <div style="height: 1px; background: #232A33"></div>
+    <div style="height: 44px; border-radius: 22px; background: #12161D; border: 1px solid #232A33; display: flex; align-items: center; padding: 3px; flex-shrink: 0">
+      <div style="flex-grow: 1; height: 38px; border-radius: 19px; background: #EDF1F6; color: #10141A; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">NACH</div>
+      <div style="flex-grow: 1; height: 38px; border-radius: 19px; color: #8B95A3; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500">NAIN</div>
+    </div>
+    <div style="display: flex; gap: 6px; margin-right: -32px; overflow: hidden">
+      <div style="height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #B8C2CE; font-size: 12px; font-weight: 500; font-family: 'IBM Plex Mono', monospace; flex-shrink: 0">1500</div>
+      <div style="height: 44px; display: flex; align-items: center; padding: 0 14px; border-radius: 22px; background: #EDF1F6; color: #10141A; font-size: 12px; font-weight: 600; font-family: 'IBM Plex Mono', monospace; flex-shrink: 0">2000</div>
+      <div style="height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #B8C2CE; font-size: 12px; font-weight: 500; font-family: 'IBM Plex Mono', monospace; flex-shrink: 0">2500</div>
+      <div style="height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 22px; border: 1px solid #2A313B; background: #1B212A; color: #B8C2CE; font-size: 12px; font-weight: 500; font-family: 'IBM Plex Mono', monospace; flex-shrink: 0">3000</div>
+    </div>
+    <div style="margin-top: auto; display: flex; align-items: center; gap: 10px">
+      <div style="flex-grow: 1; height: 5px; border-radius: 3px; background: linear-gradient(90deg, #2E55D4, #3FB3C6, #3FB566, #C9C83B, #E23B2B)"></div>
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 9.5px; color: #6E7987; letter-spacing: 1px">LOW &rarr; HIGH</div>
+    </div>
+  </div>
+
+  <div style="position: absolute; top: 12px; right: 16px; width: 44px; height: 44px; border-radius: 22px; background: rgba(23, 28, 35, 0.92); border: 1px solid #232A33; backdrop-filter: blur(12px); display: flex; align-items: center; justify-content: center">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 10 3 L 5 8 L 10 13" stroke="#B8C2CE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+  </div>
+
+  <div style="position: absolute; right: 16px; bottom: 14px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: rgba(23, 28, 35, 0.9); border: 1px solid #232A33; backdrop-filter: blur(12px)">
+    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 7 1.5 A 5.5 5.5 0 1 1 1.8 5.3" stroke="#B8C2CE" stroke-width="1.7" stroke-linecap="round"></path></svg>
+    <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #B8C2CE">R5000 &middot; 62%</div>
+  </div>
+
+  <div style="position: absolute; left: 488px; top: 162px; padding: 4px 8px; border-radius: 8px; background: rgba(23, 28, 35, 0.95); border: 1px solid #3A4250; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #EDF1F6">1.49</div>
+
+</div>
+      </div>
+      <div class="cap"><div class="capnum">06 / COMPACT WIDE</div><div class="captitle">iPhone &middot; landscape</div><div class="capnote">The bottom sheet becomes a left-docked floating card so the map keeps its full height; radius chips scroll inside the card.</div></div>
+    </div>
+  </div>
+  <div class="eyebrow" style="margin-top: 40px">SUPPORT SCREENS &middot; LIBRARY, FIRST RUN, TRUST</div>
+  <p class="lede">The screens around the happy path: saved studies for instant reopening, a first-run explainer in plain language, the cleanup report that makes the automatic simplification inspectable, and the honest state for lightly-mapped areas.</p>
+  <div class="strip">
+    <div class="shot" style="width: 390px">
+      <div class="frame" style="width: 390px; height: 844px; border-radius: 44px">
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #10141A; font-family: 'Space Grotesk', system-ui, sans-serif; color: #EDF1F6; display: flex; flex-direction: column">
+
+  <div style="padding: 68px 20px 0; display: flex; align-items: center; gap: 12px">
+    <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 2px">
+      <div style="font-size: 28px; font-weight: 600; letter-spacing: -0.4px">Studies</div>
+      <div style="font-size: 13px; color: #8B95A3">3 saved &middot; 264 MB on device</div>
+    </div>
+    <div style="width: 44px; height: 44px; border-radius: 22px; background: #EDF1F6; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 8 3 V 13 M 3 8 H 13" stroke="#10141A" stroke-width="1.8" stroke-linecap="round"></path></svg>
+    </div>
+  </div>
+
+  <div style="margin: 16px 20px 0; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: #161B22; border: 1px solid #232A33; border-radius: 22px">
+    <svg width="16" height="16" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="5.5" stroke="#8B95A3" stroke-width="1.6"></circle><line x1="12.2" y1="12.2" x2="16" y2="16" stroke="#8B95A3" stroke-width="1.6" stroke-linecap="round"></line></svg>
+    <div style="font-size: 14px; color: #6E7987">Search studies</div>
+  </div>
+
+  <div style="padding: 16px 20px 0; display: flex; flex-direction: column; gap: 12px">
+
+    <div style="background: #161B22; border: 1px solid #232A33; border-radius: 16px; padding: 12px; display: flex; gap: 14px; align-items: center">
+      <svg width="96" height="78" viewBox="0 0 96 78" xmlns="http://www.w3.org/2000/svg" style="border-radius: 10px; background: #0C1015; flex-shrink: 0">
+        <g stroke-width="2" stroke-linecap="round">
+          <line x1="8" y1="62" x2="88" y2="14" stroke="#E23B2B" stroke-width="2.5"></line>
+          <line x1="22" y1="8" x2="22" y2="70" stroke="#3FB3C6"></line>
+          <line x1="48" y1="4" x2="48" y2="74" stroke="#C9C83B"></line>
+          <line x1="74" y1="10" x2="74" y2="68" stroke="#3B78DE"></line>
+          <line x1="6" y1="24" x2="90" y2="24" stroke="#3FB566"></line>
+          <line x1="6" y1="44" x2="90" y2="44" stroke="#E1892C"></line>
+          <line x1="10" y1="62" x2="90" y2="62" stroke="#2E55D4"></line>
+        </g>
+      </svg>
+      <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 5px">
+        <div style="font-size: 16px; font-weight: 600">Shoreditch, London</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #8B95A3">2 km &middot; 9 radii &middot; Aug 20</div>
+        <div style="display: flex; gap: 6px">
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #8B95A3; background: #1E252E; padding: 3px 7px; border-radius: 5px">vehicular</div>
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #8B95A3; background: #1E252E; padding: 3px 7px; border-radius: 5px">184 MB</div>
+        </div>
+      </div>
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink: 0"><path d="M 5 3 L 9 7 L 5 11" stroke="#6E7987" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    </div>
+
+    <div style="background: #161B22; border: 1px solid #232A33; border-radius: 16px; padding: 12px; display: flex; gap: 14px; align-items: center">
+      <svg width="96" height="78" viewBox="0 0 96 78" xmlns="http://www.w3.org/2000/svg" style="border-radius: 10px; background: #0C1015; flex-shrink: 0">
+        <g stroke-width="2" stroke-linecap="round">
+          <line x1="6" y1="14" x2="90" y2="30" stroke="#E1892C" stroke-width="2.5"></line>
+          <line x1="14" y1="4" x2="30" y2="74" stroke="#3FB566"></line>
+          <line x1="40" y1="6" x2="52" y2="72" stroke="#E23B2B" stroke-width="2.5"></line>
+          <line x1="66" y1="4" x2="78" y2="72" stroke="#3FB3C6"></line>
+          <line x1="4" y1="48" x2="92" y2="56" stroke="#C9C83B"></line>
+          <line x1="8" y1="66" x2="88" y2="70" stroke="#2E55D4"></line>
+        </g>
+      </svg>
+      <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 5px">
+        <div style="font-size: 16px; font-weight: 600">Project 8, Quezon City</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #8B95A3">2 km &middot; 9 radii &middot; Aug 12</div>
+        <div style="display: flex; gap: 6px">
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #8B95A3; background: #1E252E; padding: 3px 7px; border-radius: 5px">vehicular</div>
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #8B95A3; background: #1E252E; padding: 3px 7px; border-radius: 5px">61 MB</div>
+        </div>
+      </div>
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink: 0"><path d="M 5 3 L 9 7 L 5 11" stroke="#6E7987" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    </div>
+
+    <div style="background: #161B22; border: 1px solid #232A33; border-radius: 16px; padding: 12px; display: flex; gap: 14px; align-items: center">
+      <svg width="96" height="78" viewBox="0 0 96 78" xmlns="http://www.w3.org/2000/svg" style="border-radius: 10px; background: #0C1015; flex-shrink: 0">
+        <g stroke-width="2" stroke-linecap="round">
+          <line x1="10" y1="6" x2="10" y2="72" stroke="#3B78DE"></line>
+          <line x1="32" y1="4" x2="32" y2="74" stroke="#C9C83B"></line>
+          <line x1="54" y1="6" x2="54" y2="72" stroke="#E1892C" stroke-width="2.5"></line>
+          <line x1="78" y1="4" x2="78" y2="74" stroke="#3FB3C6"></line>
+          <line x1="4" y1="18" x2="92" y2="18" stroke="#3FB566"></line>
+          <line x1="4" y1="40" x2="92" y2="40" stroke="#E23B2B" stroke-width="2.5"></line>
+          <line x1="4" y1="60" x2="92" y2="60" stroke="#3FB3C6"></line>
+        </g>
+      </svg>
+      <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 5px">
+        <div style="font-size: 16px; font-weight: 600">BGC, Taguig</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #8B95A3">1 km &middot; 9 radii &middot; Aug 3</div>
+        <div style="display: flex; gap: 6px">
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #8B95A3; background: #1E252E; padding: 3px 7px; border-radius: 5px">vehicular</div>
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #8B95A3; background: #1E252E; padding: 3px 7px; border-radius: 5px">19 MB</div>
+        </div>
+      </div>
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink: 0"><path d="M 5 3 L 9 7 L 5 11" stroke="#6E7987" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    </div>
+
+  </div>
+
+  <div style="margin-top: auto; padding: 14px 20px 36px; border-top: 1px solid #232A33">
+    <div style="height: 52px; border-radius: 26px; background: #EDF1F6; color: #10141A; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; font-weight: 600">
+      <svg width="15" height="20" viewBox="0 0 30 42" xmlns="http://www.w3.org/2000/svg"><path d="M 15 41 C 15 41, 2.5 24, 2.5 14 C 2.5 7 8 1.5 15 1.5 C 22 1.5 27.5 7 27.5 14 C 27.5 24, 15 41, 15 41 Z" fill="#10141A"></path><circle cx="15" cy="14" r="5" fill="#EDF1F6"></circle></svg>
+      Drop a new pin
+    </div>
+  </div>
+
+</div>
+      </div>
+      <div class="cap"><div class="capnum">07 / LIBRARY</div><div class="captitle">Studies</div><div class="capnote">Saved pins reopen instantly from local storage &mdash; no refetch, no recompute. Thumbnails show each study's own network.</div></div>
+    </div>
+    <div class="shot" style="width: 390px">
+      <div class="frame" style="width: 390px; height: 844px; border-radius: 44px">
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #10141A; font-family: 'Space Grotesk', system-ui, sans-serif; color: #EDF1F6; display: flex; flex-direction: column">
+
+  <div style="padding: 96px 28px 0; display: flex; flex-direction: column; gap: 14px">
+    <svg width="72" height="72" viewBox="0 0 72 72" xmlns="http://www.w3.org/2000/svg">
+      <g stroke-linecap="round">
+        <line x1="8" y1="54" x2="64" y2="16" stroke="#E23B2B" stroke-width="3"></line>
+        <line x1="20" y1="8" x2="20" y2="64" stroke="#3FB3C6" stroke-width="2"></line>
+        <line x1="44" y1="6" x2="44" y2="66" stroke="#C9C83B" stroke-width="2"></line>
+        <line x1="6" y1="30" x2="66" y2="30" stroke="#3FB566" stroke-width="2"></line>
+        <line x1="6" y1="48" x2="66" y2="48" stroke="#2E55D4" stroke-width="2"></line>
+      </g>
+      <circle cx="36" cy="39" r="7" fill="#10141A" stroke="#EDF1F6" stroke-width="2.5"></circle>
+    </svg>
+    <div style="font-size: 30px; font-weight: 600; letter-spacing: -0.5px; line-height: 1.15; text-wrap: balance">See how your streets really connect</div>
+    <div style="font-size: 15px; line-height: 1.5; color: #8B95A3">Space syntax analysis &mdash; the method used in urban research and planning practice &mdash; computed entirely on your phone.</div>
+  </div>
+
+  <div style="padding: 28px 28px 0; display: flex; flex-direction: column; gap: 22px">
+    <div style="display: flex; gap: 14px; align-items: flex-start">
+      <div style="width: 40px; height: 40px; border-radius: 12px; background: #1E252E; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+        <svg width="15" height="20" viewBox="0 0 30 42" xmlns="http://www.w3.org/2000/svg"><path d="M 15 41 C 15 41, 2.5 24, 2.5 14 C 2.5 7 8 1.5 15 1.5 C 22 1.5 27.5 7 27.5 14 C 27.5 24, 15 41, 15 41 Z" fill="none" stroke="#B8C2CE" stroke-width="2.5"></path><circle cx="15" cy="14" r="4.5" fill="#B8C2CE"></circle></svg>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 3px">
+        <div style="font-size: 15.5px; font-weight: 600">Drop a pin anywhere</div>
+        <div style="font-size: 13.5px; line-height: 1.5; color: #8B95A3">The street network around it is fetched from OpenStreetMap and cleaned automatically to research standards.</div>
+      </div>
+    </div>
+    <div style="display: flex; gap: 14px; align-items: flex-start">
+      <div style="width: 40px; height: 40px; border-radius: 12px; background: #1E252E; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 2 14 L 7 9 L 11 12 L 16 4" stroke="#B8C2CE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 3px">
+        <div style="font-size: 15.5px; font-weight: 600">Two views of every street</div>
+        <div style="font-size: 13.5px; line-height: 1.5; color: #8B95A3">NACH finds the streets journeys pass <em>through</em> &mdash; the natural routes. NAIN finds the streets easiest to <em>reach</em> &mdash; the natural centres.</div>
+      </div>
+    </div>
+    <div style="display: flex; gap: 14px; align-items: flex-start">
+      <div style="width: 40px; height: 40px; border-radius: 12px; background: #1E252E; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="9" cy="9" r="2.2" stroke="#B8C2CE" stroke-width="1.5"></circle><circle cx="9" cy="9" r="5.2" stroke="#B8C2CE" stroke-width="1.5" opacity="0.65"></circle><circle cx="9" cy="9" r="8" stroke="#B8C2CE" stroke-width="1.5" opacity="0.35"></circle></svg>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 3px">
+        <div style="font-size: 15.5px; font-weight: 600">Nine scales of movement</div>
+        <div style="font-size: 13.5px; line-height: 1.5; color: #8B95A3">From a 400 m walk to the whole city &mdash; the same streets play different roles at each scale.</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="margin-top: auto; padding: 14px 28px 40px; display: flex; flex-direction: column; gap: 10px">
+    <div style="height: 52px; border-radius: 26px; background: #EDF1F6; color: #10141A; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; font-weight: 600">Drop your first pin</div>
+    <div style="height: 48px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500; color: #8B95A3">How the analysis works</div>
+  </div>
+
+</div>
+      </div>
+      <div class="cap"><div class="capnum">08 / FIRST RUN</div><div class="captitle">Onboarding</div><div class="capnote">NACH and NAIN explained in plain words &mdash; streets journeys pass through vs. streets easy to reach &mdash; before any jargon appears.</div></div>
+    </div>
+    <div class="shot" style="width: 390px">
+      <div class="frame" style="width: 390px; height: 844px; border-radius: 44px">
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #10141A; font-family: 'Space Grotesk', system-ui, sans-serif; color: #EDF1F6; display: flex; flex-direction: column">
+
+  <div style="padding: 62px 20px 0; display: flex; align-items: center; gap: 12px">
+    <div style="width: 44px; height: 44px; border-radius: 22px; background: #171C23; border: 1px solid #232A33; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 10 3 L 5 8 L 10 13" stroke="#B8C2CE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <div style="font-size: 21px; font-weight: 600; letter-spacing: -0.2px">Network cleanup</div>
+      <div style="font-size: 13px; color: #8B95A3">Automatic &middot; ruleset v1.0 &middot; fully logged</div>
+    </div>
+  </div>
+
+  <div style="padding: 16px 20px 0; display: flex; flex-direction: column; gap: 12px">
+
+    <div style="background: #161B22; border: 1px solid #232A33; border-radius: 16px; padding: 14px; display: flex; gap: 12px">
+      <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 8px">
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; letter-spacing: 1.4px; color: #6E7987">BEFORE &middot; AS MAPPED</div>
+        <svg width="155" height="150" viewBox="0 0 155 150" xmlns="http://www.w3.org/2000/svg" style="border-radius: 10px; background: #0C1015">
+          <g stroke-linecap="round" fill="none">
+            <line x1="66" y1="4" x2="66" y2="55" stroke="#E1892C" stroke-width="2"></line>
+            <line x1="88" y1="4" x2="88" y2="55" stroke="#E1892C" stroke-width="2"></line>
+            <line x1="66" y1="96" x2="66" y2="146" stroke="#E1892C" stroke-width="2"></line>
+            <line x1="88" y1="96" x2="88" y2="146" stroke="#E1892C" stroke-width="2"></line>
+            <circle cx="77" cy="75" r="21" stroke="#E1892C" stroke-width="2"></circle>
+            <line x1="4" y1="75" x2="56" y2="75" stroke="#4A5563" stroke-width="2"></line>
+            <line x1="98" y1="75" x2="151" y2="75" stroke="#4A5563" stroke-width="2"></line>
+            <line x1="120" y1="75" x2="138" y2="52" stroke="#E1892C" stroke-width="1.6"></line>
+            <line x1="30" y1="75" x2="34" y2="96" stroke="#E1892C" stroke-width="1.6"></line>
+          </g>
+        </svg>
+      </div>
+      <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 8px">
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; letter-spacing: 1.4px; color: #6E7987">AFTER &middot; ANALYSED</div>
+        <svg width="155" height="150" viewBox="0 0 155 150" xmlns="http://www.w3.org/2000/svg" style="border-radius: 10px; background: #0C1015">
+          <g stroke-linecap="round" fill="none">
+            <line x1="77" y1="4" x2="77" y2="146" stroke="#B8C2CE" stroke-width="2.2"></line>
+            <line x1="4" y1="75" x2="151" y2="75" stroke="#B8C2CE" stroke-width="2.2"></line>
+            <circle cx="77" cy="75" r="3.5" fill="#EDF1F6"></circle>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <div style="background: #161B22; border: 1px solid #232A33; border-radius: 16px; padding: 4px 16px; display: flex; flex-direction: column">
+      <div style="min-height: 50px; display: flex; align-items: center; gap: 12px">
+        <div style="flex-grow: 1; font-size: 14.5px; font-weight: 500">Roundabouts simplified</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: #B8C2CE">44</div>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 5 3 L 9 7 L 5 11" stroke="#6E7987" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </div>
+      <div style="height: 1px; background: #232A33"></div>
+      <div style="min-height: 50px; display: flex; align-items: center; gap: 12px">
+        <div style="flex-grow: 1; font-size: 14.5px; font-weight: 500">Twinned carriageways merged</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: #B8C2CE">12.4 km</div>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 5 3 L 9 7 L 5 11" stroke="#6E7987" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </div>
+      <div style="height: 1px; background: #232A33"></div>
+      <div style="min-height: 50px; display: flex; align-items: center; gap: 12px">
+        <div style="flex-grow: 1; font-size: 14.5px; font-weight: 500">Duplicate slip roads removed</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: #B8C2CE">17</div>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 5 3 L 9 7 L 5 11" stroke="#6E7987" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </div>
+      <div style="height: 1px; background: #232A33"></div>
+      <div style="min-height: 50px; display: flex; align-items: center; gap: 12px">
+        <div style="flex-grow: 1; font-size: 14.5px; font-weight: 500">Dangling ends trimmed</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: #B8C2CE">356</div>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 5 3 L 9 7 L 5 11" stroke="#6E7987" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </div>
+      <div style="height: 1px; background: #232A33"></div>
+      <div style="min-height: 50px; display: flex; align-items: center; gap: 12px">
+        <div style="flex-grow: 1; font-size: 14.5px; font-weight: 500">Bridges and tunnels kept unlinked</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: #B8C2CE">61</div>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 5 3 L 9 7 L 5 11" stroke="#6E7987" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 8px; align-items: flex-start; padding: 0 4px">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" style="margin-top: 2px; flex-shrink: 0"><path d="M 3 8.5 L 6.5 12 L 13 4.5" stroke="#3FB566" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      <div style="font-size: 13px; line-height: 1.5; color: #8B95A3">Every change is recorded in the cleaning log and included in exports, so results can be checked in depthmapX or QGIS.</div>
+    </div>
+
+  </div>
+
+  <div style="margin-top: auto; padding: 14px 20px 36px; border-top: 1px solid #232A33; display: flex; flex-direction: column; gap: 10px">
+    <div style="height: 52px; border-radius: 26px; background: #EDF1F6; color: #10141A; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600">Looks right &mdash; run analysis</div>
+    <div style="height: 48px; border-radius: 24px; border: 1px solid #2A313B; color: #B8C2CE; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500">Export cleaning log</div>
+  </div>
+
+</div>
+      </div>
+      <div class="cap"><div class="capnum">09 / TRUST</div><div class="captitle">Network cleanup report</div><div class="capnote">Before/after view plus per-rule counts, shown between fetch and analysis. Automatic, but never a black box &mdash; the log ships with every export.</div></div>
+    </div>
+    <div class="shot" style="width: 390px">
+      <div class="frame" style="width: 390px; height: 844px; border-radius: 44px">
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #0C1015; font-family: 'Space Grotesk', system-ui, sans-serif; color: #EDF1F6">
+
+  <svg width="390" height="844" viewBox="0 0 390 844" xmlns="http://www.w3.org/2000/svg" style="position: absolute; top: 0; left: 0; opacity: 0.55">
+    <rect width="390" height="844" fill="#0C1015"></rect>
+    <g transform="rotate(-9 195 420)">
+      <g stroke="#28303B" stroke-width="2" stroke-linecap="round">
+        <line x1="22" y1="120" x2="22" y2="790"></line>
+        <line x1="76" y1="60" x2="76" y2="820"></line>
+        <line x1="132" y1="90" x2="132" y2="760"></line>
+        <line x1="246" y1="100" x2="246" y2="800"></line>
+        <line x1="356" y1="140" x2="356" y2="730"></line>
+        <line x1="40" y1="110" x2="360" y2="110"></line>
+        <line x1="20" y1="260" x2="340" y2="260"></line>
+        <line x1="40" y1="410" x2="370" y2="410"></line>
+        <line x1="30" y1="562" x2="350" y2="562"></line>
+        <line x1="50" y1="715" x2="360" y2="715"></line>
+      </g>
+      <g stroke="#39424D" stroke-width="3" stroke-linecap="round">
+        <line x1="188" y1="30" x2="188" y2="830"></line>
+        <line x1="0" y1="185" x2="390" y2="185"></line>
+        <line x1="0" y1="487" x2="390" y2="487"></line>
+      </g>
+      <line x1="-30" y1="760" x2="420" y2="150" stroke="#454F5C" stroke-width="3.5" stroke-linecap="round"></line>
+    </g>
+  </svg>
+
+  <div style="position: absolute; top: 62px; left: 16px; right: 16px; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: rgba(23, 28, 35, 0.94); border: 1px solid #232A33; border-radius: 22px; backdrop-filter: blur(12px)">
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 2 6.5 C 3.8 4.8 5.8 4 8 4 C 10.2 4 12.2 4.8 14 6.5 M 4.4 9.3 C 5.5 8.4 6.7 8 8 8 C 9.3 8 10.5 8.4 11.6 9.3" stroke="#8B95A3" stroke-width="1.5" stroke-linecap="round"></path><circle cx="8" cy="12" r="1.3" fill="#8B95A3"></circle><line x1="2.5" y1="2.5" x2="13.5" y2="13.5" stroke="#8B95A3" stroke-width="1.5" stroke-linecap="round"></line></svg>
+    <div style="flex-grow: 1; font-size: 13.5px; color: #B8C2CE">Offline &mdash; using cached extract from Aug 14</div>
+  </div>
+
+  <div style="position: absolute; left: 16px; right: 16px; bottom: 32px; background: rgba(22, 27, 34, 0.97); border: 1px solid #232A33; border-radius: 20px; backdrop-filter: blur(12px); padding: 20px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink: 0"><path d="M 10 2.5 L 18.5 17 H 1.5 Z" stroke="#C9C83B" stroke-width="1.6" stroke-linejoin="round"></path><line x1="10" y1="8" x2="10" y2="12" stroke="#C9C83B" stroke-width="1.6" stroke-linecap="round"></line><circle cx="10" cy="14.6" r="1" fill="#C9C83B"></circle></svg>
+      <div style="font-size: 17px; font-weight: 600">This area is lightly mapped</div>
+    </div>
+    <div style="font-size: 13.5px; line-height: 1.5; color: #8B95A3">OpenStreetMap coverage here is uneven. Results are computed the same way, but read them with the completeness below in mind.</div>
+
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <div style="width: 118px; font-size: 13px; color: #B8C2CE">Street network</div>
+        <div style="flex-grow: 1; height: 5px; border-radius: 3px; background: #2A313B"><div style="width: 92%; height: 5px; border-radius: 3px; background: #3FB566"></div></div>
+        <div style="width: 36px; text-align: right; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #B8C2CE">92%</div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px">
+        <div style="width: 118px; font-size: 13px; color: #B8C2CE">One-way tags</div>
+        <div style="flex-grow: 1; height: 5px; border-radius: 3px; background: #2A313B"><div style="width: 71%; height: 5px; border-radius: 3px; background: #C9C83B"></div></div>
+        <div style="width: 36px; text-align: right; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #B8C2CE">71%</div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px">
+        <div style="width: 118px; font-size: 13px; color: #B8C2CE">Crossings</div>
+        <div style="flex-grow: 1; height: 5px; border-radius: 3px; background: #2A313B"><div style="width: 34%; height: 5px; border-radius: 3px; background: #E1892C"></div></div>
+        <div style="width: 36px; text-align: right; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #B8C2CE">34%</div>
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: #12161D; border: 1px solid #232A33">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" style="margin-top: 1px; flex-shrink: 0"><circle cx="8" cy="8" r="6.5" stroke="#6E7987" stroke-width="1.4"></circle><line x1="8" y1="7" x2="8" y2="11.4" stroke="#6E7987" stroke-width="1.5" stroke-linecap="round"></line><circle cx="8" cy="4.8" r="0.9" fill="#6E7987"></circle></svg>
+      <div style="font-size: 12.5px; line-height: 1.5; color: #8B95A3">Gated subdivisions detected: 14% of the network here is tagged private and excluded. You can include it in Settings.</div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="height: 52px; border-radius: 26px; background: #EDF1F6; color: #10141A; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600">Analyse anyway</div>
+      <div style="height: 48px; border-radius: 24px; border: 1px solid #2A313B; color: #B8C2CE; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500">What affects data quality?</div>
+    </div>
+  </div>
+
+</div>
+      </div>
+      <div class="cap"><div class="capnum">10 / HONESTY</div><div class="captitle">Data quality</div><div class="capnote">Offline banner, OSM completeness meters, and the Metro Manila reality: gated subdivisions detected and reported, with an explicit include toggle.</div></div>
+    </div>
+  </div>
+</div>

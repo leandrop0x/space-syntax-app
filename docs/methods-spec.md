@@ -1,0 +1,285 @@
+# Space Syntax Engine Methods Specification
+
+**Version 0.1 (draft) — 2026-08-20**
+**Status:** for review, then freeze. Changes after freeze require a version bump recorded in every study manifest.
+
+---
+
+## 0. How to use this document
+
+This specification defines the analysis pipeline for an on-device space syntax application. It is written to be implemented by a developer or an AI coding assistant **without further design decisions**. Rules:
+
+1. **Do not invent parameters.** Every numeric threshold is in §6 (Table 2). If a needed parameter is missing, stop and flag it — do not guess.
+2. **depthmapX is the oracle.** Where this document says "mirror depthmapX," the authoritative definition is the behavior of `depthmapXcli` (latest release, record the exact version in the manifest) and its source library `salalib` — in particular the segment/tulip analysis modules (`salalib/segmmodules/`, e.g. `segmtulip.cpp`). Where prose here and depthmapX behavior disagree, depthmapX wins and this document must be corrected.
+3. **Every stage has acceptance tests (§12).** A stage is not done until its tests pass.
+4. Work the stages in order (§3). Each stage's output format is defined so stages can be built and tested independently.
+
+### Scope of v1
+
+- **Vehicular (road centre line) graph only**, analysed at **all** radii: 400, 800, 1200, 1500, 2000, 2500, 3000, 5000 m and Rn. (Running the vehicular graph at pedestrian-scale radii is standard practice — Space Syntax OpenMapping does exactly this.)
+- The **pedestrian graph variant** (twinned carriageways kept, footways and crossings included) is deferred to v1.1. The data model must not preclude it: keep the `graph_variant` field everywhere from day one.
+- Cleaning is **fully automatic** with a complete audit log (§6.5). No manual editing UI in v1.
+- Measures: angular Choice, Total Depth, Node Count per radius; derived NACH and NAIN (§8).
+
+---
+
+## 1. Background and definitions
+
+- **Road centre line (RCL):** street network geometry where each street is a polyline, sourced from OpenStreetMap (OSM).
+- **Segment:** the portion of a street between two junctions (graph nodes of degree ≠ 2). Segments are the units of analysis.
+- **Segment map:** the set of segments plus their connectivity, including explicit *unlinks* where lines cross in plan but are not connected (bridges, tunnels).
+- **Angular (least-angle) analysis:** shortest paths minimise cumulative angular deviation rather than distance. Reference: Hillier & Iida (2005).
+- **Tulip analysis:** depthmapX's discretised angular analysis. Angular turn cost is binned; the standard precision is **1024 bins** ("T1024"). This engine must reproduce tulip-1024 behavior, including its binning and rounding, from the salalib source. Do not implement continuous angles.
+- **Radius (metric):** analysis restricted to the sub-network within a metric distance of each origin segment, measured along the network, exactly as salalib implements metric radius for segment maps. Mirror salalib's rules for how a segment's position is measured and whether boundary segments are included — do not decide these independently.
+- **NACH / NAIN:** normalised angular choice / integration. Reference: Hillier, Yang & Turner (2012), *Normalising least angle choice in Depthmap...*, JOSS 3(2). Formulas in §8.2.
+
+---
+
+## 2. Coordinate reference systems
+
+- All geometry processing and all metric thresholds operate in a **projected CRS in metres**.
+- CRS selection: the UTM zone containing the pin (WGS84 / UTM, EPSG 326xx / 327xx). For the Philippines this is **EPSG:32651** (UTM 51N).
+- If the fetch extent crosses a UTM zone boundary, use the zone containing the pin for the whole study (acceptable distortion at these extents); record the EPSG code in the manifest.
+- Exports carry the projected CRS; the manifest records the EPSG code (§10).
+
+---
+
+## 3. Pipeline stages
+
+```
+S1 Scoping        pin + study radius → fetch extent
+S2 Acquisition    OSM extract for extent (tags per §4)
+S3 Topology       shared-node graph; grade separation preserved (§5)
+S4 Cleaning       automatic simplification per §6, with audit log
+S5 Segmentation   cleaned RCL → segment map (§7)
+S6 Analysis       tulip-1024 angular analysis at all radii (§8)
+S7 Normalisation  NACH / NAIN per segment per radius (§8.2)
+S8 Outputs        clip to study area; write results + bundle (§9–10)
+```
+
+### S1 Scoping
+
+- Inputs: pin (lat/lon), study radius `S` metres (user choice: 1000 / 2000 / 5000 / custom).
+- Fetch extent = circle of radius `S + buffer_factor × R_max` around the pin, where `R_max` = 5000 (largest finite radius) and `buffer_factor` is in Table 2. Rn handling per §8.4.
+- Analysis is computed over the **full fetched network**; results are reported/exported only for segments whose midpoint lies within the study area (§9.1).
+
+### S2 Acquisition
+
+- Source: OSM via Overpass API (online mode) or a previously cached extract (offline mode). Cache every extract with its timestamp; the manifest records source and timestamp.
+- Retain per-way tags: `highway`, `name`, `ref`, `oneway`, `junction`, `bridge`, `tunnel`, `layer`, `access`, `motor_vehicle`, `foot`, `area`, `service`, `roundabout`.
+- Retain OSM way IDs and node IDs through the whole pipeline (needed for `segment_id` derivation and audit logs).
+
+---
+
+## 4. Network selection (vehicular graph, v1)
+
+**Include** ways whose `highway` value is one of:
+`motorway, trunk, primary, secondary, tertiary, unclassified, residential, living_street, motorway_link, trunk_link, primary_link, secondary_link, tertiary_link`
+
+**Include conditionally:**
+- `service`: include only if `service` is absent or `alley`; exclude `parking_aisle`, `driveway`, `drive-through`, `emergency_access`.
+
+**Exclude:** all footways, paths, cycleways, steps, tracks, `highway=construction/proposed`, and any way with `area=yes`.
+
+**Access restrictions (R4.1):** exclude ways where `access` ∈ {`private`, `no`} or `motor_vehicle` ∈ {`private`, `no`}, **unless** overridden by a more specific allowing tag. Report the excluded share: if excluded ways exceed 10% of included network length in the study area, surface a data note in the UI and manifest ("gated/private network share: N%"). This matters in Metro Manila (gated subdivisions); the setting `include_private_roads` (default OFF) lets a user opt in, and the manifest records the choice.
+
+---
+
+## 5. Topology and grade separation
+
+- **R5.1 — Build connectivity from shared OSM nodes only.** Two ways are connected iff they share a node. **Never planarize** (never create a node at a mere geometric crossing): OSM already encodes grade separation correctly — a flyover's way does not share nodes with the road beneath it.
+- **R5.2 —** Geometric crossings without a shared node are recorded as **unlinks** (point layer, exported per §10). No connection is created there.
+- **R5.3 — Endpoint snap repair:** if two way endpoints lie within `snap_tolerance` (Table 2) of each other, are unconnected, and have compatible levels (`layer`/`bridge`/`tunnel` equal or both absent), merge them and log the repair. Never snap across differing levels.
+- **R5.4 —** Keep only the largest connected component of the fetched network; log the count and total length of dropped components.
+
+---
+
+## 6. Cleaning ruleset v1
+
+Purpose: OSM road centre lines encode cartographic detail (dual carriageways, roundabouts, slip roads, traffic islands) that corrupts angular analysis. These rules reduce the RCL to the "one line per street space" representation that segment angular analysis assumes. This mirrors established Space Syntax practice (Kolovou, Gil, Karimi, Law & Versluis, SSS11 2017; Space Syntax OpenMapping). Note: depthmapX itself performs almost none of this — in practice it is done as GIS pre-processing; here it is automated. Where a depthmapX-equivalent setting exists it is named in Table 1.
+
+Apply in this order: **6.1 roundabouts → 6.2 dual carriageways → 6.3 slip roads → 6.4 stubs and micro-segments.**
+
+### 6.1 Roundabouts (R6.1)
+
+- Detect: ways with `junction=roundabout` (or `junction=circular`), assembled into closed rings.
+- If ring diameter ≤ `roundabout_max_d`: replace the ring with a single node at the ring centroid; reconnect each approach way to that node along its own bearing (approach geometry unchanged). Effect: a road crossing the roundabout "straight over" now has ≈ 0° angular cost, as a driver perceives it.
+- If ring diameter > `roundabout_max_d` (large rotundas — e.g. Quezon City's Elliptical Road): **keep the ring as-is** and log it; collapsing a 300 m circle to a point misrepresents real angular movement.
+
+### 6.2 Dual carriageways / twinned streets (R6.2)
+
+- Detect twin pairs: two ways that (a) are both `oneway=yes` in **opposing** directions, (b) run near-parallel (bearing difference ≤ `twin_max_bearing_diff`) within `twin_max_width` of each other over ≥ `twin_min_overlap` of their shared length, and (c) share `name` or `ref` (or both lack names but share classification).
+- Replace each detected pair with a single centreline (midway between the pair), two-way, carrying the higher `highway` class of the pair. Reconnect crossing streets to the merged line.
+- The `name`/`ref` condition is load-bearing: it prevents wrongly merging **service roads** that run parallel to a main carriageway (EDSA pattern) or two genuinely separate parallel streets in a fine grid. Service roads remain separate network.
+- Store the mapping twin-way → merged line in `twin_mapping.csv` (needed for the v1.1 pedestrian variant, which will keep the twins).
+
+### 6.3 Slip roads (R6.3)
+
+- Candidate: `highway=*_link` ways shorter than `slip_max_len`.
+- Remove a candidate iff the two roads it connects are **also directly connected at a junction within `slip_context_r` of the candidate** — i.e. the slip road duplicates a turn that already exists after simplification. Otherwise keep it (it provides a unique connection).
+
+### 6.4 Stubs and micro-segments (R6.4)
+
+- **Stubs:** remove dangling dead-end edges shorter than `stub_max_len`. These are data artifacts (driveway fragments, digitising slivers). **Real culs-de-sac must survive**: anything ≥ `stub_max_len` stays — cul-de-sac streets are analytically meaningful, especially in Metro Manila subdivisions. Iterate until no stub < threshold remains.
+- **Junction consolidation:** cluster nodes of degree ≥ 3 lying within `node_consolidate_r` of each other (traffic-island confetti) into a single node at the cluster centroid; re-attach edges, drop resulting zero-length edges.
+- **Interstitial nodes:** merge degree-2 nodes, **preserving the polyline geometry** of the merged edge (geometry is needed for angular costs in S5/S6 — do not straighten).
+
+### 6.5 Audit log (R6.5)
+
+Every applied rule writes one row to `cleaning_log.csv`: `rule_id, osm_way_ids, action, parameter_values, geometry_wkt_before, geometry_wkt_after`. Summary counts per rule (N roundabouts collapsed, km of twins merged, N stubs trimmed, N unlinks recorded) are stored in the manifest and shown in the app's "Network cleanup" screen.
+
+### Table 1 — Settings in plain language vs. depthmapX
+
+| App setting (plain language) | depthmapX equivalent | Notes |
+|---|---|---|
+| Angular precision (fixed: 1024) | Tulip bins = 1024 in segment analysis dialog | Not user-editable in v1 |
+| Radius list (400…5000, Rn) | "Radius type: metric", radius list | Same semantics (oracle-defined) |
+| Trim dangling ends shorter than X m | "Remove axial stubs less than …%" (segment-map conversion) | depthmapX uses % of line length on axial maps; we use metres on RCL — record both in manifest |
+| Crossings without a junction stay disconnected | Unlink (manual, in depthmapX UI) | Automatic here, from OSM levels |
+| Merge twinned carriageways | — (GIS pre-processing practice) | Kolovou et al. 2017 |
+| Simplify roundabouts | — (GIS pre-processing practice) | Kolovou et al. 2017 |
+| Remove duplicate slip roads | — (GIS pre-processing practice) | Kolovou et al. 2017 |
+| Include gated/private roads (off) | — | Manifest-recorded |
+
+### Table 2 — Parameter defaults (v1 — calibrate in validation, then freeze)
+
+| Parameter | Default | Unit | Used in |
+|---|---|---|---|
+| `buffer_factor` | 2.0 | × radius | S1 |
+| `snap_tolerance` | 0.5 | m | R5.3 |
+| `roundabout_max_d` | 80 | m | R6.1 |
+| `twin_max_width` | 25 | m | R6.2 |
+| `twin_max_bearing_diff` | 15 | deg | R6.2 |
+| `twin_min_overlap` | 0.6 | fraction | R6.2 |
+| `slip_max_len` | 150 | m | R6.3 |
+| `slip_context_r` | 100 | m | R6.3 |
+| `stub_max_len` | 10 | m | R6.4 |
+| `node_consolidate_r` | 12 | m | R6.4 |
+| `rn_cap` | 20000 | m | §8.4 |
+| `include_private_roads` | false | — | R4.1 |
+
+Calibration protocol: run the validation areas (§12.3) across a ± range for each parameter; pick values maximising agreement with the reference datasets; freeze as ruleset v1.0 and stamp every manifest.
+
+---
+
+## 7. Segment map construction
+
+- **R7.1 —** Split the cleaned network at every junction node (degree ≠ 2). Each resulting edge is one **segment** with its full polyline geometry and metric length.
+- **R7.2 —** Inter-segment angular cost at a shared junction: computed from the incidence bearings of the two segment ends meeting at that node, discretised exactly as salalib's tulip-1024 conversion does. Mirror salalib; do not re-derive.
+- **R7.3 — `segment_id`:** deterministic — `hash(sorted OSM way ids composing the segment, split ordinal)`. Stable across runs on the same extract; carried in every output row.
+
+---
+
+## 8. Analysis
+
+### 8.1 Measures (per segment, per radius)
+
+Run tulip-1024 angular segment analysis with metric radii {400, 800, 1200, 1500, 2000, 2500, 3000, 5000, n}, computing per segment:
+- **Node Count** `NC_r` — segments reachable within radius r
+- **Angular Total Depth** `TD_r` — sum of angular distances to all reachable segments
+- **Angular Choice** `CH_r` — betweenness on least-angle paths
+
+All three must numerically match depthmapXcli output columns `T1024 Node Count Rr metric`, `T1024 Total Depth Rr metric`, `T1024 Choice Rr metric` (acceptance in §12.2). Tie-breaking on equal-cost paths, radius inclusion rules, and choice accumulation all follow salalib.
+
+**Implementation note (performance):** the radii nest, so one traversal per origin up to 5000 m accumulates all finite-radius bins simultaneously; Rn is a separate unrestricted pass. Origins are independent → parallelise across cores. This must not change the numbers, only the speed.
+
+### 8.2 Normalisation (per segment, per radius)
+
+```
+NACH_r = log(CH_r + 1) / log(TD_r + 3)
+NAIN_r = (NC_r + 2)^1.2 / (TD_r + 2)
+```
+(Hillier, Yang & Turner 2012.) Compute after the raw measures; export both raw and normalised (§10).
+
+### 8.3 Weighting
+
+Unweighted (no segment-length weighting), matching the 2012 NACH/NAIN definitions and OpenMapping practice.
+
+### 8.4 Rn
+
+`Rn` = unrestricted radius over the fetched network, with fetch extent capped at `rn_cap` from the pin (v1). Label outputs honestly: if capped, the column/manifest says `Rn(cap 20km)`. (Urban-footprint boundaries are a v1.1 candidate.)
+
+---
+
+## 9. Edge effects and reporting
+
+- **R9.1 —** Compute over the full fetched (buffered) network; **report and export only** segments whose midpoint lies within the study area. Buffer segments exist in no user-facing output except the exported cleaned network (which is the whole fetched network, flagged `in_study_area` true/false).
+- **R9.2 —** The manifest records study radius, fetch radius, and `buffer_factor` so a reviewer can audit edge-effect protection. Reference: Gil (2017) on boundary sensitivity.
+
+---
+
+## 10. Outputs
+
+Per-study bundle (zip), layout:
+
+```
+study_<slug>_<date>/
+  manifest.json
+  README.txt
+  networks/  master_network.gpkg, segment_map_vehicular.gpkg,
+             segment_map_vehicular.dxf, unlinks.gpkg
+  results/   results_vehicular.gpkg, results_vehicular.csv, summary_stats.csv
+  audit/     cleaning_log.csv, twin_mapping.csv
+```
+
+- **CSV row:** `segment_id, osm_way_ids, graph_variant, length_m, x1, y1, x2, y2`, then per radius: `NC_Rr, TD_Rr, CH_Rr, NACH_Rr, NAIN_Rr` (r ∈ {400…5000, n}).
+- **GeoPackage:** same attributes on segment linestring geometry, projected CRS.
+- **DXF + unlinks:** the exact cleaned segment map, importable into depthmapX so a reviewer can reproduce the analysis independently.
+- **manifest.json:** `format_version, app_version, engine_version, depthmapx_reference_version, pin, study_radius_m, fetch_radius_m, buffer_factor, epsg, osm_source, osm_timestamp, ruleset_version, parameters (all of Table 2), radii, tulip_bins: 1024, weighting: "none", private_roads_included, private_network_share, cleaning_summary, rn_cap_m`.
+- **summary_stats.csv:** per radius: mean/max NACH, mean/max NAIN, segment count (the figures quoted in cross-city comparisons).
+- **Licensing (R10.1):** all exports contain `© OpenStreetMap contributors, ODbL 1.0` attribution (README, manifest, PDF footers, map attribution corner). Exported data bundles are ODbL-licensed derivative databases; state this in README.txt.
+
+---
+
+## 11. Storage (on device)
+
+- One SQLite database per study (geometry as WKB), plus the cached raw OSM extract keyed by tile/extent + timestamp. Reopening a study loads results directly — no refetch, no recompute. Re-running with an added radius reuses the cleaned segment map.
+- Schema versioning: `schema_version` in every study DB; migrations forward-only.
+
+---
+
+## 12. Validation and acceptance
+
+### 12.1 The oracle rig
+
+Desktop CI harness: for a given segment map (DXF/GML + unlinks), run depthmapXcli tulip-1024 at all radii, and the new engine on identical input; diff per-segment `NC, TD, CH`. This rig is the definition of correctness. (Staff task; build it before or alongside the engine.)
+
+### 12.2 Engine acceptance (identical input segment map)
+
+- `NC_r`: exact integer match for 100% of segments.
+- `TD_r`, `CH_r`: max relative error ≤ 1e-4; Spearman rank correlation = 1.0.
+- Any tie-break divergence found → fix engine to match salalib, never relax the tolerance.
+
+### 12.3 Pipeline validation areas
+
+1. **Synthetic fixtures:** regular grid, grid+diagonal, single roundabout, dual-carriageway pair — hand-computed expected topology after cleaning (unit tests for §6).
+2. **A GB city area** covered by Space Syntax OpenMapping: run the full pipeline (S2→S8) and compare NACH/NAIN rankings against the published OpenMapping values. Advisory target (different source data vintage + ruleset): Spearman ≥ 0.9 on NACH R2000 within the study area. Investigate systematic divergence.
+3. **Metro Manila suburban pin** (project owner's locality — coordinates to be supplied; explicitly **not** Intramuros, whose colonial grid is unrepresentative): full-pipeline smoke test + the data-quality stress case (gated subdivisions, service roads, heavy OSM variance). No numeric oracle exists here; acceptance = cleaning audit review + all engine tests green on the produced segment map.
+
+### 12.4 Performance benchmark protocol
+
+- Same Metro Manila pin, study radius 2 km, fetch per §S1. Record: segment count, per-stage wall time, peak RSS, on (a) a mid-range Android device and (b) a recent iPhone.
+- Budget targets (v1): finite radii ≤ 5 min total on mid-range Android; Rn(cap 20 km) ≤ 20 min; peak memory ≤ 1.5 GB. If the spike misses these, escalate before UI work proceeds (options: tighter Rn cap, overnight mode, cloud offload).
+
+### 12.5 Determinism
+
+- Use `f64` throughout the analysis. Same input bundle → bit-identical CSV output on iOS/ARM, Android/ARM, and x86 CI. A cross-platform determinism test is part of CI.
+
+---
+
+## 13. Out of scope for v1 (recorded so nobody "helpfully" adds them)
+
+Pedestrian graph variant (v1.1); manual cleaning edits/unlink editor; urban-footprint Rn boundaries; segment-length weighting; axial maps; PDF atlas (v1.1); comparison of two studies; cloud compute.
+
+---
+
+## 14. References
+
+- Hillier & Hanson (1984), *The Social Logic of Space*.
+- Hillier & Iida (2005), Network and psychological effects in urban movement. *Proc. COSIT 2005*.
+- Turner (2007), From axial to road-centre lines. *EPB 34(3)*.
+- Hillier, Yang & Turner (2012), Normalising least angle choice in Depthmap. *JOSS 3(2)*.
+- Kolovou, Gil, Karimi, Law & Versluis (2017), Road centre line simplification principles for angular segment analysis. *SSS11*.
+- Gil (2017), Street network analysis "edge effects". *EPB 44(5)*.
+- depthmapX / salalib source: github.com/SpaceGroupUCL/depthmapX — the oracle (§0.2).
+- Space Syntax OpenMapping (Great Britain): validation reference (§12.3).

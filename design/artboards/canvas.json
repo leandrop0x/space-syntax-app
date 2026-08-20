@@ -1,0 +1,12 @@
+{
+  "artboards": [
+    { "file": "Main.dc.html", "title": "1 · Pin drop", "x": 0, "y": 0, "w": 390, "h": 844 },
+    { "file": "Setup.dc.html", "title": "2 · Analysis setup", "x": 470, "y": 0, "w": 390, "h": 844 },
+    { "file": "Results.dc.html", "title": "3 · Results", "x": 940, "y": 0, "w": 390, "h": 844 },
+    { "file": "Export.dc.html", "title": "4 · Export bundle", "x": 1410, "y": 0, "w": 390, "h": 844 }
+  ],
+  "annotations": [
+    { "id": "direction-note", "x": 0, "y": -170, "w": 340, "text": "Direction: dark cartographic instrument — monochrome UI so the analysis color ramp carries all the color. Space Grotesk + IBM Plex Mono.\nFlow reads left to right: drop pin → set radii per graph variant → progressive results (R5000 still computing) → export the audit bundle." }
+  ],
+  "launch": { "view": "canvas" }
+}
