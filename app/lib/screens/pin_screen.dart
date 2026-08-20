@@ -10,6 +10,7 @@ import '../tiles.dart';
 import 'pin_map.dart';
 import '../engine.dart';
 import '../models.dart';
+import '../extracts.dart';
 import '../overpass.dart';
 import 'results_screen.dart';
 
@@ -125,20 +126,48 @@ class _PinScreenState extends State<PinScreen> {
       final container = Directory.systemTemp.parent.path;
       final cache = File('$container/Documents/extract.json');
       String extract;
+      // Cache is valid only for (approximately) the same pin and a fetch
+      // radius at least as large as this run needs.
+      var cacheOk = false;
+      String cached = '';
       if (cache.existsSync()) {
-        setState(() => status = 'Using cached OpenStreetMap extract…');
+        try {
+          cached = cache.readAsStringSync();
+          final v = jsonDecode(cached) as Map<String, dynamic>;
+          final dLat = ((v['pin_lat'] as num).toDouble() - lat).abs() * 110600.0;
+          final dLon = ((v['pin_lon'] as num).toDouble() - lon).abs() * 111320.0;
+          final r = (v['fetch_radius_m'] as num).toDouble();
+          cacheOk = dLat < 250 && dLon < 250 && r >= fetchR * 0.99;
+        } catch (_) {
+          cacheOk = false;
+        }
+      }
+      if (cacheOk) {
+        setState(() => status = 'Using cached network extract…');
         // ignore: avoid_print
         print('foreground: using cached extract');
-        extract = cache.readAsStringSync();
+        extract = cached;
       } else {
+        // Prefer pre-built static extracts (seconds); Overpass is the fallback.
         // ignore: avoid_print
         print('foreground: fetching, radius=$fetchR');
-        extract = await fetchExtract(
+        final fast = await fetchStaticExtract(
           lat: lat,
           lon: lon,
           radiusM: fetchR,
           onStatus: (s) => setState(() => status = s),
         );
+        if (fast != null) {
+          extract = fast;
+        } else {
+          setState(() => status = 'Area not pre-built — fetching from OpenStreetMap…');
+          extract = await fetchExtract(
+            lat: lat,
+            lon: lon,
+            radiusM: fetchR,
+            onStatus: (s) => setState(() => status = s),
+          );
+        }
         cache.writeAsStringSync(extract);
       }
       setState(() => status = 'Cleaning network & running angular analysis…');
