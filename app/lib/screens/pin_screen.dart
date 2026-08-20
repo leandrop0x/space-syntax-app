@@ -5,6 +5,8 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../tiles.dart';
+import 'pin_map.dart';
 import '../engine.dart';
 import '../models.dart';
 import '../overpass.dart';
@@ -25,6 +27,8 @@ class PinScreen extends StatefulWidget {
 class _PinScreenState extends State<PinScreen> {
   final latCtl = TextEditingController(text: '14.4059');
   final lonCtl = TextEditingController(text: '121.0237');
+  late final tiles = TileProvider(
+      esriWorldImagery, Directory('${Directory.systemTemp.parent.path}/Documents/tiles'));
 
   @override
   void initState() {
@@ -70,6 +74,7 @@ class _PinScreenState extends State<PinScreen> {
 
   Future<StudyResults> _analyse(double lat, double lon, String extract,
       List<Map<String, double>> gates) async {
+    final docs = '${Directory.systemTemp.parent.path}/Documents';
     final out = await runStudy(
       jsonEncode({
         'pin_lat': lat,
@@ -79,9 +84,22 @@ class _PinScreenState extends State<PinScreen> {
         'include_rn': true,
         'include_private_roads': includePrivate,
         'gates': gates,
+        'export_dir': '$docs/export_latest',
       }),
       extract,
     );
+    // Persist for the Studies library: engine output + meta, instant reopen.
+    final id = '${lat.toStringAsFixed(4)}_${lon.toStringAsFixed(4)}';
+    final dir = Directory('$docs/studies/$id')..createSync(recursive: true);
+    File('${dir.path}/engine_out.json').writeAsStringSync(out);
+    File('${dir.path}/meta.json').writeAsStringSync(jsonEncode({
+      'lat': lat,
+      'lon': lon,
+      'study_m': studyM,
+      'include_private': includePrivate,
+      'gates': gates.length,
+      'saved': DateTime.now().toIso8601String(),
+    }));
     return StudyResults.parse(out, lat, lon);
   }
 
@@ -162,12 +180,24 @@ class _PinScreenState extends State<PinScreen> {
             const Text('Drop a pin',
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
             const SizedBox(height: 20),
+            Expanded(
+              child: PinMapView(
+                initialLat: double.tryParse(latCtl.text) ?? 14.4059,
+                initialLon: double.tryParse(lonCtl.text) ?? 121.0237,
+                tiles: tiles,
+                onMoved: (lat, lon) {
+                  latCtl.text = lat.toStringAsFixed(5);
+                  lonCtl.text = lon.toStringAsFixed(5);
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
             Row(children: [
               Expanded(child: _field('Latitude', latCtl)),
               const SizedBox(width: 12),
               Expanded(child: _field('Longitude', lonCtl)),
             ]),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             const Text('Study area', style: TextStyle(fontSize: 13, color: _dim)),
             const SizedBox(height: 10),
             Row(children: [
@@ -192,7 +222,7 @@ class _PinScreenState extends State<PinScreen> {
             const SizedBox(height: 6),
             Text('Radii: ${radii.map((r) => r.toStringAsFixed(0)).join('/')} + Rn — vehicular graph, tulip 1024',
                 style: const TextStyle(fontSize: 12.5, color: _dim, fontFamily: 'monospace')),
-            const Spacer(),
+            const SizedBox(height: 12),
             if (running) ...[
               Row(children: [
                 const SizedBox(

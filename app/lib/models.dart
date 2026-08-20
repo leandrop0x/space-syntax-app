@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'mercator.dart' as merc;
+
 class GateMarker {
   final Offset pt; // local metres
   final double lat, lon;
@@ -31,26 +33,28 @@ class StudyResults {
   final int inStudyCount;
   final Rect bounds; // of in-study segments, local metres
   final List<GateMarker> gates;
-  final double pinLat, pinLon, mPerDegLon, mPerDegLat;
+  final double pinLat, pinLon, pinMx, pinMy;
   StudyResults(this.segments, this.radii, this.cleaning, this.inStudyCount, this.bounds,
-      this.gates, this.pinLat, this.pinLon, this.mPerDegLon, this.mPerDegLat);
+      this.gates, this.pinLat, this.pinLon, this.pinMx, this.pinMy);
 
   /// Inverse of the display projection (display only — spec §2).
   (double, double) latLonFromLocal(Offset local) =>
-      (pinLat + local.dy / mPerDegLat, pinLon + local.dx / mPerDegLon);
+      (merc.latFromMercY(pinMy + local.dy), merc.lonFromMercX(pinMx + local.dx));
+
+  /// Absolute mercator coords of a local display point.
+  Offset mercOf(Offset local) => Offset(pinMx + local.dx, pinMy + local.dy);
 
   static StudyResults parse(String engineJson, double pinLat, double pinLon) {
     final v = jsonDecode(engineJson) as Map<String, dynamic>;
     if (v['error'] != null) {
       throw Exception('engine: ${v['error']}');
     }
-    final mPerDegLon = 111320.0 * math.cos(pinLat * math.pi / 180.0);
-    const mPerDegLat = 110600.0;
+    final pinMx = merc.mercX(pinLon), pinMy = merc.mercY(pinLat);
     final gates = <GateMarker>[];
     for (final g in (v['gates'] as List? ?? [])) {
       final lat = (g['lat'] as num).toDouble(), lon = (g['lon'] as num).toDouble();
       gates.add(GateMarker(
-          Offset((lon - pinLon) * mPerDegLon, (lat - pinLat) * mPerDegLat),
+          Offset(merc.mercX(lon) - pinMx, merc.mercY(lat) - pinMy),
           lat, lon, g['applied'] == true));
     }
     final segs = <SegmentResult>[];
@@ -62,7 +66,7 @@ class StudyResults {
       final pts = <Offset>[];
       for (final c in (m['coords'] as List)) {
         final lon = (c[0] as num).toDouble(), lat = (c[1] as num).toDouble();
-        pts.add(Offset((lon - pinLon) * mPerDegLon, (lat - pinLat) * mPerDegLat));
+        pts.add(Offset(merc.mercX(lon) - pinMx, merc.mercY(lat) - pinMy));
       }
       final values = <String, double>{};
       props.forEach((k, val) {
@@ -99,8 +103,8 @@ class StudyResults {
       gates,
       pinLat,
       pinLon,
-      mPerDegLon,
-      mPerDegLat,
+      pinMx,
+      pinMy,
     );
   }
 

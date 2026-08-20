@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'screens/pin_screen.dart';
+import 'screens/studies_screen.dart';
 
 void main() => runApp(const ForegroundApp());
 
@@ -16,7 +16,7 @@ class ForegroundApp extends StatelessWidget {
         scaffoldBackgroundColor: const Color(0xFF10141A),
         useMaterial3: true,
       ),
-      home: const PinScreen(),
+      home: const StudiesScreen(),
     );
   }
 }

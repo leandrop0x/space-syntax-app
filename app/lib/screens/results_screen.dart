@@ -4,9 +4,12 @@
 //    sidebar with controls + detail; the map keeps the full remaining canvas.
 // Rendering is custom-painted vector at every zoom.
 
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../mercator.dart' as merc;
 import '../models.dart';
+import '../tiles.dart';
 
 const _ramp = [Color(0xFF2E55D4), Color(0xFF3FB3C6), Color(0xFF3FB566), Color(0xFFC9C83B), Color(0xFFE23B2B)];
 const _bg = Color(0xFF0C1015);
@@ -36,8 +39,11 @@ class _ResultsScreenState extends State<ResultsScreen> {
   bool showNames = false;
   bool gateMode = false;
   bool recomputing = false;
+  double satOpacity = 0.0;
   SegmentResult? selected;
   final _transform = TransformationController();
+  late final TileProvider _tiles = TileProvider(
+      esriWorldImagery, Directory('${Directory.systemTemp.parent.path}/Documents/tiles'));
   Size _mapSize = Size.zero;
 
   String get key => '${measure}_R$radius';
@@ -99,7 +105,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
           minScale: 0.5,
           child: CustomPaint(
             size: _mapSize,
-            painter: _NetworkPainter(res, classes, selected, showNames, _transform),
+            painter: _NetworkPainter(
+                res, classes, selected, showNames, _transform, _tiles, satOpacity),
           ),
         ),
       );
@@ -173,6 +180,11 @@ class _ResultsScreenState extends State<ResultsScreen> {
         ]),
       ),
       Positioned(left: 16, bottom: selected == null ? 24 : 200, child: _legend()),
+      Positioned(
+          right: 12,
+          bottom: selected == null ? 24 : 200,
+          child: _satSlider(width: 120)),
+      Positioned(right: 12, bottom: selected == null ? 80 : 256, child: _attribution()),
       if (selected != null)
         Positioned(left: 0, right: 0, bottom: 0, child: _detailSheet(selected!)),
       if (gateMode)
@@ -237,7 +249,9 @@ class _ResultsScreenState extends State<ResultsScreen> {
                     style: TextStyle(
                         fontSize: 9.5, fontFamily: 'monospace', color: _dim, letterSpacing: 1)),
               ]),
-              const SizedBox(height: 16),
+              const SizedBox(height: 10),
+              _satSlider(width: 170),
+              const SizedBox(height: 12),
               if (selected != null) _detailCard(selected!),
               const Spacer(),
               Text(
@@ -252,6 +266,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
           child: ClipRect(
             child: Stack(children: [
               Positioned.fill(child: Container(color: _bg, child: _map())),
+              Positioned(right: 10, bottom: 8, child: _attribution()),
               if (gateMode)
                 Positioned(left: 0, right: 0, bottom: 24, child: _gateBanner()),
               if (recomputing) _recomputeOverlay(),
@@ -412,7 +427,90 @@ class _ResultsScreenState extends State<ResultsScreen> {
         ),
       );
 
-  Widget _legend() => Container(
+  Widget _satSlider({double width = 150}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: _surface.withValues(alpha: 0.9),
+          border: Border.all(color: _border),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.satellite_alt, size: 15, color: satOpacity > 0.05 ? _text : _dim),
+          SizedBox(
+            width: width,
+            child: SliderTheme(
+              data: SliderThemeData(
+                trackHeight: 2.5,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                activeTrackColor: _text,
+                inactiveTrackColor: _border,
+                thumbColor: _text,
+              ),
+              child: Slider(
+                value: satOpacity,
+                onChanged: (v) => setState(() => satOpacity = v),
+              ),
+            ),
+          ),
+        ]),
+      );
+
+  Widget _attribution() => Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        if (satOpacity > 0.05)
+          Text(esriWorldImagery.attribution,
+              style: const TextStyle(fontSize: 8.5, color: _dim)),
+        const Text('Map data (c) OpenStreetMap contributors ODbL',
+            style: TextStyle(fontSize: 8.5, color: _dim)),
+      ]);
+
+  void _showCleaningSheet() {
+    final c = res.cleaning;
+    String n(String k) => (c[k] ?? 0).toString();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: _surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 18, 24, 36),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Network cleanup',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: _text)),
+          const SizedBox(height: 4),
+          const Text('Automatic - fully logged in the exported bundle',
+              style: TextStyle(fontSize: 12.5, color: _dim)),
+          const SizedBox(height: 14),
+          for (final row in [
+            ('Roundabouts simplified', n('roundabouts_collapsed')),
+            ('Twinned carriageways merged', '${n('twin_pairs_merged')} pairs'),
+            ('Duplicate slip roads removed', n('slip_roads_removed')),
+            ('Dangling ends trimmed', n('stubs_trimmed')),
+            ('Junction clusters consolidated', n('junction_clusters_consolidated')),
+            ('Gates applied (yours)', n('gates_applied')),
+            ('Private network excluded',
+                '${(((c['private_excluded_share'] ?? 0) as num) * 100).toStringAsFixed(1)}%'),
+          ])
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(children: [
+                Expanded(child: Text(row.$1, style: const TextStyle(fontSize: 14, color: _text))),
+                Text(row.$2,
+                    style: const TextStyle(
+                        fontSize: 13.5, fontFamily: 'monospace', color: Color(0xFFB8C2CE))),
+              ]),
+            ),
+          const SizedBox(height: 8),
+          const Text('Bundle exported to Files > Foreground > export_latest on every run.',
+              style: TextStyle(fontSize: 11.5, color: _dim)),
+        ]),
+      ),
+    );
+  }
+
+  Widget _legend() => GestureDetector(
+      onTap: _showCleaningSheet,
+      child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           color: _surface.withValues(alpha: 0.9),
@@ -432,8 +530,11 @@ class _ResultsScreenState extends State<ResultsScreen> {
               gradient: const LinearGradient(colors: _ramp),
             ),
           ),
+          const SizedBox(height: 4),
+          const Text('cleanup report',
+              style: TextStyle(fontSize: 8.5, color: _dim, letterSpacing: 0.5)),
         ]),
-      );
+      ));
 
   Widget _detailSheet(SegmentResult s) {
     final pct = res.percentile(s, key);
@@ -507,9 +608,12 @@ class _NetworkPainter extends CustomPainter {
   final SegmentResult? selected;
   final bool showNames;
   final TransformationController transform;
-  // repaint: repaints live during pinch so stroke widths stay constant on screen
-  _NetworkPainter(this.res, this.classes, this.selected, this.showNames, this.transform)
-      : super(repaint: transform);
+  final TileProvider tiles;
+  final double satOpacity;
+  // repaints on pinch (constant screen widths) and on tile arrival
+  _NetworkPainter(this.res, this.classes, this.selected, this.showNames, this.transform,
+      this.tiles, this.satOpacity)
+      : super(repaint: Listenable.merge([transform, tiles]));
 
   static _Fit fitFor(StudyResults res, Size size) {
     final b = res.bounds;
@@ -521,12 +625,54 @@ class _NetworkPainter extends CustomPainter {
     return _Fit(scale, origin, b);
   }
 
+  void _paintTiles(Canvas canvas, Size size, _Fit fit, double viewerScale) {
+    // visible scene rect (the canvas is in scene space under InteractiveViewer)
+    final inv = Matrix4.inverted(transform.value);
+    final sceneRect = MatrixUtils.transformRect(inv, Offset.zero & size);
+    final mPerScreenPx = 1.0 / (fit.scale * viewerScale);
+    var zi = (math.log(2 * merc.mercHalf / 256.0 / mPerScreenPx) / math.ln2).round();
+    zi = zi.clamp(3, tiles.source.maxZoom);
+    final t = 2 * merc.mercHalf / (1 << zi); // tile size in mercator metres
+    // scene corners -> local -> absolute mercator
+    final tl = res.mercOf(fit.fromCanvas(sceneRect.topLeft));
+    final br = res.mercOf(fit.fromCanvas(sceneRect.bottomRight));
+    final minMx = math.min(tl.dx, br.dx), maxMx = math.max(tl.dx, br.dx);
+    final minMy = math.min(tl.dy, br.dy), maxMy = math.max(tl.dy, br.dy);
+    final tx0 = ((minMx + merc.mercHalf) / t).floor();
+    final tx1 = ((maxMx + merc.mercHalf) / t).floor();
+    final ty0 = ((merc.mercHalf - maxMy) / t).floor();
+    final ty1 = ((merc.mercHalf - minMy) / t).floor();
+    final n = 1 << zi;
+    final paint = Paint()
+      ..color = Color.fromRGBO(255, 255, 255, satOpacity)
+      ..filterQuality = FilterQuality.medium;
+    for (var tx = tx0; tx <= tx1; tx++) {
+      for (var ty = ty0; ty <= ty1; ty++) {
+        if (tx < 0 || ty < 0 || tx >= n || ty >= n) continue;
+        final img = tiles.tile(zi, tx, ty);
+        if (img == null) continue;
+        final mx0 = tx * t - merc.mercHalf;
+        final myTop = merc.mercHalf - ty * t;
+        final a = fit.toCanvas(Offset(mx0 - res.pinMx, myTop - res.pinMy));
+        final b = fit.toCanvas(Offset(mx0 + t - res.pinMx, myTop - t - res.pinMy));
+        canvas.drawImageRect(
+            img,
+            Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+            Rect.fromPoints(a, b),
+            paint);
+      }
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = _bg);
     final fit = fitFor(res, size);
     // screen-space stroke widths: divide by the live zoom scale
     final z = transform.value.getMaxScaleOnAxis();
+    if (satOpacity > 0.01) {
+      _paintTiles(canvas, size, fit, z);
+    }
     for (var klass = 0; klass < 5; klass++) {
       final paint = Paint()
         ..color = _ramp[klass]
@@ -586,7 +732,7 @@ class _NetworkPainter extends CustomPainter {
       final seen = <String>{};
       for (final s in res.segments) {
         if (!s.inStudy || s.name == null || !seen.add(s.name!)) continue;
-        if (s.lengthM < 150) continue;
+        if (s.lengthM * fit.scale * z < 70) continue; // appear as you zoom in
         final mid = fit.toCanvas(s.pts[s.pts.length ~/ 2]);
         final tp = TextPainter(
           text: TextSpan(
@@ -602,5 +748,8 @@ class _NetworkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_NetworkPainter old) =>
-      old.classes != classes || old.selected != selected || old.showNames != showNames;
+      old.classes != classes ||
+      old.selected != selected ||
+      old.showNames != showNames ||
+      old.satOpacity != satOpacity;
 }

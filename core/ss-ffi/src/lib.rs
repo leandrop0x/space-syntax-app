@@ -48,6 +48,38 @@ fn run_json(config_json: &str, extract_json: &str) -> String {
         };
         let res = run_study(&extract, &cfg);
 
+        // Optional on-device bundle export (spec §10) into export_dir.
+        if let Some(dir) = cfg_v["export_dir"].as_str() {
+            use std::path::Path;
+            let d = Path::new(dir);
+            let _ = std::fs::create_dir_all(d);
+            let ex = &res;
+            let _ = ss_core::export::write_csv(
+                &d.join("results_vehicular.csv"), &ex.segs, &ex.analysis, &ex.in_study);
+            let _ = ss_core::export::write_geojson(
+                &d.join("results_vehicular.geojson"), &ex.segs, &ex.analysis, &ex.in_study, ex.zone);
+            let _ = ss_core::export::write_summary(
+                &d.join("summary_stats.csv"), &ex.analysis, &ex.in_study);
+            let _ = ss_core::export::write_cleaning_log(&d.join("cleaning_log.csv"), &ex.log);
+            let _ = ss_core::export::write_manifest(
+                &d.join("manifest.json"),
+                &cfg.params,
+                ex.zone,
+                (cfg.pin_lat, cfg.pin_lon),
+                cfg.study_radius_m,
+                cfg.fetch_radius_m(),
+                &cfg.radii,
+                &ex.summary,
+                &extract.source,
+                &extract.timestamp,
+                ex.segs.len(),
+            );
+            let _ = std::fs::write(
+                d.join("gates.json"),
+                serde_json::to_string_pretty(&cfg.gates).unwrap_or_default(),
+            );
+        }
+
         let mut features = Vec::with_capacity(res.segs.len());
         for (i, seg) in res.segs.iter().enumerate() {
             let coords: Vec<serde_json::Value> = seg
