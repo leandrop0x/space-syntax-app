@@ -1,0 +1,94 @@
+//! Shared data model: raw OSM extract, engine parameters (spec Table 2), audit log.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub type Tags = BTreeMap<String, String>;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RawNode {
+    pub id: i64,
+    pub lat: f64,
+    pub lon: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RawWay {
+    pub id: i64,
+    pub nodes: Vec<i64>,
+    pub tags: Tags,
+}
+
+/// A cached OSM extract with provenance (spec §S2).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Extract {
+    pub source: String,
+    pub timestamp: String,
+    pub pin_lat: f64,
+    pub pin_lon: f64,
+    pub fetch_radius_m: f64,
+    pub nodes: Vec<RawNode>,
+    pub ways: Vec<RawWay>,
+}
+
+/// Engine parameters — spec Table 2. Never hardcode these elsewhere (spec §0.1).
+#[derive(Clone, Debug, Serialize)]
+pub struct Params {
+    pub buffer_factor: f64,
+    pub snap_tolerance_m: f64,
+    pub roundabout_max_d_m: f64,
+    pub twin_max_width_m: f64,
+    pub twin_max_bearing_diff_deg: f64,
+    pub twin_min_overlap: f64,
+    pub slip_max_len_m: f64,
+    pub slip_context_r_m: f64,
+    pub stub_max_len_m: f64,
+    pub node_consolidate_r_m: f64,
+    pub rn_cap_m: f64,
+    pub include_private_roads: bool,
+    pub tulip_bins: u32,
+    pub ruleset_version: String,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Params {
+            buffer_factor: 2.0,
+            snap_tolerance_m: 0.5,
+            roundabout_max_d_m: 80.0,
+            twin_max_width_m: 25.0,
+            twin_max_bearing_diff_deg: 15.0,
+            twin_min_overlap: 0.6,
+            slip_max_len_m: 150.0,
+            slip_context_r_m: 100.0,
+            stub_max_len_m: 10.0,
+            node_consolidate_r_m: 12.0,
+            rn_cap_m: 20_000.0,
+            include_private_roads: false,
+            tulip_bins: 1024,
+            ruleset_version: "1.0-draft".to_string(),
+        }
+    }
+}
+
+/// One row of the cleaning audit log (spec §6.5).
+#[derive(Clone, Debug, Serialize)]
+pub struct LogRow {
+    pub rule_id: String,
+    pub osm_way_ids: Vec<i64>,
+    pub action: String,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct CleaningSummary {
+    pub roundabouts_collapsed: usize,
+    pub roundabouts_kept_large: usize,
+    pub twin_pairs_merged: usize,
+    pub twin_length_merged_m: f64,
+    pub slip_roads_removed: usize,
+    pub stubs_trimmed: usize,
+    pub junction_clusters_consolidated: usize,
+    pub components_dropped: usize,
+    pub private_excluded_share: f64,
+}

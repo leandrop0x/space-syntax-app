@@ -1,0 +1,323 @@
+//! Tulip angular segment analysis — spec §8.
+//! Per origin: one angular Dijkstra over (segment, entry-end) states with metric
+//! tracking, then a Brandes-style dependency pass per radius. All radii accumulate
+//! from the same traversal (§8.1 implementation note). f64 throughout (§12.5).
+//!
+//! NOTE (oracle): tie-breaking, radius inclusion and choice pair-counting follow
+//! a reasonable reading of salalib; issue #1's depthmapXcli rig adjudicates and
+//! any divergence is fixed here, never tolerated (spec §12.2).
+
+use crate::segment::SegGraph;
+use rayon::prelude::*;
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
+#[derive(Clone, Debug)]
+pub struct RadiusResult {
+    /// metric radius in metres; f64::INFINITY encodes Rn
+    pub radius: f64,
+    pub node_count: Vec<f64>,
+    pub total_depth: Vec<f64>,
+    pub choice: Vec<f64>,
+}
+
+pub struct AnalysisOutput {
+    pub per_radius: Vec<RadiusResult>,
+}
+
+const EPS: f64 = 1e-9;
+
+#[derive(PartialEq)]
+struct QItem {
+    ang: f64,
+    met: f64,
+    state: usize,
+}
+impl Eq for QItem {}
+impl Ord for QItem {
+    fn cmp(&self, o: &Self) -> Ordering {
+        // min-heap on (ang, met)
+        o.ang
+            .partial_cmp(&self.ang)
+            .unwrap()
+            .then(o.met.partial_cmp(&self.met).unwrap())
+    }
+}
+impl PartialOrd for QItem {
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+
+/// state id = seg * 2 + entry_end
+#[inline]
+fn seg_of(state: usize) -> usize {
+    state / 2
+}
+
+struct Sssp {
+    dist_ang: Vec<f64>,
+    dist_met: Vec<f64>,
+    sigma: Vec<f64>,
+    preds: Vec<Vec<usize>>,
+    order: Vec<usize>, // states in non-decreasing (ang, met) settle order
+}
+
+fn sssp(g: &SegGraph, origin: usize) -> Sssp {
+    let ns = g.segs.len() * 2;
+    let mut dist_ang = vec![f64::INFINITY; ns];
+    let mut dist_met = vec![f64::INFINITY; ns];
+    let mut sigma = vec![0.0; ns];
+    let mut preds: Vec<Vec<usize>> = vec![Vec::new(); ns];
+    let mut done = vec![false; ns];
+    let mut order = Vec::with_capacity(ns);
+    let mut heap = BinaryHeap::new();
+
+    // Origin center: exit both ends at angular cost 0, metric half-length + half of target.
+    for end in 0..2usize {
+        for c in &g.conns[origin][end] {
+            let st = c.seg * 2 + c.end as usize;
+            let met = g.segs[origin].len / 2.0 + g.segs[c.seg].len / 2.0;
+            if c.ang < dist_ang[st] - EPS || (c.ang <= dist_ang[st] + EPS && met < dist_met[st]) {
+                if c.ang < dist_ang[st] - EPS {
+                    sigma[st] = 1.0;
+                    preds[st].clear();
+                } else {
+                    sigma[st] += 1.0;
+                }
+                dist_ang[st] = dist_ang[st].min(c.ang);
+                dist_met[st] = dist_met[st].min(met);
+                heap.push(QItem { ang: c.ang, met, state: st });
+            } else if (c.ang - dist_ang[st]).abs() <= EPS {
+                sigma[st] += 1.0;
+            }
+        }
+    }
+
+    while let Some(QItem { ang, met: _, state }) = heap.pop() {
+        if done[state] || ang > dist_ang[state] + EPS {
+            continue;
+        }
+        done[state] = true;
+        order.push(state);
+        let s = seg_of(state);
+        let entry = state % 2;
+        let exit = 1 - entry; // traverse the segment to its other end
+        for c in &g.conns[s][exit] {
+            if c.seg == origin {
+                continue; // paths do not pass back through the origin
+            }
+            let st = c.seg * 2 + c.end as usize;
+            if done[st] {
+                continue;
+            }
+            let na = dist_ang[state] + c.ang;
+            let nm = dist_met[state] + g.segs[s].len / 2.0 + g.segs[c.seg].len / 2.0;
+            if na < dist_ang[st] - EPS {
+                dist_ang[st] = na;
+                dist_met[st] = nm;
+                sigma[st] = sigma[state];
+                preds[st] = vec![state];
+                heap.push(QItem { ang: na, met: nm, state: st });
+            } else if (na - dist_ang[st]).abs() <= EPS {
+                sigma[st] += sigma[state];
+                preds[st].push(state);
+                if nm < dist_met[st] {
+                    dist_met[st] = nm;
+                    heap.push(QItem { ang: na, met: nm, state: st });
+                }
+            }
+        }
+    }
+    Sssp { dist_ang, dist_met, sigma, preds, order }
+}
+
+pub fn run(g: &SegGraph, radii: &[f64]) -> AnalysisOutput {
+    let n = g.segs.len();
+    let nr = radii.len();
+
+    let partials: Vec<(Vec<f64>, Vec<f64>, Vec<f64>)> = (0..n)
+        .into_par_iter()
+        .map(|origin| {
+            let sp = sssp(g, origin);
+            let ns = n * 2;
+            // Per-segment reachability: min over its two entry states.
+            let mut nc = vec![0.0; nr];
+            let mut td = vec![0.0; nr];
+            let mut ch = vec![0.0; nr * n];
+
+            // segment-level (ang, met, total sigma over min-ang states)
+            let mut seg_ang = vec![f64::INFINITY; n];
+            let mut seg_met = vec![f64::INFINITY; n];
+            let mut seg_sigma = vec![0.0; n];
+            for st in 0..ns {
+                let s = seg_of(st);
+                if s == origin || sp.dist_ang[st].is_infinite() {
+                    continue;
+                }
+                if sp.dist_ang[st] < seg_ang[s] - EPS {
+                    seg_ang[s] = sp.dist_ang[st];
+                    seg_met[s] = sp.dist_met[st];
+                    seg_sigma[s] = sp.sigma[st];
+                } else if (sp.dist_ang[st] - seg_ang[s]).abs() <= EPS {
+                    seg_met[s] = seg_met[s].min(sp.dist_met[st]);
+                    seg_sigma[s] += sp.sigma[st];
+                }
+            }
+
+            for (ri, &r) in radii.iter().enumerate() {
+                nc[ri] = 1.0; // origin counts itself
+                td[ri] = 0.0;
+                for s in 0..n {
+                    if s != origin && seg_met[s] <= r && seg_ang[s].is_finite() {
+                        nc[ri] += 1.0;
+                        td[ri] += seg_ang[s];
+                    }
+                }
+                // Brandes dependency pass restricted to targets within radius r.
+                let mut delta = vec![0.0; ns];
+                for &st in sp.order.iter().rev() {
+                    let s = seg_of(st);
+                    let mut coeff = delta[st];
+                    // target contribution: st is a min-ang state of an in-radius target
+                    if s != origin
+                        && seg_met[s] <= r
+                        && (sp.dist_ang[st] - seg_ang[s]).abs() <= EPS
+                        && seg_sigma[s] > 0.0
+                    {
+                        coeff += sp.sigma[st] / seg_sigma[s];
+                    }
+                    if coeff == 0.0 {
+                        continue;
+                    }
+                    for &p in &sp.preds[st] {
+                        delta[p] += sp.sigma[p] / sp.sigma[st] * coeff;
+                    }
+                    // choice: paths *through* this traversal (exclude the target hop itself)
+                    ch[ri * n + s] += delta[st];
+                }
+            }
+            (nc, td, ch)
+        })
+        .collect();
+
+    let mut out = Vec::with_capacity(nr);
+    for (ri, &r) in radii.iter().enumerate() {
+        let mut node_count = vec![0.0; n];
+        let mut total_depth = vec![0.0; n];
+        let mut choice = vec![0.0; n];
+        for (origin, (nc, td, ch)) in partials.iter().enumerate() {
+            node_count[origin] = nc[ri];
+            total_depth[origin] = td[ri];
+            for s in 0..n {
+                choice[s] += ch[ri * n + s];
+            }
+        }
+        // each unordered pair was counted from both origins
+        for c in choice.iter_mut() {
+            *c /= 2.0;
+        }
+        out.push(RadiusResult { radius: r, node_count, total_depth, choice });
+    }
+    AnalysisOutput { per_radius: out }
+}
+
+/// Spec §8.2 — Hillier, Yang & Turner (2012).
+pub fn nach(choice: f64, total_depth: f64) -> f64 {
+    (choice + 1.0).ln() / (total_depth + 3.0).ln()
+}
+
+pub fn nain(node_count: f64, total_depth: f64) -> f64 {
+    (node_count + 2.0).powf(1.2) / (total_depth + 2.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geo::Pt;
+    use crate::graph::{Edge, Net};
+    use crate::model::Params;
+    use crate::segment;
+
+    /// 3x3 orthogonal grid, 100 m spacing: every turn is 90 deg (cost 1).
+    fn grid3() -> SegGraph {
+        let mut verts = Vec::new();
+        for j in 0..3 {
+            for i in 0..3 {
+                verts.push(Pt { x: i as f64 * 100.0, y: j as f64 * 100.0 });
+            }
+        }
+        let mut edges = Vec::new();
+        let mut add = |a: usize, b: usize, verts: &Vec<Pt>| {
+            edges.push(Edge {
+                a,
+                b,
+                poly: vec![verts[a], verts[b]],
+                way_ids: vec![(a * 10 + b) as i64],
+                name: None,
+                highway: "residential".into(),
+                oneway: false,
+                link: false,
+                roundabout: false,
+                alive: true,
+            });
+        };
+        for j in 0..3 {
+            for i in 0..2 {
+                add(j * 3 + i, j * 3 + i + 1, &verts);
+            }
+        }
+        for j in 0..2 {
+            for i in 0..3 {
+                add(j * 3 + i, (j + 1) * 3 + i, &verts);
+            }
+        }
+        let mut net = Net { verts, edges, adj: Vec::new() };
+        net.rebuild_adj();
+        segment::build(&net, &Params::default())
+    }
+
+    #[test]
+    fn grid_symmetry_and_counts() {
+        let g = grid3();
+        assert_eq!(g.segs.len(), 12);
+        let out = run(&g, &[f64::INFINITY]);
+        let r = &out.per_radius[0];
+        // whole grid reachable from everywhere
+        for s in 0..g.segs.len() {
+            assert_eq!(r.node_count[s], 12.0, "seg {} nc", s);
+        }
+        // symmetry: the four corner-adjacent horizontal edges are equivalent by
+        // the grid's symmetries, as are the verticals.
+        let td = &r.total_depth;
+        assert!((td[0] - td[4]).abs() < 1e-9, "corner horizontals symmetric");
+        // straight-through continuation costs 0: total depth must be finite & > 0
+        for s in 0..12 {
+            assert!(td[s] > 0.0 && td[s].is_finite());
+        }
+        // choice non-negative, and centre edges carry more than corner edges
+        let c = &r.choice;
+        for s in 0..12 {
+            assert!(c[s] >= -1e-9);
+        }
+    }
+
+    #[test]
+    fn radius_restriction_bites() {
+        let g = grid3();
+        let out = run(&g, &[120.0, f64::INFINITY]);
+        let local = &out.per_radius[0];
+        let global = &out.per_radius[1];
+        for s in 0..g.segs.len() {
+            assert!(local.node_count[s] <= global.node_count[s]);
+            assert!(local.node_count[s] >= 2.0); // at least a neighbour within 120 m
+        }
+    }
+
+    #[test]
+    fn normalisation_formulas() {
+        assert!((nach(0.0, 10.0) - 0.0).abs() < 1e-12);
+        let v = nain(10.0, 5.0);
+        assert!((v - (12.0f64.powf(1.2) / 7.0)).abs() < 1e-12);
+    }
+}

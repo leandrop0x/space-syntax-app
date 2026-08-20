@@ -1,0 +1,212 @@
+//! ss-cli — desktop front door for the engine: fetch an OSM extract, run a study,
+//! write the outputs. Doubles as the validation harness driver (spec §12).
+
+use ss_core::model::{Extract, RawNode, RawWay};
+use ss_core::{export, run_study, StudyConfig};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Instant;
+
+fn arg(args: &HashMap<String, String>, k: &str) -> Option<String> {
+    args.get(k).cloned()
+}
+
+fn parse_args(argv: &[String]) -> HashMap<String, String> {
+    let mut m = HashMap::new();
+    let mut i = 0;
+    while i < argv.len() {
+        if let Some(k) = argv[i].strip_prefix("--") {
+            if i + 1 < argv.len() && !argv[i + 1].starts_with("--") {
+                m.insert(k.to_string(), argv[i + 1].clone());
+                i += 2;
+            } else {
+                m.insert(k.to_string(), "true".to_string());
+                i += 1;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    m
+}
+
+fn fetch(lat: f64, lon: f64, radius_m: f64, out: &PathBuf, endpoint: &str) {
+    let query = format!(
+        "[out:json][timeout:300];way(around:{:.0},{:.6},{:.6})[highway];(._;>;);out body;",
+        radius_m, lat, lon
+    );
+    eprintln!("fetching OSM via Overpass: {:.0} m around {:.5},{:.5} ...", radius_m, lat, lon);
+    let mut resp = None;
+    for attempt in 0..3 {
+        match ureq::post(endpoint)
+            .set("Content-Type", "application/x-www-form-urlencoded")
+            .send_string(&format!("data={}", urlencode(&query)))
+        {
+            Ok(r) => {
+                resp = Some(r);
+                break;
+            }
+            Err(e) => {
+                eprintln!("attempt {} failed: {e}; retrying in 15s...", attempt + 1);
+                std::thread::sleep(std::time::Duration::from_secs(15));
+            }
+        }
+    }
+    let resp = resp.expect("overpass request failed after retries");
+    let body: serde_json::Value = resp.into_json().expect("overpass json");
+    let ts = body["osm3s"]["timestamp_osm_base"].as_str().unwrap_or("unknown").to_string();
+    let mut nodes = Vec::new();
+    let mut ways = Vec::new();
+    for el in body["elements"].as_array().cloned().unwrap_or_default() {
+        match el["type"].as_str() {
+            Some("node") => nodes.push(RawNode {
+                id: el["id"].as_i64().unwrap(),
+                lat: el["lat"].as_f64().unwrap(),
+                lon: el["lon"].as_f64().unwrap(),
+            }),
+            Some("way") => ways.push(RawWay {
+                id: el["id"].as_i64().unwrap(),
+                nodes: el["nodes"].as_array().unwrap().iter().map(|n| n.as_i64().unwrap()).collect(),
+                tags: el["tags"]
+                    .as_object()
+                    .map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect())
+                    .unwrap_or_default(),
+            }),
+            _ => {}
+        }
+    }
+    let ex = Extract {
+        source: endpoint.to_string(),
+        timestamp: ts,
+        pin_lat: lat,
+        pin_lon: lon,
+        fetch_radius_m: radius_m,
+        nodes,
+        ways,
+    };
+    std::fs::write(out, serde_json::to_string(&ex).unwrap()).expect("write extract");
+    eprintln!("extract: {} nodes, {} ways -> {}", ex.nodes.len(), ex.ways.len(), out.display());
+}
+
+fn urlencode(s: &str) -> String {
+    let mut o = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => o.push(b as char),
+            b' ' => o.push_str("%20"),
+            _ => o.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    o
+}
+
+fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let cmd = argv.first().cloned().unwrap_or_default();
+    let args = parse_args(&argv[1.min(argv.len())..]);
+    match cmd.as_str() {
+        "fetch" => {
+            let lat: f64 = arg(&args, "lat").expect("--lat").parse().unwrap();
+            let lon: f64 = arg(&args, "lon").expect("--lon").parse().unwrap();
+            let r: f64 = arg(&args, "radius-m").expect("--radius-m").parse().unwrap();
+            let out = PathBuf::from(arg(&args, "out").unwrap_or_else(|| "extract.json".into()));
+            let endpoint = arg(&args, "endpoint")
+                .unwrap_or_else(|| "https://overpass-api.de/api/interpreter".into());
+            fetch(lat, lon, r, &out, &endpoint);
+        }
+        "run" => {
+            let t0 = Instant::now();
+            let extract_path = arg(&args, "extract").expect("--extract");
+            let lat: f64 = arg(&args, "lat").expect("--lat").parse().unwrap();
+            let lon: f64 = arg(&args, "lon").expect("--lon").parse().unwrap();
+            let study: f64 = arg(&args, "study-m").expect("--study-m").parse().unwrap();
+            let radii: Vec<f64> = arg(&args, "radii")
+                .unwrap_or_else(|| "400,800,1200,1500,2000,2500,3000,5000".into())
+                .split(',')
+                .map(|s| s.trim().parse().unwrap())
+                .collect();
+            let include_rn = args.contains_key("rn");
+            let outdir = PathBuf::from(arg(&args, "out").unwrap_or_else(|| "study_out".into()));
+            std::fs::create_dir_all(&outdir).unwrap();
+
+            let raw = std::fs::read_to_string(&extract_path).expect("read extract");
+            let ex: Extract = serde_json::from_str(&raw).expect("parse extract");
+            let mut cfg = StudyConfig {
+                pin_lat: lat,
+                pin_lon: lon,
+                study_radius_m: study,
+                radii,
+                include_rn,
+                params: Default::default(),
+            };
+            if args.contains_key("include-private") {
+                cfg.params.include_private_roads = true;
+            }
+            let t_parse = Instant::now();
+            let res = run_study(&ex, &cfg);
+            let t_run = Instant::now();
+
+            let n_study = res.in_study.iter().filter(|&&b| b).count();
+            eprintln!(
+                "network: {} segments ({} in study area) | epsg {} | cleaning: {} roundabouts, {} twin pairs ({:.1} km), {} slips, {} stubs, {} clusters | private excluded {:.1}%",
+                res.segs.len(),
+                n_study,
+                res.build.epsg,
+                res.summary.roundabouts_collapsed,
+                res.summary.twin_pairs_merged,
+                res.summary.twin_length_merged_m / 1000.0,
+                res.summary.slip_roads_removed,
+                res.summary.stubs_trimmed,
+                res.summary.junction_clusters_consolidated,
+                res.summary.private_excluded_share * 100.0
+            );
+
+            export::write_csv(&outdir.join("results_vehicular.csv"), &res.segs, &res.analysis, &res.in_study).unwrap();
+            export::write_geojson(&outdir.join("results_vehicular.geojson"), &res.segs, &res.analysis, &res.in_study, res.zone).unwrap();
+            export::write_summary(&outdir.join("summary_stats.csv"), &res.analysis, &res.in_study).unwrap();
+            export::write_cleaning_log(&outdir.join("cleaning_log.csv"), &res.log).unwrap();
+            export::write_manifest(
+                &outdir.join("manifest.json"),
+                &cfg.params,
+                res.zone,
+                (lat, lon),
+                study,
+                cfg.fetch_radius_m(),
+                &cfg.radii,
+                &res.summary,
+                &ex.source,
+                &ex.timestamp,
+                res.segs.len(),
+            )
+            .unwrap();
+            // one SVG per requested render (default: NACH at the mid radius)
+            let render_radius = arg(&args, "render-radius").unwrap_or_else(|| "2000".into());
+            for rr in &res.analysis.per_radius {
+                if export::radius_label(rr.radius) == render_radius {
+                    let vals: Vec<f64> = (0..res.segs.len())
+                        .map(|i| ss_core::analyze::nach(rr.choice[i], rr.total_depth[i]))
+                        .collect();
+                    export::write_svg(
+                        &outdir.join(format!("map_NACH_R{}.svg", render_radius)),
+                        &res.segs,
+                        &vals,
+                        &res.in_study,
+                        &format!("NACH R{} - vehicular - tulip {}", render_radius, cfg.params.tulip_bins),
+                    )
+                    .unwrap();
+                }
+            }
+            eprintln!(
+                "timings: load {:.1}s, pipeline {:.1}s, total {:.1}s -> {}",
+                (t_parse - t0).as_secs_f64(),
+                (t_run - t_parse).as_secs_f64(),
+                t0.elapsed().as_secs_f64(),
+                outdir.display()
+            );
+        }
+        _ => {
+            eprintln!("usage:\n  ss-cli fetch --lat L --lon L --radius-m R --out extract.json\n  ss-cli run --extract extract.json --lat L --lon L --study-m S [--radii 400,800,...] [--rn] [--include-private] [--render-radius 2000] --out dir");
+            std::process::exit(2);
+        }
+    }
+}

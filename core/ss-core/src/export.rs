@@ -1,0 +1,242 @@
+//! Study outputs — spec §10 (v0.1: CSV, GeoJSON, SVG map, manifest, summary,
+//! cleaning log; GPKG/DXF are tracked TODOs for the depthmapX hand-off).
+
+use crate::analyze::{nach, nain, AnalysisOutput};
+use crate::geo::{point_along, UtmZone};
+use crate::model::{CleaningSummary, LogRow, Params};
+use crate::segment::Segment;
+use serde_json::{json, Value};
+use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
+
+pub fn radius_label(r: f64) -> String {
+    if r.is_infinite() { "n".into() } else { format!("{}", r as i64) }
+}
+
+pub fn write_csv(
+    path: &Path,
+    segs: &[Segment],
+    out: &AnalysisOutput,
+    in_study: &[bool],
+) -> std::io::Result<()> {
+    let mut s = String::new();
+    let mut head =
+        "segment_id,osm_way_ids,graph_variant,in_study_area,length_m,x1,y1,x2,y2".to_string();
+    for rr in &out.per_radius {
+        let l = radius_label(rr.radius);
+        write!(head, ",NC_R{l},TD_R{l},CH_R{l},NACH_R{l},NAIN_R{l}").unwrap();
+    }
+    s.push_str(&head);
+    s.push('\n');
+    for (i, seg) in segs.iter().enumerate() {
+        let ids = seg.way_ids.iter().map(|w| w.to_string()).collect::<Vec<_>>().join(";");
+        let (a, b) = (seg.poly[0], *seg.poly.last().unwrap());
+        write!(
+            s,
+            "{},{},vehicular,{},{:.1},{:.2},{:.2},{:.2},{:.2}",
+            seg.id, ids, in_study[i], seg.len, a.x, a.y, b.x, b.y
+        )
+        .unwrap();
+        for rr in &out.per_radius {
+            let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
+            write!(s, ",{:.0},{:.6},{:.4},{:.6},{:.6}", nc, td, ch, nach(ch, td), nain(nc, td))
+                .unwrap();
+        }
+        s.push('\n');
+    }
+    fs::write(path, s)
+}
+
+pub fn write_geojson(
+    path: &Path,
+    segs: &[Segment],
+    out: &AnalysisOutput,
+    in_study: &[bool],
+    zone: UtmZone,
+) -> std::io::Result<()> {
+    let features: Vec<Value> = segs
+        .iter()
+        .enumerate()
+        .map(|(i, seg)| {
+            let coords: Vec<Value> = seg
+                .poly
+                .iter()
+                .map(|p| {
+                    let (lat, lon) = zone.unproject(*p);
+                    json!([(lon * 1e7).round() / 1e7, (lat * 1e7).round() / 1e7])
+                })
+                .collect();
+            let mut props = serde_json::Map::new();
+            props.insert("segment_id".into(), json!(seg.id));
+            props.insert("name".into(), json!(seg.name));
+            props.insert("length_m".into(), json!((seg.len * 10.0).round() / 10.0));
+            props.insert("in_study_area".into(), json!(in_study[i]));
+            for rr in &out.per_radius {
+                let l = radius_label(rr.radius);
+                let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
+                props.insert(format!("NACH_R{l}"), json!((nach(ch, td) * 1e6).round() / 1e6));
+                props.insert(format!("NAIN_R{l}"), json!((nain(nc, td) * 1e6).round() / 1e6));
+                props.insert(format!("CH_R{l}"), json!(ch));
+                props.insert(format!("TD_R{l}"), json!((td * 1e6).round() / 1e6));
+                props.insert(format!("NC_R{l}"), json!(nc));
+            }
+            json!({"type": "Feature", "properties": props,
+                   "geometry": {"type": "LineString", "coordinates": coords}})
+        })
+        .collect();
+    let fc = json!({"type": "FeatureCollection",
+        "name": "ss_results_vehicular",
+        "crs_note": format!("coordinates WGS84; analysis in EPSG:{}", zone.epsg()),
+        "attribution": "(c) OpenStreetMap contributors, ODbL 1.0",
+        "features": features});
+    fs::write(path, serde_json::to_string(&fc).unwrap())
+}
+
+/// Quantile-classed dark map of one measure at one radius (classic 5-step ramp).
+pub fn write_svg(
+    path: &Path,
+    segs: &[Segment],
+    values: &[f64],
+    in_study: &[bool],
+    title: &str,
+) -> std::io::Result<()> {
+    const RAMP: [&str; 5] = ["#2E55D4", "#3FB3C6", "#3FB566", "#C9C83B", "#E23B2B"];
+    let mut sorted: Vec<f64> =
+        values.iter().zip(in_study).filter(|(_, &s)| s).map(|(v, _)| *v).collect();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let class = |v: f64| -> usize {
+        if sorted.is_empty() {
+            return 0;
+        }
+        let pos = sorted.partition_point(|&x| x <= v);
+        ((pos * 5) / (sorted.len() + 1)).min(4)
+    };
+    let (mut minx, mut miny, mut maxx, mut maxy) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for (i, seg) in segs.iter().enumerate() {
+        if !in_study[i] {
+            continue;
+        }
+        for p in &seg.poly {
+            minx = minx.min(p.x);
+            miny = miny.min(p.y);
+            maxx = maxx.max(p.x);
+            maxy = maxy.max(p.y);
+        }
+    }
+    let (w, h) = (maxx - minx, maxy - miny);
+    let scale = 1200.0 / w.max(h);
+    let (iw, ih) = (w * scale, h * scale);
+    let mut s = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {:.0} {:.0}\" style=\"background:#0C1015\">\n<rect width=\"100%\" height=\"100%\" fill=\"#0C1015\"/>\n",
+        iw, ih + 40.0
+    );
+    // draw low classes first so the foreground network sits on top
+    for want in 0..5 {
+        for (i, seg) in segs.iter().enumerate() {
+            if !in_study[i] || class(values[i]) != want {
+                continue;
+            }
+            let pts: String = seg
+                .poly
+                .iter()
+                .map(|p| format!("{:.1},{:.1}", (p.x - minx) * scale, (maxy - p.y) * scale))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let width = 1.2 + want as f64 * 0.45;
+            write!(
+                s,
+                "<polyline points=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2}\" stroke-linecap=\"round\"/>\n",
+                pts, RAMP[want], width
+            )
+            .unwrap();
+        }
+    }
+    write!(
+        s,
+        "<text x=\"12\" y=\"{:.0}\" fill=\"#8B95A3\" font-family=\"monospace\" font-size=\"16\">{} - (c) OpenStreetMap contributors ODbL</text>\n</svg>\n",
+        ih + 26.0, title
+    )
+    .unwrap();
+    fs::write(path, s)
+}
+
+pub fn write_summary(path: &Path, out: &AnalysisOutput, in_study: &[bool]) -> std::io::Result<()> {
+    let mut s = String::from("radius,segments,mean_NACH,max_NACH,mean_NAIN,max_NAIN\n");
+    for rr in &out.per_radius {
+        let mut vals: Vec<(f64, f64)> = Vec::new();
+        for i in 0..rr.node_count.len() {
+            if in_study[i] {
+                vals.push((
+                    nach(rr.choice[i], rr.total_depth[i]),
+                    nain(rr.node_count[i], rr.total_depth[i]),
+                ));
+            }
+        }
+        let n = vals.len() as f64;
+        let mean_nach = vals.iter().map(|v| v.0).sum::<f64>() / n;
+        let max_nach = vals.iter().map(|v| v.0).fold(f64::MIN, f64::max);
+        let mean_nain = vals.iter().map(|v| v.1).sum::<f64>() / n;
+        let max_nain = vals.iter().map(|v| v.1).fold(f64::MIN, f64::max);
+        writeln!(
+            s,
+            "R{},{},{:.4},{:.4},{:.4},{:.4}",
+            radius_label(rr.radius), vals.len(), mean_nach, max_nach, mean_nain, max_nain
+        )
+        .unwrap();
+    }
+    fs::write(path, s)
+}
+
+pub fn write_cleaning_log(path: &Path, log: &[LogRow]) -> std::io::Result<()> {
+    let mut s = String::from("rule_id,action,osm_way_ids,detail\n");
+    for r in log {
+        let ids = r.osm_way_ids.iter().map(|w| w.to_string()).collect::<Vec<_>>().join(";");
+        writeln!(s, "{},{},{},\"{}\"", r.rule_id, r.action, ids, r.detail.replace('"', "'"))
+            .unwrap();
+    }
+    fs::write(path, s)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn write_manifest(
+    path: &Path,
+    params: &Params,
+    zone: UtmZone,
+    pin: (f64, f64),
+    study_radius_m: f64,
+    fetch_radius_m: f64,
+    radii: &[f64],
+    summary: &CleaningSummary,
+    osm_source: &str,
+    osm_timestamp: &str,
+    seg_count: usize,
+) -> std::io::Result<()> {
+    let m = json!({
+        "format_version": "0.1",
+        "engine": {"name": "ss-core", "version": env!("CARGO_PKG_VERSION"),
+                   "tulip_bins": params.tulip_bins, "weighting": "none",
+                   "depthmapx_validation": "pending (issue #1 rig)"},
+        "pin": {"lat": pin.0, "lon": pin.1},
+        "study_radius_m": study_radius_m,
+        "fetch_radius_m": fetch_radius_m,
+        "buffer_factor": params.buffer_factor,
+        "epsg": zone.epsg(),
+        "graph_variant": "vehicular",
+        "radii_m": radii.iter().map(|r| radius_label(*r)).collect::<Vec<_>>(),
+        "ruleset_version": params.ruleset_version,
+        "parameters": params,
+        "cleaning_summary": summary,
+        "segments": seg_count,
+        "osm": {"source": osm_source, "timestamp": osm_timestamp,
+                 "license": "ODbL 1.0", "attribution": "(c) OpenStreetMap contributors"},
+    });
+    fs::write(path, serde_json::to_string_pretty(&m).unwrap())
+}
+
+/// Study-area membership: segment midpoint within the study radius of the pin (R9.1).
+pub fn in_study_flags(segs: &[Segment], pin: crate::geo::Pt, study_radius_m: f64) -> Vec<bool> {
+    segs.iter()
+        .map(|s| point_along(&s.poly, s.len / 2.0).dist(&pin) <= study_radius_m)
+        .collect()
+}
