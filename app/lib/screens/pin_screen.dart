@@ -3,6 +3,7 @@
 // basemap layer (issue #4); numeric entry keeps the skeleton honest.
 
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../tiles.dart';
@@ -112,7 +113,9 @@ class _PinScreenState extends State<PinScreen> {
     });
     try {
       final rmax = radii.reduce((a, b) => a > b ? a : b);
-      final fetchR = studyM + 2.0 * rmax; // spec S1
+      // Practice rule (spec S1): map extent = 2 x largest finite radius,
+      // and never less than study area + Rmax of hinterland.
+      final fetchR = math.max(2.0 * rmax, studyM + rmax);
       // Offline mode (spec §S2): use a cached extract when present, else fetch.
       final container = Directory.systemTemp.parent.path;
       final cache = File('$container/Documents/extract.json');

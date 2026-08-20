@@ -60,7 +60,7 @@ S8 Outputs        clip to study area; write results + bundle (§9–10)
 ### S1 Scoping
 
 - Inputs: pin (lat/lon), study radius `S` metres (user choice: 1000 / 2000 / 5000 / custom).
-- Fetch extent = circle of radius `S + buffer_factor × R_max` around the pin, where `R_max` = 5000 (largest finite radius) and `buffer_factor` is in Table 2. Rn handling per §8.4.
+- Fetch extent (practice rule): the analysed map extends to **2 × R_max** around the pin, where `R_max` is the largest finite radius analysed (a 5 km analysis requires a 10 km map; 3 km requires 6 km) — and never less than `S + R_max` so the study area always keeps a full R_max of hinterland. `buffer_factor` (Table 2) is the ×2 multiplier. Rn handling per §8.4.
 - Analysis is computed over the **full fetched network**; results are reported/exported only for segments whose midpoint lies within the study area (§9.1).
 
 ### S2 Acquisition

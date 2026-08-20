@@ -28,10 +28,12 @@ pub struct StudyConfig {
 }
 
 impl StudyConfig {
-    /// S1: fetch extent = study radius + buffer_factor x largest finite radius.
+    /// S1 (practice rule): the analysed map extends to twice the largest
+    /// finite radius — a 5 km analysis needs a 10 km map. The study area must
+    /// also keep a full Rmax of hinterland, whichever is larger.
     pub fn fetch_radius_m(&self) -> f64 {
         let rmax = self.radii.iter().cloned().fold(0.0, f64::max);
-        self.study_radius_m + self.params.buffer_factor * rmax
+        (self.params.buffer_factor * rmax).max(self.study_radius_m + rmax)
     }
 }
 
