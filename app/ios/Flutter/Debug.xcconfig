@@ -1,1 +1,4 @@
 #include "Generated.xcconfig"
+// Link the ss-core space syntax engine (Rust staticlib). -force_load keeps the
+// C symbols (nothing references them at link time; Dart finds them at runtime).
+OTHER_LDFLAGS = $(inherited) -force_load "$(SRCROOT)/../../core/target/ss-ios/$(PLATFORM_NAME)/libss_ffi.a"

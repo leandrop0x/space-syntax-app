@@ -24,6 +24,10 @@ List<String> _libCandidates() {
 }
 
 DynamicLibrary _open() {
+  // iOS: libss_ffi.a is statically linked into the Runner binary.
+  if (Platform.isIOS) {
+    return DynamicLibrary.process();
+  }
   for (final p in _libCandidates()) {
     try {
       return DynamicLibrary.open(p);
