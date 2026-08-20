@@ -3,6 +3,7 @@
 // basemap layer (issue #4); numeric entry keeps the skeleton honest.
 
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../engine.dart';
 import '../models.dart';
@@ -24,6 +25,23 @@ class PinScreen extends StatefulWidget {
 class _PinScreenState extends State<PinScreen> {
   final latCtl = TextEditingController(text: '14.4059');
   final lonCtl = TextEditingController(text: '121.0237');
+
+  @override
+  void initState() {
+    super.initState();
+    // Test hook: SS_AUTORUN=1 in the environment starts the analysis on launch
+    // (used by headless simulator runs and future integration tests).
+    // Test hook: a flag file in the app container starts the analysis on
+    // launch (simctl env vars do not survive the GUI launch path).
+    // Container root derived from tmp dir (iOS apps get no HOME env var).
+    final container = Directory.systemTemp.parent.path;
+    final flag = File('$container/Documents/ss_autorun').existsSync();
+    // ignore: avoid_print
+    print('foreground: launch container=$container autorun=$flag');
+    if (flag) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _run());
+    }
+  }
   double studyM = 2000;
   final radii = [400.0, 800.0, 1200.0];
   bool includePrivate = true;
@@ -40,12 +58,26 @@ class _PinScreenState extends State<PinScreen> {
     try {
       final rmax = radii.reduce((a, b) => a > b ? a : b);
       final fetchR = studyM + 2.0 * rmax; // spec S1
-      final extract = await fetchExtract(
-        lat: lat,
-        lon: lon,
-        radiusM: fetchR,
-        onStatus: (s) => setState(() => status = s),
-      );
+      // Offline mode (spec §S2): use a cached extract when present, else fetch.
+      final container = Directory.systemTemp.parent.path;
+      final cache = File('$container/Documents/extract.json');
+      String extract;
+      if (cache.existsSync()) {
+        setState(() => status = 'Using cached OpenStreetMap extract…');
+        // ignore: avoid_print
+        print('foreground: using cached extract');
+        extract = cache.readAsStringSync();
+      } else {
+        // ignore: avoid_print
+        print('foreground: fetching, radius=$fetchR');
+        extract = await fetchExtract(
+          lat: lat,
+          lon: lon,
+          radiusM: fetchR,
+          onStatus: (s) => setState(() => status = s),
+        );
+        cache.writeAsStringSync(extract);
+      }
       setState(() => status = 'Cleaning network & running angular analysis…');
       final out = await runStudy(
         jsonEncode({
@@ -63,6 +95,8 @@ class _PinScreenState extends State<PinScreen> {
       Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => ResultsScreen(results: results, place: '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}')));
     } catch (e) {
+      // ignore: avoid_print
+      print('foreground: run failed: $e');
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
