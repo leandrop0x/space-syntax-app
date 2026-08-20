@@ -12,8 +12,8 @@ pub mod model;
 pub mod osm;
 pub mod segment;
 
-use geo::UtmZone;
-use model::{CleaningSummary, Extract, LogRow, Params};
+use geo::{Pt, UtmZone};
+use model::{CleaningSummary, Extract, Gate, LogRow, Params};
 
 pub struct StudyConfig {
     pub pin_lat: f64,
@@ -22,6 +22,8 @@ pub struct StudyConfig {
     /// finite radii in metres; Rn appended automatically when `include_rn`
     pub radii: Vec<f64>,
     pub include_rn: bool,
+    /// user-placed gates: manual network cuts (guardhouses, resident-only exits)
+    pub gates: Vec<Gate>,
     pub params: Params,
 }
 
@@ -33,8 +35,16 @@ impl StudyConfig {
     }
 }
 
+/// A gate after snapping: where it landed on the network (or why it did not).
+pub struct AppliedGate {
+    pub lat: f64,
+    pub lon: f64,
+    pub applied: bool,
+}
+
 pub struct StudyResult {
     pub zone: UtmZone,
+    pub gates: Vec<AppliedGate>,
     pub segs: Vec<segment::Segment>,
     pub analysis: analyze::AnalysisOutput,
     pub in_study: Vec<bool>,
@@ -43,10 +53,112 @@ pub struct StudyResult {
     pub build: graph::BuildStats,
 }
 
+/// Sever the network at the street point nearest each gate (max snap 50 m).
+/// The edge is split into two disconnected halves at that point — the exact
+/// analytical meaning of a depthmapX unlink placed by hand.
+fn apply_gates(
+    net: &mut graph::Net,
+    gates: &[Gate],
+    zone: UtmZone,
+    log: &mut Vec<LogRow>,
+    summary: &mut CleaningSummary,
+) -> Vec<AppliedGate> {
+    const SNAP_MAX_M: f64 = 50.0;
+    let mut out = Vec::with_capacity(gates.len());
+    for g in gates {
+        let gp = zone.project(g.lat, g.lon);
+        // nearest alive edge by sampled polyline distance
+        let mut best: Option<(usize, f64, f64)> = None; // (edge, dist, t_along)
+        for (ei, e) in net.edges.iter().enumerate() {
+            if !e.alive {
+                continue;
+            }
+            let len = e.len();
+            if len < 4.0 {
+                continue;
+            }
+            let steps = (len / 5.0).ceil().max(2.0) as usize;
+            for k in 0..=steps {
+                let t = k as f64 / steps as f64;
+                let p = geo::point_along(&e.poly, len * t);
+                let d = p.dist(&gp);
+                if best.map(|(_, bd, _)| d < bd).unwrap_or(true) {
+                    best = Some((ei, d, t));
+                }
+            }
+        }
+        match best {
+            Some((ei, d, t)) if d <= SNAP_MAX_M => {
+                let t = t.clamp(0.05, 0.95);
+                let e = net.edges[ei].clone();
+                let len = e.len();
+                let cut = geo::point_along(&e.poly, len * t);
+                // build the two half-polylines
+                let mut p1: Vec<Pt> = vec![];
+                let mut p2: Vec<Pt> = vec![cut];
+                let mut acc = 0.0;
+                let target = len * t;
+                for w in e.poly.windows(2) {
+                    if p1.is_empty() {
+                        p1.push(w[0]);
+                    }
+                    let seg = w[0].dist(&w[1]);
+                    if acc + seg < target {
+                        p1.push(w[1]);
+                    } else if acc <= target {
+                        p1.push(cut);
+                    }
+                    if acc >= target {
+                        p2.push(w[1]);
+                    } else if acc + seg > target && *p2.last().unwrap() != w[1] {
+                        p2.push(w[1]);
+                    }
+                    acc += seg;
+                }
+                // two coincident but DISCONNECTED vertices at the cut
+                let va = net.verts.len();
+                net.verts.push(cut);
+                let vb = net.verts.len();
+                net.verts.push(cut);
+                let mut e1 = e.clone();
+                e1.b = va;
+                e1.poly = p1;
+                let mut e2 = e.clone();
+                e2.a = vb;
+                e2.poly = p2;
+                net.edges[ei].alive = false;
+                net.edges.push(e1);
+                net.edges.push(e2);
+                summary.gates_applied += 1;
+                let (glat, glon) = zone.unproject(cut);
+                log.push(LogRow {
+                    rule_id: "R-GATE".into(),
+                    osm_way_ids: e.way_ids.clone(),
+                    action: "gate_cut".into(),
+                    detail: format!("snap_dist_m={:.1} at {:.6},{:.6}", d, glat, glon),
+                });
+                out.push(AppliedGate { lat: glat, lon: glon, applied: true });
+            }
+            _ => {
+                log.push(LogRow {
+                    rule_id: "R-GATE".into(),
+                    osm_way_ids: vec![],
+                    action: "gate_ignored_no_street_within_50m".into(),
+                    detail: format!("{:.6},{:.6}", g.lat, g.lon),
+                });
+                out.push(AppliedGate { lat: g.lat, lon: g.lon, applied: false });
+            }
+        }
+    }
+    net.rebuild_adj();
+    out
+}
+
 pub fn run_study(extract: &Extract, cfg: &StudyConfig) -> StudyResult {
     let zone = UtmZone::for_pin(cfg.pin_lat, cfg.pin_lon);
     let (mut net, build) = graph::Net::from_extract(extract, &cfg.params, zone);
-    let (log, mut summary) = clean::clean(&mut net, &cfg.params);
+    let (mut log, mut summary) = clean::clean(&mut net, &cfg.params);
+    let applied_gates = apply_gates(&mut net, &cfg.gates, zone, &mut log, &mut summary);
     let total = build.included_len_m + build.private_excluded_len_m;
     summary.private_excluded_share =
         if total > 0.0 { build.private_excluded_len_m / total } else { 0.0 };
@@ -59,7 +171,7 @@ pub fn run_study(extract: &Extract, cfg: &StudyConfig) -> StudyResult {
     let analysis = analyze::run(&g, &radii);
     let pin = zone.project(cfg.pin_lat, cfg.pin_lon);
     let in_study = export::in_study_flags(&g.segs, pin, cfg.study_radius_m);
-    StudyResult { zone, segs: g.segs, analysis, in_study, log, summary, build }
+    StudyResult { zone, gates: applied_gates, segs: g.segs, analysis, in_study, log, summary, build }
 }
 
 #[cfg(test)]
@@ -129,6 +241,7 @@ mod tests {
             study_radius_m: 400.0,
             radii: vec![400.0],
             include_rn: true,
+            gates: vec![],
             params: Params::default(),
         };
         let res = run_study(&ex, &cfg);
@@ -144,6 +257,59 @@ mod tests {
             // TD = 0 (straight) + 1 (left) + 1 (right) = 2.0 for every arm
             assert!((rn.total_depth[i] - 2.0).abs() < 1e-9, "td={}", rn.total_depth[i]);
         }
+    }
+
+    /// Gate fixture: a straight street A--B--C; a gate on the B-C span must
+    /// sever reachability across it (spec: manual unlink semantics).
+    #[test]
+    fn gate_severs_network() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(200.0, 0.0, &mut nodes);
+        let c = add_node(400.0, 0.0, &mut nodes);
+        let d = add_node(200.0, 200.0, &mut nodes); // side street at B keeps B a junction
+        let ways = vec![
+            RawWay { id: 1, nodes: vec![a, b], tags: tags(&[("highway", "residential"), ("name", "Main")]) },
+            RawWay { id: 2, nodes: vec![b, c], tags: tags(&[("highway", "residential"), ("name", "Main")]) },
+            RawWay { id: 3, nodes: vec![b, d], tags: tags(&[("highway", "residential"), ("name", "Side")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 800.0,
+            nodes, ways,
+        };
+        // gate midway along B-C: 300 m east of A
+        let (glat, glon) = (lat0, lon0 + 300.0 / 111_320.0);
+        let mut cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            radii: vec![], include_rn: true, gates: vec![],
+            params: Params::default(),
+        };
+        let before = run_study(&ex, &cfg);
+        let rn_b = before.analysis.per_radius.last().unwrap();
+        // all 3 segments reach each other
+        assert!(rn_b.node_count.iter().all(|&nc| nc == 3.0));
+
+        cfg.gates = vec![Gate { lat: glat, lon: glon }];
+        let after = run_study(&ex, &cfg);
+        assert_eq!(after.summary.gates_applied, 1, "log: {:?}", after.log);
+        // gate splits B-C: now 4 segments; the far half of Main is cut off
+        assert_eq!(after.segs.len(), 4);
+        let rn = after.analysis.per_radius.last().unwrap();
+        let mut counts: Vec<f64> = rn.node_count.clone();
+        counts.sort_by(|x, y| x.partial_cmp(y).unwrap());
+        // isolated stub reaches only itself; the three near segments reach each other
+        assert_eq!(counts, vec![1.0, 3.0, 3.0, 3.0], "node counts {:?}", rn.node_count);
     }
 
     /// Twin fixture: dual carriageway (two antiparallel oneways, same name, 20 m
@@ -192,6 +358,7 @@ mod tests {
             study_radius_m: 500.0,
             radii: vec![500.0],
             include_rn: false,
+            gates: vec![],
             params: Params::default(),
         };
         let res = run_study(&ex, &cfg);

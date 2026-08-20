@@ -31,6 +31,15 @@ pub struct Extract {
     pub ways: Vec<RawWay>,
 }
 
+/// A user-placed gate: severs the network at the nearest street point,
+/// modelling real-world exclusion OSM tags miss (guardhouses, resident-only
+/// exits). The analysis-side equivalent of a depthmapX manual unlink.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Gate {
+    pub lat: f64,
+    pub lon: f64,
+}
+
 /// Engine parameters — spec Table 2. Never hardcode these elsewhere (spec §0.1).
 #[derive(Clone, Debug, Serialize)]
 pub struct Params {
@@ -91,4 +100,5 @@ pub struct CleaningSummary {
     pub junction_clusters_consolidated: usize,
     pub components_dropped: usize,
     pub private_excluded_share: f64,
+    pub gates_applied: usize,
 }

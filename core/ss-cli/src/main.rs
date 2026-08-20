@@ -131,12 +131,17 @@ fn main() {
 
             let raw = std::fs::read_to_string(&extract_path).expect("read extract");
             let ex: Extract = serde_json::from_str(&raw).expect("parse extract");
+            let gates: Vec<ss_core::model::Gate> = arg(&args, "gates")
+                .map(|p| serde_json::from_str(&std::fs::read_to_string(p).expect("read gates file"))
+                    .expect("gates json: [{\"lat\":..,\"lon\":..}]"))
+                .unwrap_or_default();
             let mut cfg = StudyConfig {
                 pin_lat: lat,
                 pin_lon: lon,
                 study_radius_m: study,
                 radii,
                 include_rn,
+                gates,
                 params: Default::default(),
             };
             if args.contains_key("include-private") {

@@ -19,7 +19,10 @@ const _wideBreakpoint = 700.0;
 class ResultsScreen extends StatefulWidget {
   final StudyResults results;
   final String place;
-  const ResultsScreen({super.key, required this.results, required this.place});
+  final List<Map<String, double>> gates;
+  final Future<StudyResults> Function(List<Map<String, double>> gates)? onRerun;
+  const ResultsScreen(
+      {super.key, required this.results, required this.place, this.gates = const [], this.onRerun});
 
   @override
   State<ResultsScreen> createState() => _ResultsScreenState();
@@ -27,13 +30,49 @@ class ResultsScreen extends StatefulWidget {
 
 class _ResultsScreenState extends State<ResultsScreen> {
   String measure = 'NACH';
-  late String radius = widget.results.radii.contains('1200') ? '1200' : widget.results.radii.first;
+  late StudyResults res = widget.results;
+  late List<Map<String, double>> gates = List.of(widget.gates);
+  late String radius = res.radii.contains('1200') ? '1200' : res.radii.first;
   bool showNames = false;
+  bool gateMode = false;
+  bool recomputing = false;
   SegmentResult? selected;
   final _transform = TransformationController();
   Size _mapSize = Size.zero;
 
   String get key => '${measure}_R$radius';
+
+  Future<void> _rerun() async {
+    if (widget.onRerun == null) return;
+    setState(() => recomputing = true);
+    try {
+      final r = await widget.onRerun!(gates);
+      setState(() {
+        res = r;
+        selected = null;
+      });
+    } finally {
+      if (mounted) setState(() => recomputing = false);
+    }
+  }
+
+  void _gateTap(Offset screenPos) {
+    final fit = _NetworkPainter.fitFor(res, _mapSize);
+    final scene = _transform.toScene(screenPos);
+    // remove if tapping an existing gate
+    final slop = 18.0 / _transform.value.getMaxScaleOnAxis();
+    for (var i = 0; i < res.gates.length; i++) {
+      if ((fit.toCanvas(res.gates[i].pt) - scene).distance < slop) {
+        gates.removeAt(i < gates.length ? i : gates.length - 1);
+        _rerun();
+        return;
+      }
+    }
+    final local = fit.fromCanvas(scene);
+    final (lat, lon) = res.latLonFromLocal(local);
+    gates.add({'lat': lat, 'lon': lon});
+    _rerun();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,18 +88,18 @@ class _ResultsScreenState extends State<ResultsScreen> {
   // ---------- shared map ----------
 
   Widget _map() {
-    final classes = widget.results.quantileClasses(key);
+    final classes = res.quantileClasses(key);
     return LayoutBuilder(builder: (context, c) {
       _mapSize = Size(c.maxWidth, c.maxHeight);
       return GestureDetector(
-        onTapUp: (d) => _handleTap(d.localPosition),
+        onTapUp: (d) => gateMode ? _gateTap(d.localPosition) : _handleTap(d.localPosition),
         child: InteractiveViewer(
           transformationController: _transform,
           maxScale: 40,
           minScale: 0.5,
           child: CustomPaint(
             size: _mapSize,
-            painter: _NetworkPainter(widget.results, classes, selected, showNames),
+            painter: _NetworkPainter(res, classes, selected, showNames),
           ),
         ),
       );
@@ -68,7 +107,6 @@ class _ResultsScreenState extends State<ResultsScreen> {
   }
 
   void _handleTap(Offset screenPos) {
-    final res = widget.results;
     final scene = _transform.toScene(screenPos);
     final fit = _NetworkPainter.fitFor(res, _mapSize);
     SegmentResult? best;
@@ -113,6 +151,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
               const Spacer(),
               _circleButton(showNames ? Icons.label : Icons.label_off,
                   () => setState(() => showNames = !showNames)),
+              const SizedBox(width: 8),
+              _gateButton(),
             ]),
           ),
           const SizedBox(height: 8),
@@ -122,7 +162,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
-                for (final r in widget.results.radii)
+                for (final r in res.radii)
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: _chip('R$r', r == radius, () => setState(() => radius = r)),
@@ -135,6 +175,9 @@ class _ResultsScreenState extends State<ResultsScreen> {
       Positioned(left: 16, bottom: selected == null ? 24 : 200, child: _legend()),
       if (selected != null)
         Positioned(left: 0, right: 0, bottom: 0, child: _detailSheet(selected!)),
+      if (gateMode)
+        Positioned(left: 0, right: 0, bottom: selected == null ? 70 : 250, child: _gateBanner()),
+      if (recomputing) _recomputeOverlay(),
     ]);
   }
 
@@ -166,6 +209,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
                 ),
                 _circleButton(showNames ? Icons.label : Icons.label_off,
                     () => setState(() => showNames = !showNames)),
+                const SizedBox(width: 8),
+                _gateButton(),
               ]),
               const SizedBox(height: 16),
               SizedBox(width: double.infinity, child: Center(child: _segmented())),
@@ -173,7 +218,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
               const Text('Radius', style: TextStyle(fontSize: 13, color: _dim)),
               const SizedBox(height: 8),
               Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final r in widget.results.radii)
+                for (final r in res.radii)
                   _chip('R$r', r == radius, () => setState(() => radius = r)),
               ]),
               const SizedBox(height: 16),
@@ -196,20 +241,74 @@ class _ResultsScreenState extends State<ResultsScreen> {
               if (selected != null) _detailCard(selected!),
               const Spacer(),
               Text(
-                '${widget.results.inStudyCount} segments in study area\nvehicular graph - tulip 1024',
+                '${res.inStudyCount} segments in study area\n${gates.length} gates - vehicular graph - tulip 1024',
                 style: const TextStyle(
                     fontSize: 11.5, fontFamily: 'monospace', color: _dim, height: 1.5),
               ),
             ]),
           ),
         ),
-        Expanded(child: ClipRect(child: Container(color: _bg, child: _map()))),
+        Expanded(
+          child: ClipRect(
+            child: Stack(children: [
+              Positioned.fill(child: Container(color: _bg, child: _map())),
+              if (gateMode)
+                Positioned(left: 0, right: 0, bottom: 24, child: _gateBanner()),
+              if (recomputing) _recomputeOverlay(),
+            ]),
+          ),
+        ),
       ]),
     );
   }
 
+  Widget _gateButton() => InkWell(
+        onTap: () => setState(() => gateMode = !gateMode),
+        child: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: gateMode ? const Color(0xFFE8A28A) : _surface.withValues(alpha: 0.92),
+            border: Border.all(color: gateMode ? const Color(0xFFE8A28A) : _border),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Icon(Icons.block, size: 18, color: gateMode ? _bg : const Color(0xFFB8C2CE)),
+        ),
+      );
+
+  Widget _gateBanner() => Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: const Color(0xF2161B22),
+            border: Border.all(color: const Color(0xFFE8A28A)),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            gates.isEmpty
+                ? 'Gate mode - tap a street to sever it (guardhouse / resident-only exit)'
+                : 'Gate mode - ${gates.length} gate${gates.length == 1 ? '' : 's'} - tap street to add, tap a gate to remove',
+            style: const TextStyle(fontSize: 12.5, color: _text),
+          ),
+        ),
+      );
+
+  Widget _recomputeOverlay() => Positioned.fill(
+        child: Container(
+          color: const Color(0xB30C1015),
+          child: Center(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5, color: _text)),
+              const SizedBox(height: 14),
+              Text('Recomputing with ${gates.length} gate${gates.length == 1 ? '' : 's'}…',
+                  style: const TextStyle(fontSize: 13.5, color: _dim)),
+            ]),
+          ),
+        ),
+      );
+
   Widget _detailCard(SegmentResult s) {
-    final pct = widget.results.percentile(s, key);
+    final pct = res.percentile(s, key);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -237,7 +336,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
             style: const TextStyle(fontSize: 12, fontFamily: 'monospace', color: Color(0xFF9AA5B2))),
         const SizedBox(height: 10),
         Wrap(spacing: 14, runSpacing: 6, children: [
-          for (final r in widget.results.radii)
+          for (final r in res.radii)
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('R$r', style: const TextStyle(fontSize: 9.5, fontFamily: 'monospace', color: _dim)),
               Text((s.values['${measure}_R$r'] ?? 0).toStringAsFixed(3),
@@ -337,7 +436,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
       );
 
   Widget _detailSheet(SegmentResult s) {
-    final pct = widget.results.percentile(s, key);
+    final pct = res.percentile(s, key);
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
       decoration: const BoxDecoration(
@@ -372,7 +471,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
         SizedBox(
           height: 44,
           child: ListView(scrollDirection: Axis.horizontal, children: [
-            for (final r in widget.results.radii)
+            for (final r in res.radii)
               Padding(
                 padding: const EdgeInsets.only(right: 14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -396,6 +495,10 @@ class _Fit {
   _Fit(this.scale, this.origin, this.bounds);
   Offset toCanvas(Offset local) =>
       Offset((local.dx - bounds.left) * scale, (bounds.bottom - local.dy) * scale) + origin;
+  Offset fromCanvas(Offset canvas) {
+    final c = canvas - origin;
+    return Offset(bounds.left + c.dx / scale, bounds.bottom - c.dy / scale);
+  }
 }
 
 class _NetworkPainter extends CustomPainter {
@@ -456,6 +559,22 @@ class _NetworkPainter extends CustomPainter {
         }
       }
       canvas.drawPath(path, glow);
+    }
+    for (final g in res.gates) {
+      final p = fit.toCanvas(g.pt);
+      canvas.drawCircle(p, 7, Paint()..color = _bg);
+      canvas.drawCircle(
+          p,
+          7,
+          Paint()
+            ..color = g.applied ? const Color(0xFFE8A28A) : _dim
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.5);
+      final bar = Paint()
+        ..color = g.applied ? const Color(0xFFE8A28A) : _dim
+        ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(p + const Offset(-4, 4), p + const Offset(4, -4), bar);
     }
     if (showNames) {
       final seen = <String>{};

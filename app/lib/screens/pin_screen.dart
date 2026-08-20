@@ -43,10 +43,47 @@ class _PinScreenState extends State<PinScreen> {
     }
   }
   double studyM = 2000;
-  final radii = [400.0, 800.0, 1200.0];
+  final radii = [400.0, 800.0, 1200.0, 1500.0, 2000.0, 2500.0, 3000.0, 5000.0];
   bool includePrivate = true;
   bool running = false;
   String status = '';
+
+  List<Map<String, double>> _loadGates() {
+    final f = File('${Directory.systemTemp.parent.path}/Documents/gates.json');
+    if (!f.existsSync()) return [];
+    try {
+      return (jsonDecode(f.readAsStringSync()) as List)
+          .map((g) => {
+                'lat': (g['lat'] as num).toDouble(),
+                'lon': (g['lon'] as num).toDouble()
+              })
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  void _saveGates(List<Map<String, double>> gates) {
+    File('${Directory.systemTemp.parent.path}/Documents/gates.json')
+        .writeAsStringSync(jsonEncode(gates));
+  }
+
+  Future<StudyResults> _analyse(double lat, double lon, String extract,
+      List<Map<String, double>> gates) async {
+    final out = await runStudy(
+      jsonEncode({
+        'pin_lat': lat,
+        'pin_lon': lon,
+        'study_radius_m': studyM,
+        'radii': radii,
+        'include_rn': true,
+        'include_private_roads': includePrivate,
+        'gates': gates,
+      }),
+      extract,
+    );
+    return StudyResults.parse(out, lat, lon);
+  }
 
   Future<void> _run() async {
     final lat = double.tryParse(latCtl.text), lon = double.tryParse(lonCtl.text);
@@ -79,21 +116,18 @@ class _PinScreenState extends State<PinScreen> {
         cache.writeAsStringSync(extract);
       }
       setState(() => status = 'Cleaning network & running angular analysis…');
-      final out = await runStudy(
-        jsonEncode({
-          'pin_lat': lat,
-          'pin_lon': lon,
-          'study_radius_m': studyM,
-          'radii': radii,
-          'include_rn': true,
-          'include_private_roads': includePrivate,
-        }),
-        extract,
-      );
-      final results = StudyResults.parse(out, lat, lon);
+      final gates = _loadGates();
+      final results = await _analyse(lat, lon, extract, gates);
       if (!mounted) return;
       Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => ResultsScreen(results: results, place: '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}')));
+          builder: (_) => ResultsScreen(
+              results: results,
+              place: '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}',
+              gates: gates,
+              onRerun: (g) {
+                _saveGates(g);
+                return _analyse(lat, lon, extract, g);
+              })));
     } catch (e) {
       // ignore: avoid_print
       print('foreground: run failed: $e');
@@ -156,7 +190,7 @@ class _PinScreenState extends State<PinScreen> {
               ),
             ]),
             const SizedBox(height: 6),
-            Text('Radii: ${radii.map((r) => r.toStringAsFixed(0)).join(' · ')} · Rn — vehicular graph, tulip 1024',
+            Text('Radii: ${radii.map((r) => r.toStringAsFixed(0)).join('/')} + Rn — vehicular graph, tulip 1024',
                 style: const TextStyle(fontSize: 12.5, color: _dim, fontFamily: 'monospace')),
             const Spacer(),
             if (running) ...[

@@ -6,6 +6,13 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui';
 
+class GateMarker {
+  final Offset pt; // local metres
+  final double lat, lon;
+  final bool applied;
+  GateMarker(this.pt, this.lat, this.lon, this.applied);
+}
+
 class SegmentResult {
   final String id;
   final String? name;
@@ -23,7 +30,14 @@ class StudyResults {
   final Map<String, dynamic> cleaning;
   final int inStudyCount;
   final Rect bounds; // of in-study segments, local metres
-  StudyResults(this.segments, this.radii, this.cleaning, this.inStudyCount, this.bounds);
+  final List<GateMarker> gates;
+  final double pinLat, pinLon, mPerDegLon, mPerDegLat;
+  StudyResults(this.segments, this.radii, this.cleaning, this.inStudyCount, this.bounds,
+      this.gates, this.pinLat, this.pinLon, this.mPerDegLon, this.mPerDegLat);
+
+  /// Inverse of the display projection (display only — spec §2).
+  (double, double) latLonFromLocal(Offset local) =>
+      (pinLat + local.dy / mPerDegLat, pinLon + local.dx / mPerDegLon);
 
   static StudyResults parse(String engineJson, double pinLat, double pinLon) {
     final v = jsonDecode(engineJson) as Map<String, dynamic>;
@@ -32,6 +46,13 @@ class StudyResults {
     }
     final mPerDegLon = 111320.0 * math.cos(pinLat * math.pi / 180.0);
     const mPerDegLat = 110600.0;
+    final gates = <GateMarker>[];
+    for (final g in (v['gates'] as List? ?? [])) {
+      final lat = (g['lat'] as num).toDouble(), lon = (g['lon'] as num).toDouble();
+      gates.add(GateMarker(
+          Offset((lon - pinLon) * mPerDegLon, (lat - pinLat) * mPerDegLat),
+          lat, lon, g['applied'] == true));
+    }
     final segs = <SegmentResult>[];
     var minX = double.infinity, minY = double.infinity;
     var maxX = -double.infinity, maxY = -double.infinity;
@@ -75,6 +96,11 @@ class StudyResults {
       (v['cleaning'] as Map<String, dynamic>?) ?? {},
       (v['counts']?['in_study'] ?? 0) as int,
       Rect.fromLTRB(minX, minY, maxX, maxY),
+      gates,
+      pinLat,
+      pinLon,
+      mPerDegLon,
+      mPerDegLat,
     );
   }
 

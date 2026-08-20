@@ -18,7 +18,7 @@ This specification defines the analysis pipeline for an on-device space syntax a
 
 - **Vehicular (road centre line) graph only**, analysed at **all** radii: 400, 800, 1200, 1500, 2000, 2500, 3000, 5000 m and Rn. (Running the vehicular graph at pedestrian-scale radii is standard practice — Space Syntax OpenMapping does exactly this.)
 - The **pedestrian graph variant** (twinned carriageways kept, footways and crossings included) is deferred to v1.1. The data model must not preclude it: keep the `graph_variant` field everywhere from day one.
-- Cleaning is **fully automatic** with a complete audit log (§6.5). No manual editing UI in v1.
+- Cleaning is **fully automatic** with a complete audit log. The one manual instrument is **user gates** (§6.5): hand-placed network cuts modelling real-world exclusion, audited like every automatic rule. No other manual editing in v1.
 - Measures: angular Choice, Total Depth, Node Count per radius; derived NACH and NAIN (§8).
 
 ---
@@ -124,7 +124,20 @@ Apply in this order: **6.1 roundabouts → 6.2 dual carriageways → 6.3 slip ro
 - **Junction consolidation:** cluster nodes of degree ≥ 3 lying within `node_consolidate_r` of each other (traffic-island confetti) into a single node at the cluster centroid; re-attach edges, drop resulting zero-length edges.
 - **Interstitial nodes:** merge degree-2 nodes, **preserving the polyline geometry** of the merged edge (geometry is needed for angular costs in S5/S6 — do not straighten).
 
-### 6.5 Audit log (R6.5)
+### 6.5 User gates — manual exclusion (R6.6)
+
+OSM access tags under-report real exclusion (guardhouses, resident-only exits —
+the Ayala Alabang condition). The user may place **gates**: points that sever
+the network at the nearest street position (snap tolerance 50 m; the segment is
+split into two disconnected halves at the cut). This is the analytical
+equivalent of a depthmapX manual unlink, applied after automatic cleaning and
+before segmentation. Every gate is recorded in the audit log (rule `R-GATE`,
+with snapped position and affected way ids), counted in the manifest
+(`gates_applied`), and exported with the study so reviewers see each manual
+intervention. Gates that snap to no street within tolerance are ignored and
+logged. Gate placements persist per study and re-runs are deterministic.
+
+### 6.6 Audit log (R6.5)
 
 Every applied rule writes one row to `cleaning_log.csv`: `rule_id, osm_way_ids, action, parameter_values, geometry_wkt_before, geometry_wkt_after`. Summary counts per rule (N roundabouts collapsed, km of twins merged, N stubs trimmed, N unlinks recorded) are stored in the manifest and shown in the app's "Network cleanup" screen.
 
@@ -136,6 +149,7 @@ Every applied rule writes one row to `cleaning_log.csv`: `rule_id, osm_way_ids, 
 | Radius list (400…5000, Rn) | "Radius type: metric", radius list | Same semantics (oracle-defined) |
 | Trim dangling ends shorter than X m | "Remove axial stubs less than …%" (segment-map conversion) | depthmapX uses % of line length on axial maps; we use metres on RCL — record both in manifest |
 | Crossings without a junction stay disconnected | Unlink (manual, in depthmapX UI) | Automatic here, from OSM levels |
+| Place a gate (sever a street by hand) | Unlink (manual, in depthmapX UI) | §6.5; audited as R-GATE |
 | Merge twinned carriageways | — (GIS pre-processing practice) | Kolovou et al. 2017 |
 | Simplify roundabouts | — (GIS pre-processing practice) | Kolovou et al. 2017 |
 | Remove duplicate slip roads | — (GIS pre-processing practice) | Kolovou et al. 2017 |
@@ -269,7 +283,7 @@ Desktop CI harness: for a given segment map (DXF/GML + unlinks), run depthmapXcl
 
 ## 13. Out of scope for v1 (recorded so nobody "helpfully" adds them)
 
-Pedestrian graph variant (v1.1); manual cleaning edits/unlink editor; urban-footprint Rn boundaries; segment-length weighting; axial maps; PDF atlas (v1.1); comparison of two studies; cloud compute.
+Pedestrian graph variant (v1.1); automatic-cleaning *overrides* (undoing a twin merge etc. — user gates §6.5 ARE in v1); urban-footprint Rn boundaries; segment-length weighting; axial maps; PDF atlas (v1.1); comparison of two studies; cloud compute.
 
 ---
 

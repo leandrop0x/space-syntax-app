@@ -10,7 +10,7 @@
 
 use ss_core::analyze::{nach, nain};
 use ss_core::export::radius_label;
-use ss_core::model::Extract;
+use ss_core::model::{Extract, Gate};
 use ss_core::{run_study, StudyConfig};
 use std::ffi::{c_char, CStr, CString};
 
@@ -24,6 +24,16 @@ fn run_json(config_json: &str, extract_json: &str) -> String {
         if let Some(b) = cfg_v["include_private_roads"].as_bool() {
             params.include_private_roads = b;
         }
+        let gates: Vec<Gate> = cfg_v["gates"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|g| {
+                        Some(Gate { lat: g["lat"].as_f64()?, lon: g["lon"].as_f64()? })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let cfg = StudyConfig {
             pin_lat: cfg_v["pin_lat"].as_f64().ok_or("pin_lat required")?,
             pin_lon: cfg_v["pin_lon"].as_f64().ok_or("pin_lon required")?,
@@ -33,6 +43,7 @@ fn run_json(config_json: &str, extract_json: &str) -> String {
                 .map(|a| a.iter().filter_map(|v| v.as_f64()).collect())
                 .unwrap_or_else(|| vec![400.0, 800.0, 1200.0]),
             include_rn: cfg_v["include_rn"].as_bool().unwrap_or(false),
+            gates,
             params,
         };
         let res = run_study(&extract, &cfg);
@@ -64,8 +75,14 @@ fn run_json(config_json: &str, extract_json: &str) -> String {
             }
             features.push(serde_json::json!({"props": props, "coords": coords}));
         }
+        let gates_out: Vec<serde_json::Value> = res
+            .gates
+            .iter()
+            .map(|g| serde_json::json!({"lat": g.lat, "lon": g.lon, "applied": g.applied}))
+            .collect();
         let out = serde_json::json!({
             "epsg": res.build.epsg,
+            "gates": gates_out,
             "segments": features,
             "radii": res.analysis.per_radius.iter().map(|r| radius_label(r.radius)).collect::<Vec<_>>(),
             "cleaning": res.summary,
