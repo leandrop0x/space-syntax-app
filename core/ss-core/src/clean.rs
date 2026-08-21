@@ -63,8 +63,17 @@ pub fn clean(net: &mut Net, params: &Params) -> (Vec<LogRow>, CleaningSummary) {
         consolidate_junctions(net, params, &mut log, &mut sum);
     }
     net.merge_degree2();
-    sum.components_dropped += net.keep_largest_component();
+    // NOTE: smaller components are NOT dropped here. The analyst's manual
+    // corrections (links) must be able to rescue a fragment the automatic
+    // rules left stranded - you cannot reconnect what has already been
+    // deleted. Callers run finalize_topology() after applying edits/gates.
     (log, sum)
+}
+
+/// Close the topology after cleaning AND manual corrections: keep the largest
+/// connected component (R5.4) and record what was dropped.
+pub fn finalize_topology(net: &mut Net, sum: &mut CleaningSummary) {
+    sum.components_dropped += net.keep_largest_component();
 }
 
 /// R5.2: a dead-end way endpoint within `induce_junction_r_m` of another

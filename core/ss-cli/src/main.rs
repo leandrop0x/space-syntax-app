@@ -142,6 +142,10 @@ fn main() {
                 radii,
                 include_rn,
                 gates,
+                edits: arg(&args, "edits")
+                    .map(|p| serde_json::from_str(&std::fs::read_to_string(p).expect("read edits file"))
+                        .expect("edits json"))
+                    .unwrap_or_default(),
                 params: Default::default(),
             };
             if args.contains_key("include-private") {

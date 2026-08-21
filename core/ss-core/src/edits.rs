@@ -1,0 +1,332 @@
+//! Manual corrections to the cleaned graph — spec §6.7 (R-EDIT).
+//!
+//! The automatic ruleset is never perfect on real OSM data, so the analyst
+//! must be able to correct it: connect a junction the data missed, continue a
+//! street across a gap, sever a crossing that is really a flyover, or gate a
+//! street that is closed in reality. Every correction is an explicit,
+//! audit-logged, replayable object stored with the study — the manual
+//! equivalent of depthmapX's unlink tool, but recorded rather than hidden.
+//!
+//! Kinds:
+//! - `link`   two taps -> a new straight edge joins the two nearest network
+//!            points (splitting an edge if a tap lands mid-line).
+//! - `unlink` one tap -> at the nearest junction, the straightest through-pair
+//!            is separated from the rest: the streets cross without connecting
+//!            (depthmapX unlink semantics; use for flyovers/underpasses).
+//! - `gate`   one tap -> the edge is cut in two at that point, severing
+//!            movement (guardhouse, resident-only exit).
+
+use crate::geo::{ang_diff, bearing, point_along, project_to_polyline, split_polyline, Pt, UtmZone};
+use crate::graph::{Edge, Net};
+use crate::model::{CleaningSummary, Edit, EditKind, LogRow};
+
+/// An edit after snapping: where it landed, and whether it applied.
+#[derive(Clone, Debug)]
+pub struct AppliedEdit {
+    pub kind: EditKind,
+    pub lat: f64,
+    pub lon: f64,
+    pub applied: bool,
+    pub note: String,
+}
+
+const SNAP_MAX_M: f64 = 60.0;
+
+/// Nearest network position to `p`: either an existing vertex or a point on an
+/// edge (which is split to create a vertex). Returns the vertex id.
+fn snap_to_vertex(net: &mut Net, p: Pt, max_d: f64) -> Option<(usize, f64)> {
+    // existing vertex first (cheap, avoids needless splits)
+    let mut best_v: Option<(usize, f64)> = None;
+    for v in 0..net.verts.len() {
+        if net.adj[v].is_empty() {
+            continue;
+        }
+        let d = net.verts[v].dist(&p);
+        if best_v.map(|(_, bd)| d < bd).unwrap_or(true) {
+            best_v = Some((v, d));
+        }
+    }
+    if let Some((v, d)) = best_v {
+        if d <= 8.0 {
+            return Some((v, d));
+        }
+    }
+    // otherwise project onto the nearest edge and split it there
+    let mut best: Option<(usize, f64, usize, Pt)> = None;
+    for (ei, e) in net.alive_edges() {
+        let (d, seg, _t, q) = project_to_polyline(p, &e.poly);
+        if best.map(|(_, bd, _, _)| d < bd).unwrap_or(true) {
+            best = Some((ei, d, seg, q));
+        }
+    }
+    let (ei, d, seg, q) = best?;
+    if d > max_d {
+        return match best_v {
+            Some((v, dv)) if dv <= max_d => Some((v, dv)),
+            _ => None,
+        };
+    }
+    // split the edge at q
+    let (p1, p2) = split_polyline(&net.edges[ei].poly, seg, q);
+    if p1.len() < 2 || p2.len() < 2 {
+        // too close to an end: use that end vertex
+        let (a, b) = (net.edges[ei].a, net.edges[ei].b);
+        let v = if q.dist(&net.verts[a]) <= q.dist(&net.verts[b]) { a } else { b };
+        return Some((v, d));
+    }
+    let w = net.verts.len();
+    net.verts.push(q);
+    net.adj.push(Vec::new());
+    let old_b = net.edges[ei].b;
+    net.edges[ei].b = w;
+    net.edges[ei].poly = p1;
+    let tpl = &net.edges[ei];
+    let new_edge = Edge {
+        a: w,
+        b: old_b,
+        poly: p2,
+        way_ids: tpl.way_ids.clone(),
+        name: tpl.name.clone(),
+        highway: tpl.highway.clone(),
+        oneway: tpl.oneway,
+        link: tpl.link,
+        roundabout: tpl.roundabout,
+        level: tpl.level,
+        alive: true,
+    };
+    net.edges.push(new_edge);
+    net.rebuild_adj();
+    Some((w, d))
+}
+
+/// R-LINK: join two network positions with a new straight edge.
+fn apply_link(net: &mut Net, a: Pt, b: Pt) -> Result<(usize, usize), String> {
+    let (va, _) = snap_to_vertex(net, a, SNAP_MAX_M).ok_or("no street near the first point")?;
+    let (vb, _) = snap_to_vertex(net, b, SNAP_MAX_M).ok_or("no street near the second point")?;
+    if va == vb {
+        return Err("both points snapped to the same junction".into());
+    }
+    let (pa, pb) = (net.verts[va], net.verts[vb]);
+    net.edges.push(Edge {
+        a: va,
+        b: vb,
+        poly: vec![pa, pb],
+        way_ids: vec![],
+        name: Some("(manual link)".into()),
+        highway: "manual_link".into(),
+        oneway: false,
+        link: false,
+        roundabout: false,
+        level: 0,
+        alive: true,
+    });
+    net.rebuild_adj();
+    Ok((va, vb))
+}
+
+/// R-UNLINK: at the junction nearest `p`, separate the straightest through
+/// pair from the remaining arms — the streets cross without connecting.
+fn apply_unlink(net: &mut Net, p: Pt) -> Result<(Pt, usize), String> {
+    let mut best: Option<(usize, f64)> = None;
+    for v in 0..net.verts.len() {
+        if net.adj[v].len() < 3 {
+            continue;
+        }
+        let d = net.verts[v].dist(&p);
+        if best.map(|(_, bd)| d < bd).unwrap_or(true) {
+            best = Some((v, d));
+        }
+    }
+    let (v, d) = best.ok_or("no junction within reach")?;
+    if d > SNAP_MAX_M {
+        return Err("no junction within reach".into());
+    }
+    // bearing of each incident edge as it leaves v
+    let incident: Vec<usize> = net.adj[v].clone();
+    let bear = |net: &Net, ei: usize| -> f64 {
+        let e = &net.edges[ei];
+        let poly = &e.poly;
+        if e.a == v {
+            bearing(poly[0], poly[1])
+        } else {
+            bearing(poly[poly.len() - 1], poly[poly.len() - 2])
+        }
+    };
+    // straightest pair = closest to 180 deg apart (continuation through v)
+    let mut pair: Option<(usize, usize, f64)> = None;
+    for i in 0..incident.len() {
+        for j in (i + 1)..incident.len() {
+            let (bi, bj) = (bear(net, incident[i]), bear(net, incident[j]));
+            let straightness = ang_diff(bi, bj); // 180 == perfectly straight
+            if pair.map(|(_, _, s)| straightness > s).unwrap_or(true) {
+                pair = Some((incident[i], incident[j], straightness));
+            }
+        }
+    }
+    let (e1, e2, _) = pair.ok_or("junction has too few arms")?;
+    // move the through pair onto a new coincident-but-separate vertex
+    let w = net.verts.len();
+    net.verts.push(net.verts[v]);
+    net.adj.push(Vec::new());
+    for ei in [e1, e2] {
+        let e = &mut net.edges[ei];
+        if e.a == v {
+            e.a = w;
+        } else {
+            e.b = w;
+        }
+    }
+    net.rebuild_adj();
+    Ok((net.verts[w], incident.len()))
+}
+
+/// R-GATE: cut the nearest edge in two at the tapped point.
+fn apply_gate(net: &mut Net, p: Pt) -> Result<Pt, String> {
+    let mut best: Option<(usize, f64, f64)> = None; // (edge, dist, t)
+    for (ei, e) in net.alive_edges() {
+        let len = e.len();
+        if len < 4.0 {
+            continue;
+        }
+        let steps = (len / 5.0).ceil().max(2.0) as usize;
+        for k in 0..=steps {
+            let t = k as f64 / steps as f64;
+            let q = point_along(&e.poly, len * t);
+            let d = q.dist(&p);
+            if best.map(|(_, bd, _)| d < bd).unwrap_or(true) {
+                best = Some((ei, d, t));
+            }
+        }
+    }
+    let (ei, d, t) = best.ok_or("no street within reach")?;
+    if d > SNAP_MAX_M {
+        return Err("no street within reach".into());
+    }
+    let t = t.clamp(0.05, 0.95);
+    let e = net.edges[ei].clone();
+    let len = e.len();
+    let cut = point_along(&e.poly, len * t);
+    let (mut p1, mut p2) = (Vec::new(), vec![cut]);
+    let mut acc = 0.0;
+    let target = len * t;
+    for w in e.poly.windows(2) {
+        if p1.is_empty() {
+            p1.push(w[0]);
+        }
+        let seg = w[0].dist(&w[1]);
+        if acc + seg < target {
+            p1.push(w[1]);
+        } else if acc <= target {
+            p1.push(cut);
+        }
+        if acc >= target {
+            p2.push(w[1]);
+        } else if acc + seg > target && *p2.last().unwrap() != w[1] {
+            p2.push(w[1]);
+        }
+        acc += seg;
+    }
+    if p1.len() < 2 || p2.len() < 2 {
+        return Err("street too short to gate".into());
+    }
+    let va = net.verts.len();
+    net.verts.push(cut);
+    let vb = net.verts.len();
+    net.verts.push(cut);
+    net.adj.push(Vec::new());
+    net.adj.push(Vec::new());
+    let mut e1 = e.clone();
+    e1.b = va;
+    e1.poly = p1;
+    let mut e2 = e.clone();
+    e2.a = vb;
+    e2.poly = p2;
+    net.edges[ei].alive = false;
+    net.edges.push(e1);
+    net.edges.push(e2);
+    net.rebuild_adj();
+    Ok(cut)
+}
+
+/// Which corrections to apply in this pass.
+///
+/// Order matters and is load-bearing:
+/// 1. `Structural` (links/unlinks) runs BEFORE the largest-component filter,
+///    so a manual link can rescue a stranded fragment.
+/// 2. `Gates` runs AFTER it, so deliberately severed areas (a gated village
+///    cut off at its entrance) STAY on the map as unreachable network — the
+///    whole point of the gates-on/off comparison — instead of being deleted
+///    as a smaller component.
+#[derive(Clone, Copy, PartialEq)]
+pub enum EditPhase {
+    Structural,
+    Gates,
+}
+
+/// Apply the analyst's corrections in order, logging every one (R6.5).
+pub fn apply_edits(
+    net: &mut Net,
+    edits: &[Edit],
+    zone: UtmZone,
+    log: &mut Vec<LogRow>,
+    summary: &mut CleaningSummary,
+    phase: EditPhase,
+) -> Vec<AppliedEdit> {
+    let mut out = Vec::with_capacity(edits.len());
+    for ed in edits {
+        let wanted = match ed.kind {
+            EditKind::Gate => EditPhase::Gates,
+            _ => EditPhase::Structural,
+        };
+        if wanted != phase {
+            continue;
+        }
+        let p = zone.project(ed.lat, ed.lon);
+        let (applied, note, rule, action) = match ed.kind {
+            EditKind::Link => {
+                let b = match (ed.lat2, ed.lon2) {
+                    (Some(la), Some(lo)) => zone.project(la, lo),
+                    _ => {
+                        out.push(AppliedEdit {
+                            kind: ed.kind,
+                            lat: ed.lat,
+                            lon: ed.lon,
+                            applied: false,
+                            note: "link needs two points".into(),
+                        });
+                        continue;
+                    }
+                };
+                match apply_link(net, p, b) {
+                    Ok(_) => {
+                        summary.links_added += 1;
+                        (true, "connected".to_string(), "R-LINK", "link_added")
+                    }
+                    Err(e) => (false, e, "R-LINK", "link_failed"),
+                }
+            }
+            EditKind::Unlink => match apply_unlink(net, p) {
+                Ok((_, arms)) => {
+                    summary.unlinks_applied += 1;
+                    (true, format!("crossing separated ({arms} arms)"), "R-UNLINK", "unlink_applied")
+                }
+                Err(e) => (false, e, "R-UNLINK", "unlink_failed"),
+            },
+            EditKind::Gate => match apply_gate(net, p) {
+                Ok(_) => {
+                    summary.gates_applied += 1;
+                    (true, "street severed".to_string(), "R-GATE", "gate_cut")
+                }
+                Err(e) => (false, e, "R-GATE", "gate_failed"),
+            },
+        };
+        log.push(LogRow {
+            rule_id: rule.into(),
+            osm_way_ids: vec![],
+            action: action.into(),
+            detail: format!("{:.6},{:.6} — {note}", ed.lat, ed.lon),
+        });
+        out.push(AppliedEdit { kind: ed.kind, lat: ed.lat, lon: ed.lon, applied, note });
+    }
+    out
+}

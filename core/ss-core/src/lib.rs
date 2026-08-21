@@ -5,6 +5,7 @@
 
 pub mod analyze;
 pub mod clean;
+pub mod edits;
 pub mod export;
 pub mod geo;
 pub mod graph;
@@ -13,7 +14,7 @@ pub mod osm;
 pub mod segment;
 
 use geo::{Pt, UtmZone};
-use model::{CleaningSummary, Extract, Gate, LogRow, Params};
+use model::{CleaningSummary, Edit, Extract, Gate, LogRow, Params};
 
 pub struct StudyConfig {
     pub pin_lat: f64,
@@ -24,6 +25,8 @@ pub struct StudyConfig {
     pub include_rn: bool,
     /// user-placed gates: manual network cuts (guardhouses, resident-only exits)
     pub gates: Vec<Gate>,
+    /// analyst corrections to the cleaned graph (links, unlinks, gates)
+    pub edits: Vec<Edit>,
     pub params: Params,
 }
 
@@ -160,6 +163,14 @@ pub fn run_study(extract: &Extract, cfg: &StudyConfig) -> StudyResult {
     let zone = UtmZone::for_pin(cfg.pin_lat, cfg.pin_lon);
     let (mut net, build) = graph::Net::from_extract(extract, &cfg.params, zone);
     let (mut log, mut summary) = clean::clean(&mut net, &cfg.params);
+    // structural corrections (links/unlinks) can rescue stranded fragments,
+    // so they run before the largest-component filter; gates run after it so
+    // the areas they cut off stay visible as unreachable network
+    edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
+        edits::EditPhase::Structural);
+    clean::finalize_topology(&mut net, &mut summary);
+    edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
+        edits::EditPhase::Gates);
     let applied_gates = apply_gates(&mut net, &cfg.gates, zone, &mut log, &mut summary);
     let total = build.included_len_m + build.private_excluded_len_m;
     summary.private_excluded_share =
@@ -243,7 +254,7 @@ mod tests {
             study_radius_m: 400.0,
             radii: vec![400.0],
             include_rn: true,
-            gates: vec![],
+            gates: vec![], edits: vec![],
             params: Params { preset: model::CleanupPreset::Simplified, ..Params::default() },
         };
         let res = run_study(&ex, &cfg);
@@ -299,7 +310,7 @@ mod tests {
         };
         let mut cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
-            radii: vec![500.0], include_rn: false, gates: vec![],
+            radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params { preset: model::CleanupPreset::Simplified, merge_twins: true, ..Params::default() },
         };
         // vehicular: footway out, twins merged (opt-in; default off per issue #9)
@@ -349,7 +360,7 @@ mod tests {
         let (glat, glon) = (lat0, lon0 + 300.0 / 111_320.0);
         let mut cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
-            radii: vec![], include_rn: true, gates: vec![],
+            radii: vec![], include_rn: true, gates: vec![], edits: vec![],
             params: Params::default(),
         };
         let before = run_study(&ex, &cfg);
@@ -415,7 +426,7 @@ mod tests {
             study_radius_m: 500.0,
             radii: vec![500.0],
             include_rn: false,
-            gates: vec![],
+            gates: vec![], edits: vec![],
             params: Params { preset: model::CleanupPreset::Simplified, merge_twins: true, ..Params::default() },
         };
         let res = run_study(&ex, &cfg);
@@ -429,7 +440,7 @@ mod tests {
         // default params leave twins untouched (issue #9)
         let cfg_off = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
-            radii: vec![500.0], include_rn: false, gates: vec![],
+            radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::default(),
         };
         let off = run_study(&ex, &cfg_off);
@@ -471,7 +482,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
-            radii: vec![500.0], include_rn: false, gates: vec![],
+            radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::default(),
         };
         let res = run_study(&ex, &cfg);
@@ -516,7 +527,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
-            radii: vec![500.0], include_rn: false, gates: vec![],
+            radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::default(),
         };
         let res = run_study(&ex, &cfg);
@@ -527,6 +538,92 @@ mod tests {
         // welded + degree-2 merged: the whole street survives as one segment
         assert_eq!(res.segs.len(), 1, "segs: {:?}", res.segs.len());
         assert_eq!(res.summary.components_dropped, 0);
+    }
+
+    /// §6.7 manual corrections: a LINK joins two streets the data left apart;
+    /// an UNLINK separates a crossing into a flyover; a GATE severs a street.
+    #[test]
+    fn manual_edits_apply() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        // a crossroads (shared centre node) + an isolated street 40 m away
+        let c = add_node(0.0, 0.0, &mut nodes);
+        let e = add_node(200.0, 0.0, &mut nodes);
+        let w = add_node(-200.0, 0.0, &mut nodes);
+        let n_ = add_node(0.0, 200.0, &mut nodes);
+        let s = add_node(0.0, -200.0, &mut nodes);
+        let f1 = add_node(240.0, 100.0, &mut nodes);
+        let f2 = add_node(240.0, 300.0, &mut nodes);
+        let ways = vec![
+            RawWay { id: 1, nodes: vec![w, c, e], tags: tags(&[("highway", "residential"), ("name", "EW")]) },
+            RawWay { id: 2, nodes: vec![s, c, n_], tags: tags(&[("highway", "residential"), ("name", "NS")]) },
+            RawWay { id: 3, nodes: vec![f1, f2], tags: tags(&[("highway", "residential"), ("name", "Far")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 800.0,
+            nodes, ways,
+        };
+        let base = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            radii: vec![], include_rn: true, gates: vec![], edits: vec![],
+            params: Params { induce_junction_r_m: 0.0, ..Params::default() },
+        };
+        // baseline: the far street is a separate component and is dropped
+        let b = run_study(&ex, &base);
+        assert!(!b.segs.iter().any(|s| s.name.as_deref() == Some("Far")), "far street starts isolated");
+
+        // LINK: connect the crossroads' east end to the far street
+        let (la1, lo1) = ll(200.0, 0.0);
+        let (la2, lo2) = ll(240.0, 100.0);
+        let mut cfg_link = base_clone(&base);
+        cfg_link.edits = vec![model::Edit {
+            kind: model::EditKind::Link,
+            lat: la1, lon: lo1, lat2: Some(la2), lon2: Some(lo2),
+        }];
+        let linked = run_study(&ex, &cfg_link);
+        assert_eq!(linked.summary.links_added, 1, "log: {:?}", linked.log);
+        assert!(linked.segs.iter().any(|s| s.name.as_deref() == Some("Far")),
+            "far street joins the network after the link");
+
+        // UNLINK at the crossroads: EW and NS must stop reaching each other
+        let (cla, clo) = ll(0.0, 0.0);
+        let mut cfg_un = base_clone(&base);
+        cfg_un.edits = vec![model::Edit {
+            kind: model::EditKind::Unlink, lat: cla, lon: clo, lat2: None, lon2: None,
+        }];
+        let unlinked = run_study(&ex, &cfg_un);
+        assert_eq!(unlinked.summary.unlinks_applied, 1, "log: {:?}", unlinked.log);
+        // the crossing is now two independent streets: largest component = 1 street
+        let rn = unlinked.analysis.per_radius.last().unwrap();
+        assert!(rn.node_count.iter().all(|&nc| nc <= 2.0),
+            "crossing separated, nc {:?}", rn.node_count);
+
+        // GATE via the edits path severs a street
+        let (gla, glo) = ll(100.0, 0.0);
+        let mut cfg_gate = base_clone(&base);
+        cfg_gate.edits = vec![model::Edit {
+            kind: model::EditKind::Gate, lat: gla, lon: glo, lat2: None, lon2: None,
+        }];
+        let gated = run_study(&ex, &cfg_gate);
+        assert_eq!(gated.summary.gates_applied, 1, "log: {:?}", gated.log);
+    }
+
+    fn base_clone(c: &StudyConfig) -> StudyConfig {
+        StudyConfig {
+            pin_lat: c.pin_lat, pin_lon: c.pin_lon, study_radius_m: c.study_radius_m,
+            radii: c.radii.clone(), include_rn: c.include_rn,
+            gates: vec![], edits: vec![], params: c.params.clone(),
+        }
     }
 
     /// R5.2: a side street ending 3 m short of a through-road's MID-LINE (no
@@ -572,7 +669,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
-            radii: vec![500.0], include_rn: false, gates: vec![],
+            radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::default(),
         };
         let res = run_study(&ex, &cfg);

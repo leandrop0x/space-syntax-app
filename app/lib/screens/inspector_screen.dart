@@ -10,6 +10,7 @@ import 'dart:ui' show Offset;
 import 'package:flutter/material.dart';
 import '../mercator.dart' as merc;
 import '../models.dart' show LineProps;
+import '../pipeline.dart' show NetEdit;
 import '../tiles.dart';
 
 const _bg = Color(0xFF0C1015);
@@ -19,17 +20,25 @@ const _text = Color(0xFFEDF1F6);
 const _dim = Color(0xFF8B95A3);
 
 class InspectorScreen extends StatefulWidget {
-  final List<List<Offset>> lines; // pin-relative mercator metres
+  final List<List<Offset>> lines; // cleaned network, pin-relative mercator m
   final List<LineProps> props; // parallel to lines (may be empty)
+  final List<List<Offset>>? rawLines; // original network for the flick toggle
   final String summary; // cleanup note shown under the title
   final double pinLat, pinLon;
+  /// current corrections; edited in place by the tools
+  final List<NetEdit> edits;
+  /// called when the analyst asks to re-clean with the new corrections
+  final Future<void> Function(List<NetEdit> edits)? onApply;
   const InspectorScreen(
       {super.key,
       required this.lines,
       required this.props,
       required this.summary,
       required this.pinLat,
-      required this.pinLon});
+      required this.pinLon,
+      this.rawLines,
+      this.edits = const [],
+      this.onApply});
 
   @override
   State<InspectorScreen> createState() => _InspectorScreenState();
@@ -43,6 +52,13 @@ class _InspectorScreenState extends State<InspectorScreen> {
   int? selected;
   Size _mapSize = Size.zero;
   late final Rect bounds = _boundsOf(widget.lines);
+  /// null = inspect; otherwise 'link' | 'unlink' | 'gate'
+  String? tool;
+  late List<NetEdit> edits = List.of(widget.edits);
+  Offset? pendingLink; // first tap of a link, in local metres
+  bool showRaw = false;
+  bool applying = false;
+  bool showNames = false;
   // Junction grips (degree >= 3) and dead-end glyphs (degree == 1),
   // computed from line-endpoint coincidence (owner legend spec, issue #12).
   late final (List<Offset>, List<Offset>) _markers = _computeMarkers(widget.lines);
@@ -84,7 +100,72 @@ class _InspectorScreenState extends State<InspectorScreen> {
     return Rect.fromLTRB(minX, minY, maxX, maxY);
   }
 
+  /// screen -> local metres -> lat/lon (display projection; spec §2)
+  (double, double) _latLonAt(Offset screenPos) {
+    final fit = _InspectorPainter.fitFor(bounds, _mapSize);
+    final local = fit.fromCanvas(_transform.toScene(screenPos));
+    return (
+      merc.latFromMercY(merc.mercY(widget.pinLat) + local.dy),
+      merc.lonFromMercX(merc.mercX(widget.pinLon) + local.dx),
+    );
+  }
+
+  Offset _localAt(Offset screenPos) {
+    final fit = _InspectorPainter.fitFor(bounds, _mapSize);
+    return fit.fromCanvas(_transform.toScene(screenPos));
+  }
+
+  void _toolTap(Offset screenPos) {
+    final (lat, lon) = _latLonAt(screenPos);
+    switch (tool) {
+      case 'gate':
+        setState(() => edits.add(NetEdit('gate', lat, lon)));
+      case 'unlink':
+        setState(() => edits.add(NetEdit('unlink', lat, lon)));
+      case 'link':
+        if (pendingLink == null) {
+          setState(() => pendingLink = _localAt(screenPos));
+        } else {
+          final a = pendingLink!;
+          final la1 = merc.latFromMercY(merc.mercY(widget.pinLat) + a.dy);
+          final lo1 = merc.lonFromMercX(merc.mercX(widget.pinLon) + a.dx);
+          setState(() {
+            edits.add(NetEdit('link', la1, lo1, lat, lon));
+            pendingLink = null;
+          });
+        }
+    }
+  }
+
+  /// remove the correction nearest the tap (within ~20 screen px)
+  bool _removeEditNear(Offset screenPos) {
+    if (edits.isEmpty) return false;
+    final local = _localAt(screenPos);
+    final slop = 20.0 / (_InspectorPainter.fitFor(bounds, _mapSize).scale *
+        _transform.value.getMaxScaleOnAxis());
+    int? hit;
+    var bestD = slop;
+    for (var i = 0; i < edits.length; i++) {
+      final e = edits[i];
+      final p = Offset(merc.mercX(e.lon) - merc.mercX(widget.pinLon),
+          merc.mercY(e.lat) - merc.mercY(widget.pinLat));
+      final d = (p - local).distance;
+      if (d < bestD) {
+        bestD = d;
+        hit = i;
+      }
+    }
+    if (hit == null) return false;
+    setState(() => edits.removeAt(hit!));
+    return true;
+  }
+
   void _handleTap(Offset screenPos) {
+    if (tool != null) {
+      if (_removeEditNear(screenPos)) return;
+      _toolTap(screenPos);
+      return;
+    }
     final fit = _InspectorPainter.fitFor(bounds, _mapSize);
     final scene = _transform.toScene(screenPos);
     int? best;
@@ -130,9 +211,22 @@ class _InspectorScreenState extends State<InspectorScreen> {
                 minScale: 0.5,
                 child: CustomPaint(
                   size: _mapSize,
-                  painter: _InspectorPainter(widget.lines, bounds, selected,
-                      _transform, _tiles, satOpacity, widget.pinLat, widget.pinLon,
-                      _markers.$1, _markers.$2),
+                  painter: _InspectorPainter(
+                      showRaw ? (widget.rawLines ?? widget.lines) : widget.lines,
+                      bounds,
+                      selected,
+                      _transform,
+                      _tiles,
+                      satOpacity,
+                      widget.pinLat,
+                      widget.pinLon,
+                      showRaw ? const [] : _markers.$1,
+                      showRaw ? const [] : _markers.$2,
+                      edits,
+                      pendingLink,
+                      showRaw,
+                      showNames,
+                      widget.props),
                 ),
               ),
             );
@@ -168,8 +262,9 @@ class _InspectorScreenState extends State<InspectorScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                    const Text('Cleaned network',
-                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: _text)),
+                    Text(showRaw ? 'Original network (as mapped)' : 'Cleaned network',
+                        style: const TextStyle(
+                            fontSize: 14.5, fontWeight: FontWeight.w600, color: _text)),
                     Text(widget.summary,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -181,13 +276,176 @@ class _InspectorScreenState extends State<InspectorScreen> {
             ]),
           ),
         ),
-        Positioned(right: 12, bottom: selected == null ? 24 : 120, child: _satSlider()),
-        Positioned(left: 16, bottom: selected == null ? 44 : 140, child: _legend()),
-        Positioned(left: 16, bottom: selected == null ? 28 : 124, child: _attribution()),
+        Positioned(right: 12, top: 74, child: _toolbar()),
+        Positioned(right: 12, bottom: selected == null ? 92 : 188, child: _satSlider()),
+        Positioned(left: 16, bottom: selected == null ? 112 : 208, child: _legend()),
+        Positioned(left: 16, bottom: selected == null ? 96 : 192, child: _attribution()),
+        if (tool != null)
+          Positioned(left: 0, right: 0, bottom: 70, child: _toolBanner()),
+        Positioned(left: 0, right: 0, bottom: 0, child: _bottomBar()),
         if (selected != null)
-          Positioned(left: 0, right: 0, bottom: 0, child: _detailChip(selected!)),
+          Positioned(left: 0, right: 0, bottom: 70, child: _detailChip(selected!)),
+        if (applying)
+          Positioned.fill(
+            child: Container(
+              color: const Color(0xCC0C1015),
+              child: const Center(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: CircularProgressIndicator(strokeWidth: 2.4, color: _text)),
+                  SizedBox(height: 12),
+                  Text('Re-cleaning with your corrections…',
+                      style: TextStyle(fontSize: 13, color: _dim)),
+                ]),
+              ),
+            ),
+          ),
       ])),
     );
+  }
+
+  Widget _toolBtn(String id, IconData icon, String label) {
+    final on = tool == id;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        onTap: () => setState(() {
+          tool = on ? null : id;
+          pendingLink = null;
+          selected = null;
+        }),
+        child: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: on ? const Color(0xFFE8A28A) : _surface.withValues(alpha: 0.92),
+            border: Border.all(color: on ? const Color(0xFFE8A28A) : _border),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, size: 18, color: on ? _bg : const Color(0xFFB8C2CE)),
+          ),
+      ),
+    );
+  }
+
+  Widget _toolbar() => Column(children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: InkWell(
+            onTap: () => setState(() => showNames = !showNames),
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: showNames ? _text : _surface.withValues(alpha: 0.92),
+                border: Border.all(color: _border),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(showNames ? Icons.label : Icons.label_off,
+                  size: 18, color: showNames ? _bg : const Color(0xFFB8C2CE)),
+            ),
+          ),
+        ),
+        _toolBtn('link', Icons.add_link, 'link'),
+        _toolBtn('unlink', Icons.link_off, 'unlink'),
+        _toolBtn('gate', Icons.block, 'gate'),
+      ]);
+
+  Widget _toolBanner() {
+    final msg = switch (tool) {
+      'link' => pendingLink == null
+          ? 'Link - tap the first street end'
+          : 'Link - now tap where it should connect',
+      'unlink' => 'Unlink - tap a crossing that should not connect',
+      'gate' => 'Gate - tap a street to sever it',
+      _ => '',
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xF2161B22),
+          border: Border.all(color: const Color(0xFFE8A28A)),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text('$msg   (tap a marker to remove it)',
+            style: const TextStyle(fontSize: 12.5, color: _text)),
+      ),
+    );
+  }
+
+  Widget _bottomBar() {
+    final n = edits.length;
+    return SafeArea(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        color: const Color(0xE60C1015),
+        child: Row(children: [
+          if (widget.rawLines != null)
+            InkWell(
+              onTap: () => setState(() => showRaw = !showRaw),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: showRaw ? _text : _surface,
+                  border: Border.all(color: _border),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.compare_arrows,
+                      size: 16, color: showRaw ? _bg : const Color(0xFFB8C2CE)),
+                  const SizedBox(width: 6),
+                  Text(showRaw ? 'Original' : 'Cleaned',
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: showRaw ? _bg : const Color(0xFFB8C2CE))),
+                ]),
+              ),
+            ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+                n == 0 ? 'no corrections' : '$n correction${n == 1 ? '' : 's'}',
+                style: const TextStyle(fontSize: 12, color: _dim)),
+          ),
+          if (widget.onApply != null)
+            InkWell(
+              onTap: n == 0 || applying ? null : _apply,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color: n == 0 ? _surface : _text,
+                  border: Border.all(color: _border),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text('Apply & re-clean',
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: n == 0 ? _dim : _bg)),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _apply() async {
+    setState(() => applying = true);
+    try {
+      await widget.onApply!(edits);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      }
+    } finally {
+      if (mounted) setState(() => applying = false);
+    }
   }
 
   Widget _satSlider() {
@@ -238,7 +496,13 @@ class _InspectorScreenState extends State<InspectorScreen> {
         SizedBox(width: 4),
         Text('dead end', style: TextStyle(fontSize: 10.5, color: _dim)),
         SizedBox(width: 10),
-        Text('zoom in to see', style: TextStyle(fontSize: 10.5, fontStyle: FontStyle.italic, color: _dim)),
+        Text('○', style: TextStyle(fontSize: 12, color: Color(0xFF9AD5FF))),
+        SizedBox(width: 4),
+        Text('unlink', style: TextStyle(fontSize: 10.5, color: _dim)),
+        SizedBox(width: 10),
+        Text('▣', style: TextStyle(fontSize: 12, color: Color(0xFFE8A28A))),
+        SizedBox(width: 4),
+        Text('gate', style: TextStyle(fontSize: 10.5, color: _dim)),
       ]),
     );
   }
@@ -309,11 +573,20 @@ class _InspectorPainter extends CustomPainter {
   final double pinLat, pinLon;
   final List<Offset> junctions;
   final List<Offset> deadEnds;
+  final List<NetEdit> edits;
+  final Offset? pendingLink;
+  final bool showRaw;
+  final bool showNames;
+  final List<LineProps> props;
   late final double pinMx = merc.mercX(pinLon), pinMy = merc.mercY(pinLat);
   _InspectorPainter(this.lines, this.bounds, this.selected, this.transform,
       this.tiles, this.satOpacity, this.pinLat, this.pinLon, this.junctions,
-      this.deadEnds)
+      this.deadEnds, this.edits, this.pendingLink, this.showRaw, this.showNames,
+      this.props)
       : super(repaint: Listenable.merge([transform, tiles]));
+
+  Offset _localOf(double lat, double lon) =>
+      Offset(merc.mercX(lon) - pinMx, merc.mercY(lat) - pinMy);
 
   static _Fit fitFor(Rect b, Size size) {
     final scale = 0.92 * math.min(size.width / b.width, size.height / b.height);
@@ -433,9 +706,85 @@ class _InspectorPainter extends CustomPainter {
         canvas.drawPath(diamond, dPaint);
       }
     }
+    // Street names, zoom-gated so the overview stays readable.
+    if (showNames && !showRaw && props.length == lines.length) {
+      final seen = <String>{};
+      for (var i = 0; i < lines.length; i++) {
+        final nm = props[i].name;
+        if (nm == null || nm.isEmpty || !seen.add(nm)) continue;
+        if (props[i].lengthM * fit.scale * z < 70) continue;
+        final l = lines[i];
+        final mid = fit.toCanvas(l[l.length ~/ 2]);
+        final tp = TextPainter(
+          text: TextSpan(
+              text: nm,
+              style: TextStyle(
+                  fontSize: 9 / z,
+                  color: const Color(0xFFE8EEF6),
+                  fontFamily: 'monospace')),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        tp.paint(canvas, mid + Offset(3 / z, 3 / z));
+      }
+    }
+    // Analyst corrections, always visible (owner legend spec, issue #12):
+    // links = drawn connection, unlinks = empty circles, gates = boxes.
+    for (final e in edits) {
+      final p = fit.toCanvas(_localOf(e.lat, e.lon));
+      switch (e.kind) {
+        case 'link':
+          if (e.lat2 != null && e.lon2 != null) {
+            final q = fit.toCanvas(_localOf(e.lat2!, e.lon2!));
+            canvas.drawLine(
+                p,
+                q,
+                Paint()
+                  ..color = const Color(0xFF7BE38B)
+                  ..strokeWidth = 2.4 / z
+                  ..strokeCap = StrokeCap.round);
+            for (final end in [p, q]) {
+              canvas.drawCircle(end, 3.0 / z, Paint()..color = const Color(0xFF7BE38B));
+            }
+          }
+        case 'unlink':
+          canvas.drawCircle(
+              p,
+              6.0 / z,
+              Paint()
+                ..color = const Color(0xFF9AD5FF)
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 2.0 / z);
+        case 'gate':
+          final r = 5.0 / z;
+          final box = Rect.fromCenter(center: p, width: r * 2, height: r * 2);
+          canvas.drawRect(box, Paint()..color = const Color(0x330C1015));
+          canvas.drawRect(
+              box,
+              Paint()
+                ..color = const Color(0xFFE8A28A)
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 2.0 / z);
+      }
+    }
+    if (pendingLink != null) {
+      final p = fit.toCanvas(pendingLink!);
+      canvas.drawCircle(
+          p,
+          7.0 / z,
+          Paint()
+            ..color = const Color(0xFF7BE38B)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0 / z);
+    }
   }
 
   @override
   bool shouldRepaint(_InspectorPainter old) =>
-      old.lines != lines || old.selected != selected || old.satOpacity != satOpacity;
+      old.lines != lines ||
+      old.selected != selected ||
+      old.satOpacity != satOpacity ||
+      old.showRaw != showRaw ||
+      old.pendingLink != pendingLink ||
+      old.showNames != showNames ||
+      old.edits.length != edits.length;
 }

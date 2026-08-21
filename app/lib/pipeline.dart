@@ -17,6 +17,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'engine.dart' as engine;
 import 'mercator.dart' as merc;
 import 'models.dart';
+import 'tiles.dart';
 import 'screens/inspector_screen.dart';
 import 'screens/results_screen.dart';
 
@@ -41,7 +42,9 @@ class StudyParams {
     required this.docs,
   });
 
-  String cfgJson(List<Map<String, double>> gates) => jsonEncode({
+  String cfgJson(List<Map<String, double>> gates,
+          {List<Map<String, dynamic>> edits = const []}) =>
+      jsonEncode({
         'pin_lat': lat,
         'pin_lon': lon,
         'study_radius_m': studyM,
@@ -49,22 +52,69 @@ class StudyParams {
         'include_rn': true,
         'include_private_roads': includePrivate,
         'gates': gates,
+        'edits': edits,
       });
 }
+
+/// One analyst correction, persisted with the study and replayed on re-runs.
+class NetEdit {
+  final String kind; // link | unlink | gate
+  final double lat, lon;
+  final double? lat2, lon2;
+  const NetEdit(this.kind, this.lat, this.lon, [this.lat2, this.lon2]);
+  Map<String, dynamic> toJson() => {
+        'kind': kind,
+        'lat': lat,
+        'lon': lon,
+        if (lat2 != null) 'lat2': lat2,
+        if (lon2 != null) 'lon2': lon2,
+      };
+  static NetEdit fromJson(Map<String, dynamic> m) => NetEdit(
+        m['kind'] as String,
+        (m['lat'] as num).toDouble(),
+        (m['lon'] as num).toDouble(),
+        (m['lat2'] as num?)?.toDouble(),
+        (m['lon2'] as num?)?.toDouble(),
+      );
+}
+
+List<NetEdit> loadEdits(String docs, String studyId) {
+  final f = File('$docs/studies/$studyId/edits.json');
+  if (!f.existsSync()) return [];
+  try {
+    return (jsonDecode(f.readAsStringSync()) as List)
+        .map((e) => NetEdit.fromJson(e as Map<String, dynamic>))
+        .toList();
+  } catch (_) {
+    return [];
+  }
+}
+
+void saveEdits(String docs, String studyId, List<NetEdit> edits) {
+  final dir = Directory('$docs/studies/$studyId')..createSync(recursive: true);
+  File('${dir.path}/edits.json')
+      .writeAsStringSync(jsonEncode(edits.map((e) => e.toJson()).toList()));
+}
+
+String studyIdOf(double lat, double lon) =>
+    '${lat.toStringAsFixed(4)}_${lon.toStringAsFixed(4)}';
 
 /// Headless full pipeline (gate re-runs, saved-study re-runs). Analysis runs
 /// chunked so callers can show real progress — a silent multi-minute rerun
 /// read as a hang in the field (issue #10).
 Future<String> runFullPipeline(
     StudyParams p, String extract, List<Map<String, double>> gates,
-    {void Function(int done, int total)? onProgress}) async {
+    {void Function(int done, int total)? onProgress,
+    List<NetEdit>? edits}) async {
   await engine.stageFree();
   void check(String out) {
     final v = jsonDecode(out) as Map<String, dynamic>;
     if (v['error'] != null) throw Exception('engine: ${v['error']}');
   }
 
-  check(await engine.stageLoad(p.cfgJson(gates), extract));
+  final eds = edits ?? loadEdits(p.docs, studyIdOf(p.lat, p.lon));
+  check(await engine.stageLoad(
+      p.cfgJson(gates, edits: eds.map((e) => e.toJson()).toList()), extract));
   check(await engine.stageClean());
   var complete = false;
   var total = 0;
@@ -192,6 +242,16 @@ class _PipelineScreenState extends State<PipelineScreen> {
   List<double?>? ncLive;
   List<double>? ncCuts;
   int anDone = 0, anTotal = 0;
+  /// raw (as-loaded) network kept for the editor's original/cleaned toggle
+  _NetPreview? rawPreview;
+  /// satellite underlay for the preview panel (owner request: network and
+  /// cleanup views need imagery underneath)
+  bool previewSat = false;
+  late final TileProvider _tiles = TileProvider(esriWorldImagery,
+      Directory('${Directory.systemTemp.parent.path}/Documents/tiles'));
+  /// analyst corrections, persisted per study and replayed on every run
+  late List<NetEdit> edits =
+      loadEdits(widget.params.docs, studyIdOf(widget.params.lat, widget.params.lon));
 
   @override
   void initState() {
@@ -225,9 +285,12 @@ class _PipelineScreenState extends State<PipelineScreen> {
       switch (i) {
         case 0:
           final out = await engine.stageLoad(
-              widget.params.cfgJson(widget.gates), widget.extract);
+              widget.params.cfgJson(widget.gates,
+                  edits: edits.map((e) => e.toJson()).toList()),
+              widget.extract);
           _check(out);
           final pv = await _parsePreviewBg(out, la, lo);
+          rawPreview = pv;
           final hdr = jsonDecode(out) as Map<String, dynamic>;
           setState(() {
             preview = pv;
@@ -347,15 +410,42 @@ class _PipelineScreenState extends State<PipelineScreen> {
 
   void _openInspector() {
     final pv = preview;
-    if (pv == null || !previewIsCleaned) return;
+    if (pv == null) return;
     Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => InspectorScreen(
               lines: pv.lines,
               props: pv.props,
-              summary: note[1],
+              rawLines: previewIsCleaned ? rawPreview?.lines : null,
+              summary: previewIsCleaned
+                  ? note[1]
+                  : 'as mapped - run Cleanup to see the repaired graph',
               pinLat: widget.params.lat,
               pinLon: widget.params.lon,
+              edits: edits,
+              onApply: previewIsCleaned ? _applyEdits : null,
             )));
+  }
+
+  /// Persist the analyst's corrections and re-run Load+Cleanup so the
+  /// cleaned graph on screen reflects them (analysis stages reset - the
+  /// user reviews the corrected network before spending minutes on it).
+  Future<void> _applyEdits(List<NetEdit> newEdits) async {
+    edits = List.of(newEdits);
+    saveEdits(widget.params.docs, studyIdOf(widget.params.lat, widget.params.lon),
+        edits);
+    setState(() {
+      st[2] = _St.idle;
+      st[3] = _St.idle;
+      note[2] = '';
+      note[3] = '';
+      ncLive = null;
+      ncCuts = null;
+      results = null;
+      finalPayload = null;
+    });
+    await engine.stageFree();
+    await _runStage(0);
+    if (st[0] == _St.done) await _runStage(1);
   }
 
   void _openResults() {
@@ -440,11 +530,42 @@ class _PipelineScreenState extends State<PipelineScreen> {
                                       style: TextStyle(color: _dim, fontSize: 13)))
                               : CustomPaint(
                                   painter: _PreviewPainter(
-                                      preview!.lines, previewIsCleaned, ncLive, ncCuts, anDone),
+                                      preview!.lines,
+                                      previewIsCleaned,
+                                      ncLive,
+                                      ncCuts,
+                                      anDone,
+                                      previewSat ? _tiles : null,
+                                      widget.params.lat,
+                                      widget.params.lon),
                                   size: Size.infinite,
                                 ),
                         ),
-                        if (previewIsCleaned)
+                        if (preview != null)
+                          Positioned(
+                            left: 10,
+                            top: 10,
+                            child: InkWell(
+                              onTap: () =>
+                                  setState(() => previewSat = !previewSat),
+                              child: Container(
+                                padding: const EdgeInsets.all(9),
+                                decoration: BoxDecoration(
+                                  color: previewSat
+                                      ? _text
+                                      : _surface.withValues(alpha: 0.92),
+                                  border: Border.all(color: _border),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Icon(Icons.satellite_alt,
+                                    size: 16,
+                                    color: previewSat
+                                        ? _mapBg
+                                        : const Color(0xFFB8C2CE)),
+                              ),
+                            ),
+                          ),
+                        if (preview != null)
                           Positioned(
                             right: 10,
                             top: 10,
@@ -458,11 +579,12 @@ class _PipelineScreenState extends State<PipelineScreen> {
                                   border: Border.all(color: _border),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
-                                child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                                  Icon(Icons.search, size: 14, color: Color(0xFFB8C2CE)),
-                                  SizedBox(width: 6),
-                                  Text('Inspect',
-                                      style: TextStyle(
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  const Icon(Icons.search,
+                                      size: 14, color: Color(0xFFB8C2CE)),
+                                  const SizedBox(width: 6),
+                                  Text(previewIsCleaned ? 'Inspect / edit' : 'Inspect',
+                                      style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
                                           color: Color(0xFFB8C2CE))),
@@ -609,7 +731,11 @@ class _PreviewPainter extends CustomPainter {
   final List<double?>? nc;
   final List<double>? cuts;
   final int rev; // nc is mutated in place - rev drives repaint
-  _PreviewPainter(this.lines, this.cleaned, [this.nc, this.cuts, this.rev = 0]);
+  final TileProvider? tiles; // satellite underlay when enabled
+  final double pinLat, pinLon;
+  _PreviewPainter(this.lines, this.cleaned,
+      [this.nc, this.cuts, this.rev = 0, this.tiles, this.pinLat = 0, this.pinLon = 0])
+      : super(repaint: tiles);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -628,6 +754,41 @@ class _PreviewPainter extends CustomPainter {
     final scale = 0.95 * math.min(size.width / (maxX - minX), size.height / (maxY - minY));
     final ox = (size.width - (maxX - minX) * scale) / 2;
     final oy = (size.height - (maxY - minY) * scale) / 2;
+    // Satellite underlay: lines are pin-relative mercator metres, so tiles
+    // place with the same linear transform (display space only; spec §2).
+    final tp = tiles;
+    if (tp != null) {
+      final pinMx = merc.mercX(pinLon), pinMy = merc.mercY(pinLat);
+      double sx(double mx) => (mx - pinMx - minX) * scale + ox;
+      double sy(double my) => (maxY - (my - pinMy)) * scale + oy;
+      final mPerPx = 1.0 / scale;
+      var zi = (math.log(2 * merc.mercHalf / 256.0 / mPerPx) / math.ln2).round();
+      zi = zi.clamp(3, tp.source.maxZoom);
+      final t = 2 * merc.mercHalf / (1 << zi);
+      final n = 1 << zi;
+      final tx0 = ((pinMx + minX + merc.mercHalf) / t).floor();
+      final tx1 = ((pinMx + maxX + merc.mercHalf) / t).floor();
+      final ty0 = ((merc.mercHalf - (pinMy + maxY)) / t).floor();
+      final ty1 = ((merc.mercHalf - (pinMy + minY)) / t).floor();
+      final paint = Paint()
+        ..color = const Color(0xFFFFFFFF)
+        ..filterQuality = FilterQuality.medium;
+      for (var tx = tx0; tx <= tx1; tx++) {
+        for (var ty = ty0; ty <= ty1; ty++) {
+          if (tx < 0 || ty < 0 || tx >= n || ty >= n) continue;
+          final img = tp.tile(zi, tx, ty);
+          if (img == null) continue;
+          final mx0 = tx * t - merc.mercHalf;
+          final myTop = merc.mercHalf - ty * t;
+          canvas.drawImageRect(
+              img,
+              Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+              Rect.fromPoints(Offset(sx(mx0), sy(myTop)),
+                  Offset(sx(mx0 + t), sy(myTop - t))),
+              paint);
+        }
+      }
+    }
     // The engine guarantees preview line i == segment/origin i; if the counts
     // ever disagree, fall back to the uncolored network rather than mis-map.
     final live = nc != null && cuts != null && nc!.length == lines.length;
@@ -675,5 +836,9 @@ class _PreviewPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PreviewPainter old) =>
-      old.lines != lines || old.cleaned != cleaned || old.rev != rev || old.nc != nc;
+      old.lines != lines ||
+      old.cleaned != cleaned ||
+      old.rev != rev ||
+      old.nc != nc ||
+      old.tiles != tiles;
 }

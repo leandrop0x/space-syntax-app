@@ -100,6 +100,10 @@ fn parse_cfg(cfg_v: &serde_json::Value) -> Result<StudyConfig, String> {
                 .collect()
         })
         .unwrap_or_default();
+    let edits: Vec<ss_core::model::Edit> = cfg_v["edits"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|e| serde_json::from_value(e.clone()).ok()).collect())
+        .unwrap_or_default();
     Ok(StudyConfig {
         pin_lat: cfg_v["pin_lat"].as_f64().ok_or("pin_lat required")?,
         pin_lon: cfg_v["pin_lon"].as_f64().ok_or("pin_lon required")?,
@@ -110,6 +114,7 @@ fn parse_cfg(cfg_v: &serde_json::Value) -> Result<StudyConfig, String> {
             .unwrap_or_else(|| vec![400.0, 800.0, 1200.0]),
         include_rn: cfg_v["include_rn"].as_bool().unwrap_or(false),
         gates,
+        edits,
         params,
     })
 }
@@ -194,6 +199,13 @@ fn stage_clean() -> Result<String, String> {
     let (log, mut summary) = ss_core::clean::clean(net, &s.cfg.params);
     summary.private_excluded_share = s.summary.private_excluded_share;
     s.log = log;
+    // analyst corrections, then gates, then close the topology - a manual
+    // link must be able to rescue a fragment before components are dropped
+    let _ = ss_core::edits::apply_edits(net, &s.cfg.edits, s.zone, &mut s.log, &mut summary,
+        ss_core::edits::EditPhase::Structural);
+    ss_core::clean::finalize_topology(net, &mut summary);
+    let _ = ss_core::edits::apply_edits(net, &s.cfg.edits, s.zone, &mut s.log, &mut summary,
+        ss_core::edits::EditPhase::Gates);
     s.gates_applied = apply_gates(net, &s.cfg.gates, s.zone, &mut s.log, &mut summary);
     s.summary = summary;
     let edges = net.alive_edges().count();

@@ -40,6 +40,34 @@ pub struct Gate {
     pub lon: f64,
 }
 
+/// A manual correction to the cleaned graph (spec §6.7). Persisted with the
+/// study and replayed on every re-run, so results stay deterministic and the
+/// analyst's judgement is visible in the audit log.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EditKind {
+    /// join two network points with a new edge (missed junction, street that
+    /// should continue across a gap)
+    Link,
+    /// separate the straightest through-pair at a junction: the streets cross
+    /// without connecting (flyover/underpass) - depthmapX unlink semantics
+    Unlink,
+    /// sever a street at a point (guardhouse, resident-only exit)
+    Gate,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Edit {
+    pub kind: EditKind,
+    pub lat: f64,
+    pub lon: f64,
+    /// second point (Link only)
+    #[serde(default)]
+    pub lat2: Option<f64>,
+    #[serde(default)]
+    pub lon2: Option<f64>,
+}
+
 /// Cleanup presets (owner ruling 2026-08-21, issue #9):
 /// - Conservative (DEFAULT): topological honesty only — break at shared
 ///   nodes, induce T-junctions, remove duplicates, heal gaps. No slip
@@ -149,6 +177,10 @@ pub struct CleaningSummary {
     pub components_dropped: usize,
     pub private_excluded_share: f64,
     pub gates_applied: usize,
+    /// R-LINK: manual connections added by the analyst.
+    pub links_added: usize,
+    /// R-UNLINK: manual crossing separations by the analyst.
+    pub unlinks_applied: usize,
     /// R5.2: dead-end endpoints welded into another way's interior as
     /// induced T-junctions (OSM missing shared nodes).
     pub junctions_induced: usize,
