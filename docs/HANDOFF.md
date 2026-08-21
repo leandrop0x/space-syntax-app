@@ -335,3 +335,19 @@ radii-first UX, staged pipeline were his) — bring design decisions to him as
 options with a recommendation. Milestones deserve celebration; he's building
 toward showing the SS community and an Alabang gated-exclusion study
 (gates on/off comparison — his likely first publication).
+
+### BUILD 10 (1.0.0+10) — ARCHIVE CUT 2026-08-21 late, UPLOAD PENDING
+Archive built and SHIP GATE PASSED (8/8 symbols, CFBundleVersion 10) at
+app/build/ios/archive/Runner.xcarchive. Upload BLOCKED: Mac screen
+locked/asleep -> GUI window creation hangs (Finder test hung too), so the
+osascript Organizer route is unavailable; CLI xcodebuild -exportArchive
+fails "No Accounts" / "No signing certificate iOS Distribution found"
+(keychain holds only an Apple DEVELOPMENT identity; the distribution cert
+is created on demand by the Xcode GUI, which needs the ASC session).
+=> Owner must wake+unlock the Mac (password: owner-only category), then
+either retry `xcodebuild -exportArchive ... /tmp/ExportUpload.plist` or
+drive Organizer via osascript (works when session is unlocked).
+DURABLE FIX (do this next): App Store Connect API key (.p8) + xcodebuild
+-authenticationKeyPath/-authenticationKeyID/-authenticationKeyIssuerID —
+removes the GUI/keychain dependency permanently. Owner action in the ASC
+portal once.
