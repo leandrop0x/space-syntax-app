@@ -10,7 +10,7 @@
 This specification defines the analysis pipeline for an on-device space syntax application. It is written to be implemented by a developer or an AI coding assistant **without further design decisions**. Rules:
 
 1. **Do not invent parameters.** Every numeric threshold is in §6 (Table 2). If a needed parameter is missing, stop and flag it — do not guess.
-2. **depthmapX is the oracle.** Where this document says "mirror depthmapX," the authoritative definition is the behavior of `depthmapXcli` (latest release, record the exact version in the manifest) and its source library `salalib` — in particular the segment/tulip analysis modules (`salalib/segmmodules/`, e.g. `segmtulip.cpp`). Where prose here and depthmapX behavior disagree, depthmapX wins and this document must be corrected.
+2. **depthmapX is the oracle — pinned to v0.9.1 (2026-08-09).** Where this document says "mirror depthmapX," the authoritative definition is the behavior of `depthmapXcli` **v0.9.1**, recorded in every manifest. NOT "latest": depthmapX resumed development in 2026 after five dormant years (v0.8.0 2020 → v0.9.0 2026-07-27 → v0.9.1 2026-08-09), and those releases changed results — v0.9.0 fixed a SalaScript sign bug that had negated results on macOS/Linux and altered entropy in the last bit; v0.9.1 corrected axial Integration [P-value] and RA [Penn]. Segment tulip appears unaffected, but the rig must record the exact tag and re-validate on any bump. and its source library `salalib` — in particular the segment/tulip analysis modules (`salalib/segmmodules/`, e.g. `segmtulip.cpp`). Where prose here and depthmapX behavior disagree, depthmapX wins and this document must be corrected.
 3. **Every stage has acceptance tests (§12).** A stage is not done until its tests pass.
 4. Work the stages in order (§3). Each stage's output format is defined so stages can be built and tested independently.
 
@@ -306,7 +306,44 @@ NAIN_r = NC_r^1.2 / (TD_r + 2)
 
 Unweighted (no segment-length weighting), matching the 2012 NACH/NAIN definitions and OpenMapping practice.
 
+**Known limitation to state, not hide (Cooper 2015, IJGIS 29(8)):** using one
+metric to define locality (a *metric* radius) and another to define shortest
+paths (*angular*) is formally inconsistent — "a typical case is the use of
+angular shortest paths within a Euclidean buffer", which is exactly this
+configuration, and the field's default. Cooper finds the practical effect
+minor for unweighted analysis but warns it could matter materially under
+weighted analysis — so this caveat becomes load-bearing if segment-length
+weighting (§13) is added. Counterweight: Serra & Hillier (2019), CEUS 74,
+the nationwide angular-vs-metric comparison.
+
+**Empirical expectations (Sharmin & Kamruzzaman 2018, Transport Reviews 38(4);
+meta-analysis, 14 studies / 130 relationships):** pooled correlation with
+observed movement is **r ≈ 0.48 for choice and 0.50 for angular integration**
+(topological integration 0.12; connectivity and control not significant), with
+very high heterogeneity. Single well-surveyed sites do reach R² 0.6–0.8, but
+the app must not imply that is typical.
+
+**Automatic-cleaning validity (Abdeldayem et al. 2026, EPB:UACS):** comparing
+automated vs hand-refined models across four cities, angular **integration is
+robust** (ρ 0.62–0.87 at R400, >0.78 at R1200+) while angular **choice is
+fragile at small radii** (ρ 0.51–0.82, worst at R400). This is peer-reviewed
+support for the app's automated-pipeline premise **and** the reason to warn
+users about NACH at R400 specifically.
+
 NAIN provenance (owner ruling 2026-08-21, issue #3): published sources disagree — depthmapX `docs/howdoi.md` gives `NC^1.2/TD`; the QGIS Space Syntax Toolkit (`DepthmapEngine.py`) and the Space Syntax online training platform give `NC^1.2/(TD+2)`. This spec adopts **`NC^1.2/(TD+2)`** (shipped community tooling + Space Syntax's own training material). CH is salalib-convention unweighted choice: both ordered directions, not halved.
+
+The primary source cannot settle it: the *Journal of Space Syntax* server is
+offline and no open copy of Hillier, Yang & Turner (2012) is obtainable, and
+two 2012 papers by those authors are cited interchangeably in the literature
+(the JOSS "Normalising least angle choice…" and the SSS8 Santiago "Advancing
+DepthMap…"). Exports therefore carry **both** columns — `NAIN_Rr`
+(`NC^1.2/(TD+2)`, this spec's convention) and `NAIN_alt_Rr` (`NC^1.2/TD`,
+depthmapX's `docs/howdoi.md`) — with the manifest naming which is primary.
+**depthmapX computes neither NACH nor NAIN**: they are attribute-calculator
+recipes in its documentation, so the oracle rig (§12) can only validate
+**NC, TD and CH**. Implementing the normalisations natively, with the
+convention declared, is a contribution rather than parity — and must be
+described that way.
 
 ### 8.4 Rn
 
@@ -366,7 +403,7 @@ Desktop CI harness: for a given segment map (DXF/GML + unlinks), run depthmapXcl
 ### 12.3 Pipeline validation areas
 
 1. **Synthetic fixtures:** regular grid, grid+diagonal, single roundabout, dual-carriageway pair — hand-computed expected topology after cleaning (unit tests for §6).
-2. **A GB city area** covered by Space Syntax OpenMapping: run the full pipeline (S2→S8) and compare NACH/NAIN rankings against the published OpenMapping values. Advisory target (different source data vintage + ruleset): Spearman ≥ 0.9 on NACH R2000 within the study area. Investigate systematic divergence.
+2. **A GB city area covered by Space Syntax OpenMapping — as a WEAK external plausibility check only.** (Corrected 2026-08-22 after inspecting the dataset.) OpenMapping publishes `choice{2,10,100}km` (+ `…log`, `…rank`), `integration…` and `nodecount…` — there is **no Total Depth column, so NACH cannot be reconstructed from it**, and it carries no NAIN. Its network is derived from **OS Meridian 2** (a discontinued product) and computed with **PST, not depthmapX**; its radii (2/10/100 km) meet our ladder only near 2000 m. The executable comparison is therefore: Spearman(our CH R2000, `choice2kmrank`) and Spearman(our NC R2000, `nodecount2km`) over the same area, reported as *plausibility*, never as validation. Divergence is expected from source vintage, ruleset and engine; investigate only gross disagreement (ρ < 0.6). **The real acceptance test is the depthmapXcli oracle rig (§12.1).** Licence note: OpenMapping is CC BY-SA 4.0 — use it to check, do not redistribute derivatives of it in our bundles.
 3. **Metro Manila suburban pin — Ayala Alabang area, Muntinlupa: 14.4059 N, 121.0237 E** (explicitly **not** Intramuros, whose colonial grid is unrepresentative). Full-pipeline smoke test + the data-quality stress case: the pin sits in Metro Manila's largest gated village, so it exercises R4.1 (private/gated network detection and reporting) directly, plus cul-de-sac preservation, service roads, and heavy OSM variance. No numeric oracle exists here; acceptance = cleaning audit review + all engine tests green on the produced segment map.
 
 ### 12.4 Performance benchmark protocol
