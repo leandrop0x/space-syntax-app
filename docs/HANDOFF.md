@@ -288,6 +288,16 @@ depthmapX bundle naming, GPKG/DXF, cross-device bundle import) · #15 edge
 effects lit + perf levers (2xRmax = Gil minimum; cost drivers = forced Rn +
 unbounded Dijkstra) · #16 ML-assisted cleanup (corrections-as-training-data;
 log schema first). Priority per owner pain: #10, #11 bugs first, then #12.
+**CLEANUP REDESIGN ROUND 1 (862fc23, owner-approved, sim-verified)**:
+CleanupPreset conservative (DEFAULT: dupes+induction+healing only) vs
+simplified (old ruleset, opt-in). R5.2 induced T-junctions: 12 m radius,
+30-deg bearing guard (aimed-at-target; <2 m exempt), level guard
+(layer/bridge/tunnel), through-way split + weld, all logged. contract()
+fixed: pre-existing self-loops (rings/loop ways) no longer eaten.
+Scoreboard bbox dead-ends: raw 109 / b8 204 / b9 118 / conservative 104.
+Alabang: 131 T-joins, 13 fragments rejoined. 17/17 tests (bridge +
+parallel-wall negatives). App cards show T-joins. Spec R5.2+presets, PDF
+regen. ss-cli --preset/--induce-r. All in build 10 batch.
 **#10 #11 FIXED (1003f18, sim-verified)**: gate rerun now chunked w live
 progress overlay (origins done/total %) + snackbar errors; bundle zip built
 in background isolate (UI-thread compression triggered iOS watchdog kill on
