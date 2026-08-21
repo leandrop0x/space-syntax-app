@@ -9,25 +9,32 @@ tests on real devices quickly, sends screenshots.
 
 ---
 
-## 0. FIRST ACTION IN THE NEW WINDOW (owner's explicit instruction)
+## 0. DESIGN DECISIONS — ANSWERED BY OWNER 2026-08-21 (do not re-ask)
 
-Open by asking the owner these pending design questions (then proceed with
-Phases B–F per §7):
-1. **Progress preview coloring** — color the live stage-3 preview by NC at
-   which radius? (Recommendation: smallest selected radius.)
-2. **Atlas PDF** — A4 landscape or portrait? Page order: all NACH radii then
-   all NAIN, or interleaved per radius? (Recommendation: landscape;
-   NACH sequence then NAIN sequence.)
-3. **Variant runs** — Vehicular/Pedestrian as separate runs (recommended) or
-   one tap producing both studies (doubles run time)?
-4. **Comparison screen** — A/B flip on one viewport (recommended for phones)
-   or two synced maps?
-5. **Urban-footprint Rn** — confirm it stays deferred (needs external
-   urban-boundary dataset).
-6. **Extract coverage** — priority cities beyond the proposed set (Cebu,
-   Davao, Baguio, Iloilo, CDO, Bacolod, wider NCR/Calabarzon)?
-Also remind him: no build is cut/uploaded without his review of the full
-change summary.
+1. **Progress preview coloring**: NC at the **smallest selected radius**
+   (engine sorts radii ascending, so nc_preview's "first radius" already is).
+2. **Atlas PDF**: **A4 landscape; all NACH radii in sequence, then all NAIN.**
+3. **Variant runs**: **separate runs.** IMPORTANT NUANCE: the vehicular
+   variant must ALSO analyse the pedestrian radii (400–1200) on its (simpler)
+   segment network — for cross-variant verifiability. i.e. NEVER filter the
+   radius set by variant; both variants run the user's full radius selection.
+4. **Comparison**: **A/B flip on one viewport on-device; side-by-side when
+   printing/exporting** (comparison pages in PDF exports render the two
+   studies side by side).
+5. **Urban-footprint Rn**: stays deferred, but owner points out urban-boundary
+   definition is an active research question in the community ("the
+   mathematical edge"). Literature reviewed 2026-08-21: Gil 2017 (EPB) edge
+   effects — our 2×Rmax buffered-boundary practice is the mitigation it
+   recommends; percolation-based city delineation (Arcaute et al.);
+   natural-cities/head-tail (Jiang); GHSL Urban Centre Database is the most
+   practical external boundary source for a future release. Treat as a
+   research-informed roadmap item, not a simple dataset gap.
+6. **Extract coverage** (additions to the proposed set): wider NCR/Calabarzon,
+   **Metro** Cebu, **Metro** Davao (metro scope, not city-only), Baguio,
+   Iloilo, CDO, Bacolod, Legazpi, Naga, Puerto Princesa, Dumaguete,
+   Tuguegarao, Subic+Olongapo, Clark+Angeles.
+Standing rule unchanged: no build is cut/uploaded without owner's review of
+the full change summary.
 
 ---
 

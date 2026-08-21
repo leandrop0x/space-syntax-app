@@ -147,6 +147,11 @@ class _PipelineScreenState extends State<PipelineScreen> {
   bool previewIsCleaned = false;
   String? finalPayload;
   StudyResults? results;
+  // Live stage-3 state: NC at the smallest radius per origin (== preview line
+  // index), quantile cuts for coloring, and progress counters.
+  List<double?>? ncLive;
+  List<double>? ncCuts;
+  int anDone = 0, anTotal = 0;
 
   @override
   void initState() {
@@ -196,11 +201,52 @@ class _PipelineScreenState extends State<PipelineScreen> {
           setState(() {
             preview = pv;
             previewIsCleaned = true;
+            ncLive = null;
+            ncCuts = null;
             note[1] =
                 '${sum['roundabouts_collapsed']} roundabouts - ${sum['twin_pairs_merged']} twin pairs - ${sum['stubs_trimmed']} stubs - ${sum['gates_applied']} gates';
           });
         case 2:
-          final out = await engine.stageAnalyze();
+          // Chunked run: NC per origin is final as soon as its chunk lands
+          // (colored at the smallest radius); choice needs every origin, so
+          // the full measures seal only when the last chunk completes.
+          anDone = 0;
+          anTotal = 0;
+          var complete = false;
+          while (!complete) {
+            final count = anTotal == 0 ? 400 : math.max(400, anTotal ~/ 60);
+            final out = await engine.stageAnalyzeChunk(jsonEncode({'count': count}));
+            _check(out);
+            final v = jsonDecode(out) as Map<String, dynamic>;
+            anDone = (v['done'] as num).toInt();
+            anTotal = (v['total'] as num).toInt();
+            complete = v['complete'] == true;
+            final pv = v['nc_preview'] as List? ?? [];
+            if (pv.isNotEmpty) {
+              ncLive ??= List<double?>.filled(anTotal, null);
+              if (ncLive!.length == anTotal) {
+                for (final e in pv) {
+                  final o = ((e as List)[0] as num).toInt();
+                  if (o < ncLive!.length) ncLive![o] = (e[1] as num).toDouble();
+                }
+                final vals = ncLive!.whereType<double>().toList()..sort();
+                if (vals.length >= 25) {
+                  ncCuts = [
+                    for (var q = 1; q < 5; q++)
+                      vals[math.min(vals.length - 1, vals.length * q ~/ 5)]
+                  ];
+                }
+              }
+            }
+            if (!mounted) return;
+            setState(() {
+              if (!complete) {
+                note[2] =
+                    '$anDone / $anTotal origins - ${(100 * anDone / math.max(1, anTotal)).toStringAsFixed(0)}%';
+              }
+            });
+          }
+          final out = await engine.stageAnalyze(); // sealed - fetches payload only
           _check(out);
           final counts = await _parseCountsBg(out);
           setState(() {
@@ -312,7 +358,8 @@ class _PipelineScreenState extends State<PipelineScreen> {
                               child: Text('Network preview appears here after Load',
                                   style: TextStyle(color: _dim, fontSize: 13)))
                           : CustomPaint(
-                              painter: _PreviewPainter(preview!.lines, previewIsCleaned),
+                              painter: _PreviewPainter(
+                                  preview!.lines, previewIsCleaned, ncLive, ncCuts, anDone),
                               size: Size.infinite,
                             ),
                     ),
@@ -396,6 +443,18 @@ class _PipelineScreenState extends State<PipelineScreen> {
                     fontSize: 11.5,
                     color: note[i].isEmpty ? _dim : const Color(0xFF9AA5B2),
                     fontFamily: note[i].isEmpty ? null : 'monospace')),
+            if (i == 2 && s == _St.running && anTotal > 0) ...[
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: LinearProgressIndicator(
+                  value: anDone / anTotal,
+                  minHeight: 3,
+                  backgroundColor: const Color(0xFF1E252E),
+                  color: const Color(0xFF3FB3C6),
+                ),
+              ),
+            ],
           ]),
         ),
         const SizedBox(width: 8),
@@ -427,10 +486,21 @@ class _PipelineScreenState extends State<PipelineScreen> {
   }
 }
 
+// Same 5-class quantile ramp as the results screen.
+const _previewRamp = [
+  Color(0xFF2E55D4), Color(0xFF3FB3C6), Color(0xFF3FB566),
+  Color(0xFFC9C83B), Color(0xFFE23B2B),
+];
+
 class _PreviewPainter extends CustomPainter {
   final List<List<Offset>> lines;
   final bool cleaned;
-  _PreviewPainter(this.lines, this.cleaned);
+  // Live stage-3 coloring: nc[i] is NC (smallest radius) for preview line i,
+  // null while that origin is still pending; cuts = 4 ascending thresholds.
+  final List<double?>? nc;
+  final List<double>? cuts;
+  final int rev; // nc is mutated in place - rev drives repaint
+  _PreviewPainter(this.lines, this.cleaned, [this.nc, this.cuts, this.rev = 0]);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -449,25 +519,52 @@ class _PreviewPainter extends CustomPainter {
     final scale = 0.95 * math.min(size.width / (maxX - minX), size.height / (maxY - minY));
     final ox = (size.width - (maxX - minX) * scale) / 2;
     final oy = (size.height - (maxY - minY) * scale) / 2;
-    final paint = Paint()
-      ..color = cleaned ? const Color(0xFF3FB3C6) : const Color(0xFF55606E)
+    // The engine guarantees preview line i == segment/origin i; if the counts
+    // ever disagree, fall back to the uncolored network rather than mis-map.
+    final live = nc != null && cuts != null && nc!.length == lines.length;
+    final base = Paint()
+      ..color = live
+          ? const Color(0xFF39424E)
+          : cleaned
+              ? const Color(0xFF3FB3C6)
+              : const Color(0xFF55606E)
       ..strokeWidth = 0.7
       ..style = PaintingStyle.stroke;
-    for (final l in lines) {
-      final path = Path();
-      for (var i = 0; i < l.length; i++) {
-        final x = (l[i].dx - minX) * scale + ox;
-        final y = (maxY - l[i].dy) * scale + oy;
-        if (i == 0) {
-          path.moveTo(x, y);
+    // Bucket lines into one path per class so a 30k-line network repaints
+    // with 6 draw calls instead of 30k.
+    final basePath = Path();
+    final classPaths = List.generate(5, (_) => Path());
+    for (var i = 0; i < lines.length; i++) {
+      final v = live ? nc![i] : null;
+      Path target = basePath;
+      if (v != null) {
+        var k = 0;
+        while (k < 4 && v > cuts![k]) k++;
+        target = classPaths[k];
+      }
+      final l = lines[i];
+      for (var j = 0; j < l.length; j++) {
+        final x = (l[j].dx - minX) * scale + ox;
+        final y = (maxY - l[j].dy) * scale + oy;
+        if (j == 0) {
+          target.moveTo(x, y);
         } else {
-          path.lineTo(x, y);
+          target.lineTo(x, y);
         }
       }
-      canvas.drawPath(path, paint);
+    }
+    canvas.drawPath(basePath, base);
+    for (var k = 0; k < 5; k++) {
+      canvas.drawPath(
+          classPaths[k],
+          Paint()
+            ..color = _previewRamp[k]
+            ..strokeWidth = 0.8
+            ..style = PaintingStyle.stroke);
     }
   }
 
   @override
-  bool shouldRepaint(_PreviewPainter old) => old.lines != lines || old.cleaned != cleaned;
+  bool shouldRepaint(_PreviewPainter old) =>
+      old.lines != lines || old.cleaned != cleaned || old.rev != rev || old.nc != nc;
 }
