@@ -271,6 +271,24 @@ determinism check PASSED on the sim extract → engine deterministic; phone had
 a different cached extract. Provenance now displays on Load card (build 8).
 If it recurs: ask for manifest.json screenshot from Files → export_latest.
 
+### FIELD FEEDBACK ROUND 2 (build 9, 2026-08-21 evening) — 11 items triaged
+Owner tested build 9 in BGC, Circulo Verde, Daang Hari, Alabang. Screenshot
+catalogue: intersections cut off / not continuing (BGC, signalized crossings),
+junction kinks (Daang Hari), dangles; NOTE 13:2x-timestamped frames are
+BUILD 8 (pre-fix) — only 17:2x/18:3x frames count against build 9 (their
+summaries show "healed"). Desktop repro of BGC + Circulo Verde defects
+PENDING (needs manifests/pins from owner). His 11 notes → issues #10-#16:
+#10 gate-recompute hang (silent unchunked rerun, Rn forced) · #11 export
+crash (in-memory zip, jetsam) · #12 CLEANUP EDITOR EPIC (raw review before
+clean; manual connect/continue/rotunda-undo; links/unlinks w legend; GATES
+MOVE TO CLEANUP STAGE; raw-vs-cleaned flick toggle; stepped analysis w
+orphan checkpoints — SUPERSEDES v1 no-manual-editing) · #13 study rename +
+NACH-threshold filter ("foreground network" feature) · #14 interop (QGIS/
+depthmapX bundle naming, GPKG/DXF, cross-device bundle import) · #15 edge
+effects lit + perf levers (2xRmax = Gil minimum; cost drivers = forced Rn +
+unbounded Dijkstra) · #16 ML-assisted cleanup (corrections-as-training-data;
+log schema first). Priority per owner pain: #10, #11 bugs first, then #12.
+
 ## 8. Issues index (github.com/leandrop0x/space-syntax-app)
 
 #1 depthmapXcli rig (STAFF, not started — credibility gate) · #2 device
