@@ -152,7 +152,19 @@ extracts (+device still broken) · (5) FFI symbol fix — first device-working �
 (6) staged pipeline + panic trapping · (7) **memory fix — first successful
 full on-device run** (29,059 segs, 6 radii, ~6 min stage 3, iPhone) ·
 (8) water-cell 404 fix + provenance on Load card + share-sheet zip export
-(share_plus + archive — first native plugin, SPM handled it).
+(share_plus + archive — first native plugin, SPM handled it) ·
+(9) **UPLOADED 2026-08-21 evening, owner-approved**: live stage-3 progress
+(Phase B), cleanup inspector (Phase C), credits screen, cleanup overhaul
+(R6.0 dupes, R6.4c healing, twins off, full audit), oracle alignment (tulip
+floor(x*256.5)/256, unhalved choice, NAIN=NC^1.2/(TD+2)). NUMBERS SHIFT vs
+builds 7/8 — old saved studies not comparable. Ship gate caught missing
+ss_stage_analyze_chunk export (fixed cc81170; gate now counts 8). Upload
+lesson: headless xcodebuild -exportArchive failed "Failed to Use Accounts"
+despite GUI signed in — DRIVE XCODE ORGANIZER VIA osascript UI SCRIPTING
+instead (works; accessibility granted). TODO: App Store Connect API key
+(-authenticationKeyPath) for durable headless uploads — needs owner in
+portal once, bring up on a calm day. NEVER hand the owner GUI/terminal
+steps (see memory: feedback-never-delegate-technical-steps).
 Field validation: owner ran studies at his address on iPhone/iPad; NACH/NAIN
 over satellite verified; gates work; cleanup report sheet appreciated.
 
