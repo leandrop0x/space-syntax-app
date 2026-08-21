@@ -10,7 +10,7 @@
 This specification defines the analysis pipeline for an on-device space syntax application. It is written to be implemented by a developer or an AI coding assistant **without further design decisions**. Rules:
 
 1. **Do not invent parameters.** Every numeric threshold is in §6 (Table 2). If a needed parameter is missing, stop and flag it — do not guess.
-2. **depthmapX is the oracle — pinned to v0.9.1 (2026-08-09).** Where this document says "mirror depthmapX," the authoritative definition is the behavior of `depthmapXcli` **v0.9.1**, recorded in every manifest. NOT "latest": depthmapX resumed development in 2026 after five dormant years (v0.8.0 2020 → v0.9.0 2026-07-27 → v0.9.1 2026-08-09), and those releases changed results — v0.9.0 fixed a SalaScript sign bug that had negated results on macOS/Linux and altered entropy in the last bit; v0.9.1 corrected axial Integration [P-value] and RA [Penn]. Segment tulip appears unaffected, but the rig must record the exact tag and re-validate on any bump. and its source library `salalib` — in particular the segment/tulip analysis modules (`salalib/segmmodules/`, e.g. `segmtulip.cpp`). Where prose here and depthmapX behavior disagree, depthmapX wins and this document must be corrected.
+2. **depthmapX is the oracle — pinned to v0.9.1 (2026-08-09), source-verified 2026-08-22.** Where this document says "mirror depthmapX," the authoritative definition is the behavior of `depthmapXcli` **v0.9.1**, recorded in every manifest. NOT "latest": depthmapX resumed development in 2026 after five dormant years (v0.8.0 2020 → v0.9.0 2026-07-27 → v0.9.1 2026-08-09), and those releases changed results — v0.9.0 fixed a SalaScript sign bug that had negated results on macOS/Linux and altered entropy in the last bit; v0.9.1 corrected axial Integration [P-value] and RA [Penn]. **Verified against the tag**: `salalib/segmmodules/segmtulip.cpp` is byte-identical between v0.8.0 and v0.9.1, so the tulip conventions this engine mirrors (semicircle bins `bins/2+1`; `extradepth = floor(angle_units × bins × 0.5)`; readback `TD / ((bins−1) × 0.5)`; unhalved unweighted choice) are unchanged across the reawakening. The v0.9.x fixes live in `genlib/pafmath.h` (`log2` → `pafLog2`, to stop MSVC/clang overload resolution silently substituting the C++11 intrinsic), which feeds the Hillier–Hanson `dvalue`/`pvalue` and entropy measures — **axial**, not segment tulip. The rig must still record the exact tag and re-validate on any bump. and its source library `salalib` — in particular the segment/tulip analysis modules (`salalib/segmmodules/`, e.g. `segmtulip.cpp`). Where prose here and depthmapX behavior disagree, depthmapX wins and this document must be corrected.
 3. **Every stage has acceptance tests (§12).** A stage is not done until its tests pass.
 4. Work the stages in order (§3). Each stage's output format is defined so stages can be built and tested independently.
 
@@ -339,11 +339,17 @@ two 2012 papers by those authors are cited interchangeably in the literature
 DepthMap…"). Exports therefore carry **both** columns — `NAIN_Rr`
 (`NC^1.2/(TD+2)`, this spec's convention) and `NAIN_alt_Rr` (`NC^1.2/TD`,
 depthmapX's `docs/howdoi.md`) — with the manifest naming which is primary.
-**depthmapX computes neither NACH nor NAIN**: they are attribute-calculator
-recipes in its documentation, so the oracle rig (§12) can only validate
-**NC, TD and CH**. Implementing the normalisations natively, with the
-convention declared, is a contribution rather than parity — and must be
-described that way.
+**depthmapX does not compute NACH/NAIN natively** — in practice they are
+added as attribute-calculator columns on top of its output. That does **not**
+put them beyond validation: they are pure transformations of `T1024 Choice`,
+`T1024 Node Count` and `T1024 Total Depth`, so if the rig confirms our NC, TD
+and CH against depthmapX, our NACH/NAIN follow deterministically and are
+verified **transitively** — and the rig should do exactly that: apply the
+declared formula to depthmapX's own columns and compare against our exported
+NACH/NAIN, which also catches transcription and rounding errors on our side.
+The only thing that cannot be settled against depthmapX is the *choice of
+convention* (`TD` vs `TD+2`), which is definitional rather than
+computational — hence the dual export above.
 
 ### 8.4 Rn
 
