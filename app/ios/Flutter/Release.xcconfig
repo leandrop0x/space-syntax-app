@@ -1,6 +1,8 @@
 #include "Generated.xcconfig"
-// Link the ss-core space syntax engine (Rust staticlib). -force_load keeps the
-// C symbols (nothing references them at link time; Dart finds them at runtime).
-OTHER_LDFLAGS = $(inherited) -force_load "$(SRCROOT)/../../core/target/ss-ios/$(PLATFORM_NAME)/libss_ffi.a"
-// Keep global symbols through release stripping so dlsym can find the engine.
+// Engine staticlib. Xcode 26's linker exports nothing from executables by
+// default, so the two FFI entry points are declared as explicit export roots:
+// this both survives dead-stripping and lands them in the dyld export trie
+// where dlsym(RTLD_DEFAULT) can find them. Release only — the debug scheme
+// runs app code from an unstripped side dylib and must keep its own exports.
+OTHER_LDFLAGS = $(inherited) -force_load "$(SRCROOT)/../../core/target/ss-ios/$(PLATFORM_NAME)/libss_ffi.a" -Wl,-exported_symbol,_ss_run_study -Wl,-exported_symbol,_ss_free_string
 STRIP_STYLE = non-global
