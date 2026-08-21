@@ -98,7 +98,12 @@ S8 Outputs        clip to study area; write results + bundle (§9–10)
 
 Purpose: OSM road centre lines encode cartographic detail (dual carriageways, roundabouts, slip roads, traffic islands) that corrupts angular analysis. These rules reduce the RCL to the "one line per street space" representation that segment angular analysis assumes. This mirrors established Space Syntax practice (Kolovou, Gil, Karimi, Law & Versluis, SSS11 2017; Space Syntax OpenMapping). Note: depthmapX itself performs almost none of this — in practice it is done as GIS pre-processing; here it is automated. Where a depthmapX-equivalent setting exists it is named in Table 1.
 
-Apply in this order: **6.1 roundabouts → 6.2 dual carriageways → 6.3 slip roads → 6.4 stubs and micro-segments.**
+Apply in this order: **6.0 duplicates → 6.1 roundabouts → (6.2 dual carriageways, if enabled) → 6.3 slip roads → 6.4c endpoint healing → 6.4 stubs and micro-segments.**
+
+### 6.0 Duplicate lines (R6.0)
+
+- Two edges joining the **same vertex pair** with near-equal length (difference ≤ `snap_tolerance`) are digitisation duplicates: keep the shortest, remove the rest, log each removal. Genuinely distinct parallels between the same junctions (a crescent and its chord) differ in length and are kept.
+- Mirrors `clean_dupl` in the QGIS Space Syntax Toolkit RCL cleaner (Kolovou / Space Syntax Ltd).
 
 ### 6.1 Roundabouts (R6.1)
 
@@ -106,7 +111,19 @@ Apply in this order: **6.1 roundabouts → 6.2 dual carriageways → 6.3 slip ro
 - If ring diameter ≤ `roundabout_max_d`: replace the ring with a single node at the ring centroid; reconnect each approach way to that node along its own bearing (approach geometry unchanged). Effect: a road crossing the roundabout "straight over" now has ≈ 0° angular cost, as a driver perceives it.
 - If ring diameter > `roundabout_max_d` (large rotundas — e.g. Quezon City's Elliptical Road): **keep the ring as-is** and log it; collapsing a 300 m circle to a point misrepresents real angular movement.
 
-### 6.2 Dual carriageways / twinned streets (R6.2)
+### 6.2 Dual carriageways / twinned streets (R6.2) — **DISABLED BY DEFAULT (v1.0.1)**
+
+**Status (2026-08-21, issue #9):** per-edge twin pairing created dead-ends and
+fragments in dual-carriageway districts (field-verified, Filinvest City). The
+shipped QGIS Space Syntax Toolkit performs **no** dual-carriageway merge (its
+medial-axis collapse is an unimplemented stub), so keeping both carriageways
+matches current community tooling. `merge_twins` therefore defaults to
+**false**. The planned replacement — pencilled in for a future build — is
+**corridor-level merging**: group antiparallel one-way runs into whole
+corridors between anchor junctions, collapse each corridor to its medial
+axis, re-attach cross streets, under the invariant that cleaning may never
+create a new dead-end. The original per-edge rule below remains available
+(`merge_twins=true`) for calibration only.
 
 - Detect twin pairs: two ways that (a) are both `oneway=yes` in **opposing** directions, (b) run near-parallel (bearing difference ≤ `twin_max_bearing_diff`) within `twin_max_width` of each other over ≥ `twin_min_overlap` of their shared length, and (c) share `name` or `ref` (or both lack names but share classification).
 - Replace each detected pair with a single centreline (midway between the pair), two-way, carrying the higher `highway` class of the pair. Reconnect crossing streets to the merged line.
@@ -117,6 +134,17 @@ Apply in this order: **6.1 roundabouts → 6.2 dual carriageways → 6.3 slip ro
 
 - Candidate: `highway=*_link` ways shorter than `slip_max_len`.
 - Remove a candidate iff the two roads it connects are **also directly connected at a junction within `slip_context_r` of the candidate** — i.e. the slip road duplicates a turn that already exists after simplification. Otherwise keep it (it provides a unique connection).
+
+### 6.4c Endpoint healing (R6.4c)
+
+- A **dead-end vertex** within `snap_heal_r` of another vertex is welded to it
+  (junctions keep their position; two dead-ends meet at their midpoint). These
+  are digitisation gaps — a street drawn 3 m short of the junction it serves.
+  Healing runs **before** stub trimming so a healable end is connected, not
+  amputated; smaller components are no longer dropped at graph build so gapped
+  fragments survive long enough to be healed. Mirrors `snap_endpoints` in the
+  QGIS Space Syntax Toolkit. The heal radius is deliberately small (5 m): in
+  gated-village contexts a large radius could weld across a wall.
 
 ### 6.4 Stubs and micro-segments (R6.4)
 
@@ -139,7 +167,7 @@ logged. Gate placements persist per study and re-runs are deterministic.
 
 ### 6.6 Audit log (R6.5)
 
-Every applied rule writes one row to `cleaning_log.csv`: `rule_id, osm_way_ids, action, parameter_values, geometry_wkt_before, geometry_wkt_after`. Summary counts per rule (N roundabouts collapsed, km of twins merged, N stubs trimmed, N unlinks recorded) are stored in the manifest and shown in the app's "Network cleanup" screen.
+Every applied rule writes one row to `cleaning_log.csv`: `rule_id, osm_way_ids, action, parameter_values, geometry_wkt_before, geometry_wkt_after`. Summary counts per rule (N roundabouts collapsed, km of twins merged, N stubs trimmed, N unlinks recorded) are stored in the manifest and shown in the app's "Network cleanup" screen. **No silent removals**: edges absorbed as self-loops during contractions (roundabout rings, median connectors, consolidation casualties) are logged as `internal_edge_dropped` under the rule that caused them, and counted (`internal_edges_dropped`, `internal_length_dropped_m`) in the manifest.
 
 ### Table 1 — Settings in plain language vs. depthmapX
 
@@ -162,6 +190,8 @@ Every applied rule writes one row to `cleaning_log.csv`: `rule_id, osm_way_ids, 
 | `buffer_factor` | 2.0 | × radius | S1 |
 | `snap_tolerance` | 0.5 | m | R5.3 |
 | `roundabout_max_d` | 80 | m | R6.1 |
+| `merge_twins` | false | — | R6.2 (issue #9) |
+| `snap_heal_r` | 5 | m | R6.4c |
 | `twin_max_width` | 25 | m | R6.2 |
 | `twin_max_bearing_diff` | 15 | deg | R6.2 |
 | `twin_min_overlap` | 0.6 | fraction | R6.2 |

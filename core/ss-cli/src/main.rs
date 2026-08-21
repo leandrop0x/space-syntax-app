@@ -149,6 +149,12 @@ fn main() {
             }
             // Calibration overrides (spec §0.1: params are the only knobs).
             // Setting a threshold to 0 disables its rule.
+            if args.contains_key("merge-twins") {
+                cfg.params.merge_twins = true; // off by default (issue #9)
+            }
+            if let Some(v) = arg(&args, "heal-r") {
+                cfg.params.snap_heal_r_m = v.parse().unwrap();
+            }
             if let Some(v) = arg(&args, "twin-width") {
                 cfg.params.twin_max_width_m = v.parse().unwrap();
             }

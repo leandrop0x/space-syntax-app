@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import '../pipeline.dart';
 import '../models.dart';
+import 'credits_screen.dart';
 import 'onboarding_screen.dart';
 import 'pin_screen.dart';
 import 'results_screen.dart';
@@ -96,8 +97,26 @@ class _StudiesScreenState extends State<StudiesScreen> {
               padding: const EdgeInsets.all(20),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const SizedBox(height: 16),
-                const Text('Studies',
-                    style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
+                Row(children: [
+                  const Text('Studies',
+                      style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
+                  const Spacer(),
+                  InkWell(
+                    onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const CreditsScreen())),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: _surface,
+                        border: Border.all(color: _border),
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                      child: const Icon(Icons.menu_book_outlined,
+                          size: 18, color: Color(0xFFB8C2CE)),
+                    ),
+                  ),
+                ]),
                 Text('${studies.length} saved - on this device',
                     style: const TextStyle(fontSize: 13, color: _dim)),
                 const SizedBox(height: 16),

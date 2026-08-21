@@ -217,8 +217,16 @@ class _PipelineScreenState extends State<PipelineScreen> {
             previewIsCleaned = true;
             ncLive = null;
             ncCuts = null;
-            note[1] =
-                '${sum['roundabouts_collapsed']} roundabouts - ${sum['twin_pairs_merged']} twin pairs - ${sum['stubs_trimmed']} stubs - ${sum['gates_applied']} gates';
+            final parts = <String>[
+              '${sum['roundabouts_collapsed']} roundabouts',
+              if ((sum['twin_pairs_merged'] ?? 0) != 0)
+                '${sum['twin_pairs_merged']} twin pairs',
+              '${sum['slip_roads_removed'] ?? 0} slips',
+              '${sum['endpoints_healed'] ?? 0} healed',
+              '${sum['stubs_trimmed']} stubs',
+              '${sum['gates_applied']} gates',
+            ];
+            note[1] = parts.join(' - ');
           });
         case 2:
           // Chunked run: NC per origin is final as soon as its chunk lands

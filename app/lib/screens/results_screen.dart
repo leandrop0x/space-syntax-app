@@ -499,11 +499,15 @@ class _ResultsScreenState extends State<ResultsScreen> {
               style: TextStyle(fontSize: 12.5, color: _dim)),
           const SizedBox(height: 14),
           for (final row in [
+            ('Duplicate lines removed', n('duplicates_removed')),
             ('Roundabouts simplified', n('roundabouts_collapsed')),
-            ('Twinned carriageways merged', '${n('twin_pairs_merged')} pairs'),
+            if (((c['twin_pairs_merged'] ?? 0) as num) > 0)
+              ('Twinned carriageways merged', '${n('twin_pairs_merged')} pairs'),
             ('Duplicate slip roads removed', n('slip_roads_removed')),
+            ('Broken ends healed', n('endpoints_healed')),
             ('Dangling ends trimmed', n('stubs_trimmed')),
             ('Junction clusters consolidated', n('junction_clusters_consolidated')),
+            ('Internal edges absorbed', n('internal_edges_dropped')),
             ('Gates applied (yours)', n('gates_applied')),
             ('Private network excluded',
                 '${(((c['private_excluded_share'] ?? 0) as num) * 100).toStringAsFixed(1)}%'),

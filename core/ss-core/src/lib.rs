@@ -300,9 +300,9 @@ mod tests {
         let mut cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
             radii: vec![500.0], include_rn: false, gates: vec![],
-            params: Params::default(),
+            params: Params { merge_twins: true, ..Params::default() },
         };
-        // vehicular: footway out, twins merged
+        // vehicular: footway out, twins merged (opt-in; default off per issue #9)
         let veh = run_study(&ex, &cfg);
         assert_eq!(veh.summary.twin_pairs_merged, 1);
         assert!(veh.segs.iter().all(|s| !s.way_ids.contains(&14)), "footway absent for vehicles");
@@ -416,7 +416,7 @@ mod tests {
             radii: vec![500.0],
             include_rn: false,
             gates: vec![],
-            params: Params::default(),
+            params: Params { merge_twins: true, ..Params::default() },
         };
         let res = run_study(&ex, &cfg);
         assert_eq!(res.summary.twin_pairs_merged, 1, "log: {:?}", res.log);
@@ -425,5 +425,104 @@ mod tests {
         let midy = ave.poly[ave.poly.len() / 2].y;
         let pin_y = res.zone.project(lat0, lon0).y;
         assert!((midy - pin_y).abs() < 6.0, "centreline y offset {}", midy - pin_y);
+
+        // default params leave twins untouched (issue #9)
+        let cfg_off = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            radii: vec![500.0], include_rn: false, gates: vec![],
+            params: Params::default(),
+        };
+        let off = run_study(&ex, &cfg_off);
+        assert_eq!(off.summary.twin_pairs_merged, 0);
+        let avenues = off.segs.iter().filter(|s| s.name.as_deref() == Some("Avenue")).count();
+        assert!(avenues >= 2, "both carriageways kept by default, got {avenues}");
+    }
+
+    /// R6.0: two ways digitised on top of each other (same node pair, same
+    /// length) reduce to one; a genuinely longer parallel (loop) is kept.
+    #[test]
+    fn duplicate_edges_removed() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(100.0, 0.0, &mut nodes);
+        let c = add_node(200.0, 0.0, &mut nodes);
+        let m = add_node(150.0, 60.0, &mut nodes); // crescent apex
+        let ways = vec![
+            RawWay { id: 1, nodes: vec![a, b], tags: tags(&[("highway", "residential"), ("name", "Main")]) },
+            RawWay { id: 2, nodes: vec![a, b], tags: tags(&[("highway", "residential"), ("name", "Main")]) },
+            RawWay { id: 3, nodes: vec![b, c], tags: tags(&[("highway", "residential"), ("name", "Main")]) },
+            // crescent: same node pair b-c but ~156 m vs 100 m - a real loop, kept
+            RawWay { id: 4, nodes: vec![b, m, c], tags: tags(&[("highway", "residential"), ("name", "Crescent")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 800.0,
+            nodes, ways,
+        };
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            radii: vec![500.0], include_rn: false, gates: vec![],
+            params: Params::default(),
+        };
+        let res = run_study(&ex, &cfg);
+        assert_eq!(res.summary.duplicates_removed, 1, "log: {:?}", res.log);
+        // the crescent's geometry survives (may be ring-merged with b-c)
+        let max_len = res
+            .segs
+            .iter()
+            .map(|s| crate::geo::polyline_len(&s.poly))
+            .fold(0.0f64, f64::max);
+        assert!(max_len > 150.0, "crescent geometry kept, max seg len {max_len}");
+    }
+
+    /// R6.4c: a 3 m digitisation gap between two street ends is healed into a
+    /// connection (previously the smaller piece was silently dropped as a
+    /// separate component).
+    #[test]
+    fn endpoint_gap_healed() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(100.0, 0.0, &mut nodes);
+        let c = add_node(103.0, 0.0, &mut nodes); // 3 m gap to b
+        let d = add_node(200.0, 0.0, &mut nodes);
+        let ways = vec![
+            RawWay { id: 1, nodes: vec![a, b], tags: tags(&[("highway", "residential"), ("name", "West")]) },
+            RawWay { id: 2, nodes: vec![c, d], tags: tags(&[("highway", "residential"), ("name", "East")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 800.0,
+            nodes, ways,
+        };
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            radii: vec![500.0], include_rn: false, gates: vec![],
+            params: Params::default(),
+        };
+        let res = run_study(&ex, &cfg);
+        assert_eq!(res.summary.endpoints_healed, 1, "log: {:?}", res.log);
+        // healed + degree-2 merged: the whole street survives as one segment
+        assert_eq!(res.segs.len(), 1, "segs: {:?}", res.segs.len());
+        assert_eq!(res.summary.components_dropped, 0);
     }
 }

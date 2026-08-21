@@ -83,6 +83,11 @@ fn parse_cfg(cfg_v: &serde_json::Value) -> Result<StudyConfig, String> {
     if cfg_v["graph_variant"].as_str() == Some("pedestrian") {
         params.variant = GraphVariant::Pedestrian;
     }
+    // Default off (issue #9); a future settings toggle / corridor merge can
+    // re-enable per study.
+    if let Some(b) = cfg_v["merge_twins"].as_bool() {
+        params.merge_twins = b;
+    }
     let gates: Vec<Gate> = cfg_v["gates"]
         .as_array()
         .map(|a| {

@@ -57,6 +57,15 @@ pub struct Params {
     pub buffer_factor: f64,
     pub snap_tolerance_m: f64,
     pub roundabout_max_d_m: f64,
+    /// R6.2 dual-carriageway merge. Default OFF: matches the shipped QGIS
+    /// Space Syntax Toolkit RCL cleaner (its medial-axis collapse is an
+    /// unimplemented stub); per-edge pairing caused field damage (issue #9).
+    /// A corridor/medial-axis merge is the planned future replacement.
+    pub merge_twins: bool,
+    /// R6.4c endpoint healing: a dead-end within this radius of another
+    /// vertex is welded to it (digitisation gaps), after esstoolkit's
+    /// snap_endpoints. 0 disables.
+    pub snap_heal_r_m: f64,
     pub twin_max_width_m: f64,
     pub twin_max_bearing_diff_deg: f64,
     pub twin_min_overlap: f64,
@@ -77,6 +86,8 @@ impl Default for Params {
             buffer_factor: 2.0,
             snap_tolerance_m: 0.5,
             roundabout_max_d_m: 80.0,
+            merge_twins: false,
+            snap_heal_r_m: 5.0,
             twin_max_width_m: 25.0,
             twin_max_bearing_diff_deg: 15.0,
             twin_min_overlap: 0.6,
@@ -113,4 +124,12 @@ pub struct CleaningSummary {
     pub components_dropped: usize,
     pub private_excluded_share: f64,
     pub gates_applied: usize,
+    /// R6.0: same-node-pair parallel edges of near-equal length removed.
+    pub duplicates_removed: usize,
+    /// R6.4c: dead-ends welded to a nearby vertex (digitisation gaps).
+    pub endpoints_healed: usize,
+    /// R6.5 completeness: edges dropped as self-loops during contractions
+    /// (roundabout rings, median connectors, consolidation casualties).
+    pub internal_edges_dropped: usize,
+    pub internal_length_dropped_m: f64,
 }

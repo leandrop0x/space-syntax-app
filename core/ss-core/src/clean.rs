@@ -40,18 +40,173 @@ impl Uf {
 pub fn clean(net: &mut Net, params: &Params) -> (Vec<LogRow>, CleaningSummary) {
     let mut log = Vec::new();
     let mut sum = CleaningSummary::default();
+    remove_duplicates(net, params, &mut log, &mut sum);
     collapse_roundabouts(net, params, &mut log, &mut sum);
     if params.variant == GraphVariant::Vehicular {
         // pedestrian keeps twins (each carriageway side is a distinct walking
         // space) and slip roads are irrelevant to foot movement
-        merge_twins(net, params, &mut log, &mut sum);
+        if params.merge_twins {
+            merge_twins(net, params, &mut log, &mut sum);
+        }
         remove_sliproads(net, params, &mut log, &mut sum);
     }
+    heal_endpoints(net, params, &mut log, &mut sum);
     trim_stubs(net, params, &mut log, &mut sum);
     consolidate_junctions(net, params, &mut log, &mut sum);
     net.merge_degree2();
     sum.components_dropped += net.keep_largest_component();
     (log, sum)
+}
+
+/// Log self-loop drops from a contraction under the rule that caused them
+/// (spec R6.5: no silent removals).
+fn log_contract_drops(
+    dropped: Vec<(Vec<i64>, f64)>,
+    rule_id: &str,
+    log: &mut Vec<LogRow>,
+    sum: &mut CleaningSummary,
+) {
+    for (way_ids, len) in dropped {
+        sum.internal_edges_dropped += 1;
+        sum.internal_length_dropped_m += len;
+        log.push(LogRow {
+            rule_id: rule_id.into(),
+            osm_way_ids: way_ids,
+            action: "internal_edge_dropped".into(),
+            detail: format!("len_m={len:.1} (self-loop after contraction)"),
+        });
+    }
+}
+
+/// R6.0 (after esstoolkit clean_dupl): parallel edges joining the same vertex
+/// pair with near-equal length are digitisation duplicates - keep the shortest.
+/// Distinct-length parallels (real loops, crescents) are kept.
+fn remove_duplicates(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut CleaningSummary) {
+    let mut by_pair: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    for (i, e) in net.alive_edges() {
+        let key = (e.a.min(e.b), e.a.max(e.b));
+        by_pair.entry(key).or_default().push(i);
+    }
+    for (_, group) in by_pair {
+        if group.len() < 2 {
+            continue;
+        }
+        let mut lens: Vec<(f64, usize)> =
+            group.iter().map(|&i| (net.edges[i].len(), i)).collect();
+        lens.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        let min_len = lens[0].0;
+        for &(len, i) in &lens[1..] {
+            if (len - min_len).abs() <= p.snap_tolerance_m {
+                sum.duplicates_removed += 1;
+                log.push(LogRow {
+                    rule_id: "R6.0".into(),
+                    osm_way_ids: net.edges[i].way_ids.clone(),
+                    action: "duplicate_removed".into(),
+                    detail: format!("len_m={len:.1} kept_len_m={min_len:.1}"),
+                });
+                net.edges[i].alive = false;
+            }
+        }
+    }
+    net.rebuild_adj();
+}
+
+/// R6.4c (after esstoolkit snap_endpoints): a dead-end vertex within the heal
+/// radius of another vertex is welded to it - digitisation gaps become
+/// connections instead of being trimmed later. Junctions keep their position;
+/// two dead-ends meet at their midpoint.
+fn heal_endpoints(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut CleaningSummary) {
+    let r = p.snap_heal_r_m;
+    if r <= 0.0 {
+        return;
+    }
+    let cell = r.max(1.0);
+    let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for v in 0..net.verts.len() {
+        if net.adj[v].is_empty() {
+            continue;
+        }
+        let q = net.verts[v];
+        grid.entry(((q.x / cell) as i64, (q.y / cell) as i64)).or_default().push(v);
+    }
+    let mut uf = Uf::new(net.verts.len());
+    let mut healed: Vec<(usize, usize, f64)> = Vec::new();
+    for v in 0..net.verts.len() {
+        if net.adj[v].len() != 1 {
+            continue; // only dead-ends get healed
+        }
+        // welding to the far end of the dangle's own edge would self-loop it
+        let own_other = net.edges[net.adj[v][0]].other(v);
+        let q = net.verts[v];
+        let (cx, cy) = ((q.x / cell) as i64, (q.y / cell) as i64);
+        let mut best: Option<(usize, f64)> = None;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for &o in grid.get(&(cx + dx, cy + dy)).map(|g| g.as_slice()).unwrap_or(&[]) {
+                    if o == v || o == own_other {
+                        continue;
+                    }
+                    let d = net.verts[o].dist(&q);
+                    if d <= r && best.map(|(_, bd)| d < bd).unwrap_or(true) {
+                        best = Some((o, d));
+                    }
+                }
+            }
+        }
+        if let Some((o, d)) = best {
+            // mutual dead-end pairs find each other twice - weld & log once
+            if uf.find(v) != uf.find(o) {
+                uf.union(v, o);
+                healed.push((v, o, d));
+            }
+        }
+    }
+    if healed.is_empty() {
+        return;
+    }
+    let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
+    for v in 0..net.verts.len() {
+        groups.entry(uf.find(v)).or_default().push(v);
+    }
+    let mut map: HashMap<usize, usize> = HashMap::new();
+    for (_, members) in groups {
+        if members.len() < 2 {
+            continue;
+        }
+        // anchor on a junction if the group has one (its position holds);
+        // otherwise dead-ends meet at their centroid
+        let rep = *members
+            .iter()
+            .max_by_key(|&&v| net.adj[v].len())
+            .unwrap();
+        if net.adj[rep].len() <= 1 {
+            let cx = members.iter().map(|&v| net.verts[v].x).sum::<f64>() / members.len() as f64;
+            let cy = members.iter().map(|&v| net.verts[v].y).sum::<f64>() / members.len() as f64;
+            net.verts[rep] = Pt { x: cx, y: cy };
+        }
+        for &v in &members {
+            if v != rep {
+                map.insert(v, rep);
+            }
+        }
+    }
+    for &(v, o, d) in &healed {
+        sum.endpoints_healed += 1;
+        let mut way_ids = net.edges[net.adj[v][0]].way_ids.clone();
+        if let Some(&e) = net.adj[o].first() {
+            way_ids.extend_from_slice(&net.edges[e].way_ids);
+        }
+        way_ids.sort_unstable();
+        way_ids.dedup();
+        log.push(LogRow {
+            rule_id: "R6.4".into(),
+            osm_way_ids: way_ids,
+            action: "endpoint_healed".into(),
+            detail: format!("gap_m={d:.1}"),
+        });
+    }
+    let dropped = net.contract(&map);
+    log_contract_drops(dropped, "R6.4", log, sum);
 }
 
 /// R6.1: rings of junction=roundabout ways with diameter <= max collapse to their
@@ -117,7 +272,8 @@ fn collapse_roundabouts(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &
             });
         }
     }
-    net.contract(&map);
+    let dropped = net.contract(&map);
+    log_contract_drops(dropped, "R6.1", log, sum);
 }
 
 /// R6.2: opposing one-way parallel pairs sharing a name/ref merge to a centreline.
@@ -264,7 +420,8 @@ fn merge_twins(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut Clean
     }
     net.edges.extend(new_edges);
     net.rebuild_adj();
-    net.contract(&map);
+    let dropped = net.contract(&map);
+    log_contract_drops(dropped, "R6.2", log, sum);
 }
 
 /// R6.3: a short *_link is removed iff its two ends are also connected by a
@@ -399,5 +556,6 @@ fn consolidate_junctions(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: 
             detail: format!("members={}", members.len()),
         });
     }
-    net.contract(&map);
+    let dropped = net.contract(&map);
+    log_contract_drops(dropped, "R6.4", log, sum);
 }

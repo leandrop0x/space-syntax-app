@@ -129,12 +129,14 @@ impl Net {
 
         let mut net = Net { verts, edges, adj: Vec::new() };
         net.rebuild_adj();
-        let dropped = net.keep_largest_component();
+        // Smaller components are NOT dropped here: endpoint healing (R6.4c)
+        // must get its chance to weld digitisation gaps first. clean() ends
+        // with keep_largest_component, so analysis still sees one component.
         let stats = BuildStats {
             included_len_m: included_len,
             private_excluded_len_m: private_len,
             other_excluded_ways: other_excluded,
-            components_dropped: dropped,
+            components_dropped: 0,
             epsg: zone.epsg(),
         };
         (net, stats)
@@ -196,8 +198,11 @@ impl Net {
     }
 
     /// Contract vertices per `map` (old -> new representative). Representatives'
-    /// positions must already be set in `self.verts`. Drops resulting self-loops.
-    pub fn contract(&mut self, map: &HashMap<usize, usize>) {
+    /// positions must already be set in `self.verts`. Drops resulting self-loops
+    /// and returns them (way_ids, length) so callers can audit-log the removals
+    /// (spec R6.5: every action logged).
+    pub fn contract(&mut self, map: &HashMap<usize, usize>) -> Vec<(Vec<i64>, f64)> {
+        let mut dropped = Vec::new();
         for e in self.edges.iter_mut() {
             if !e.alive {
                 continue;
@@ -216,9 +221,11 @@ impl Net {
             }
             if e.a == e.b {
                 e.alive = false; // self-loop after contraction (e.g. roundabout ring)
+                dropped.push((e.way_ids.clone(), e.len()));
             }
         }
         self.rebuild_adj();
+        dropped
     }
 
     /// R6.4: merge degree-2 vertices, preserving polyline geometry.
