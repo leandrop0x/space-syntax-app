@@ -43,6 +43,32 @@ class _InspectorScreenState extends State<InspectorScreen> {
   int? selected;
   Size _mapSize = Size.zero;
   late final Rect bounds = _boundsOf(widget.lines);
+  // Junction grips (degree >= 3) and dead-end glyphs (degree == 1),
+  // computed from line-endpoint coincidence (owner legend spec, issue #12).
+  late final (List<Offset>, List<Offset>) _markers = _computeMarkers(widget.lines);
+
+  static (List<Offset>, List<Offset>) _computeMarkers(List<List<Offset>> lines) {
+    final degree = <(int, int), int>{};
+    final pos = <(int, int), Offset>{};
+    (int, int) key(Offset p) => ((p.dx * 100).round(), (p.dy * 100).round());
+    for (final l in lines) {
+      for (final p in [l.first, l.last]) {
+        final k = key(p);
+        degree[k] = (degree[k] ?? 0) + 1;
+        pos[k] = p;
+      }
+    }
+    final junctions = <Offset>[];
+    final deadEnds = <Offset>[];
+    degree.forEach((k, d) {
+      if (d >= 3) {
+        junctions.add(pos[k]!);
+      } else if (d == 1) {
+        deadEnds.add(pos[k]!);
+      }
+    });
+    return (junctions, deadEnds);
+  }
 
   static Rect _boundsOf(List<List<Offset>> lines) {
     var minX = double.infinity, minY = double.infinity;
@@ -105,7 +131,8 @@ class _InspectorScreenState extends State<InspectorScreen> {
                 child: CustomPaint(
                   size: _mapSize,
                   painter: _InspectorPainter(widget.lines, bounds, selected,
-                      _transform, _tiles, satOpacity, widget.pinLat, widget.pinLon),
+                      _transform, _tiles, satOpacity, widget.pinLat, widget.pinLon,
+                      _markers.$1, _markers.$2),
                 ),
               ),
             );
@@ -155,6 +182,7 @@ class _InspectorScreenState extends State<InspectorScreen> {
           ),
         ),
         Positioned(right: 12, bottom: selected == null ? 24 : 120, child: _satSlider()),
+        Positioned(left: 16, bottom: selected == null ? 44 : 140, child: _legend()),
         Positioned(left: 16, bottom: selected == null ? 28 : 124, child: _attribution()),
         if (selected != null)
           Positioned(left: 0, right: 0, bottom: 0, child: _detailChip(selected!)),
@@ -189,6 +217,28 @@ class _InspectorScreenState extends State<InspectorScreen> {
             ),
           ),
         ),
+      ]),
+    );
+  }
+
+  Widget _legend() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: _surface.withValues(alpha: 0.9),
+        border: Border.all(color: _border),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: const Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.circle, size: 8, color: _text),
+        SizedBox(width: 4),
+        Text('junction', style: TextStyle(fontSize: 10.5, color: _dim)),
+        SizedBox(width: 10),
+        Text('◇', style: TextStyle(fontSize: 12, color: Color(0xFFE8A28A))),
+        SizedBox(width: 4),
+        Text('dead end', style: TextStyle(fontSize: 10.5, color: _dim)),
+        SizedBox(width: 10),
+        Text('zoom in to see', style: TextStyle(fontSize: 10.5, fontStyle: FontStyle.italic, color: _dim)),
       ]),
     );
   }
@@ -257,9 +307,12 @@ class _InspectorPainter extends CustomPainter {
   final TileProvider tiles;
   final double satOpacity;
   final double pinLat, pinLon;
+  final List<Offset> junctions;
+  final List<Offset> deadEnds;
   late final double pinMx = merc.mercX(pinLon), pinMy = merc.mercY(pinLat);
   _InspectorPainter(this.lines, this.bounds, this.selected, this.transform,
-      this.tiles, this.satOpacity, this.pinLat, this.pinLon)
+      this.tiles, this.satOpacity, this.pinLat, this.pinLon, this.junctions,
+      this.deadEnds)
       : super(repaint: Listenable.merge([transform, tiles]));
 
   static _Fit fitFor(Rect b, Size size) {
@@ -350,6 +403,35 @@ class _InspectorPainter extends CustomPainter {
         }
       }
       canvas.drawPath(path, glow);
+    }
+    // Topology markers (issue #12 legend): junction grips as filled dots,
+    // dead-ends as hollow diamonds. Zoom-gated so the far view stays clean.
+    if (z >= 3.0) {
+      final jPaint = Paint()..color = const Color(0xFFEDF1F6);
+      final jRing = Paint()
+        ..color = const Color(0xFF0C1015)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0 / z;
+      for (final j in junctions) {
+        final p = fit.toCanvas(j);
+        canvas.drawCircle(p, 2.6 / z, jPaint);
+        canvas.drawCircle(p, 2.6 / z, jRing);
+      }
+      final dPaint = Paint()
+        ..color = const Color(0xFFE8A28A)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4 / z;
+      for (final d in deadEnds) {
+        final p = fit.toCanvas(d);
+        final r = 3.2 / z;
+        final diamond = Path()
+          ..moveTo(p.dx, p.dy - r)
+          ..lineTo(p.dx + r, p.dy)
+          ..lineTo(p.dx, p.dy + r)
+          ..lineTo(p.dx - r, p.dy)
+          ..close();
+        canvas.drawPath(diamond, dPaint);
+      }
     }
   }
 
