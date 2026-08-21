@@ -172,14 +172,25 @@ the space syntax community."
   iteration order) — relied upon for live coloring.
 - Network payloads: `network_props` parallel array {n,h,l} per line (inspector).
 
-### TODO — Phases B–F (app-side; NOT started; plan below was presented to
-owner; HIS ANSWERS PENDING on the open questions — ASK BEFORE ASSUMING):
-- **B. Progress UI (#6)**: stage-3 loop over analyze_chunk; card shows
-  origins done/total + %; preview colors in live by NC quantiles.
-  OPEN Q: which radius for preview coloring? (proposed: smallest selected).
-- **C. Cleanup inspector (#7)**: pipeline preview → interactive (satellite
-  tiles + fade, pinch-zoom w/ constant strokes, tap line → name/class/length
-  from network_props); must stay usable while stage 3 runs.
+### DONE — Phase B (7ee33b6, sim-verified end-to-end 2026-08-21):
+stage-3 chunk loop in pipeline.dart (adaptive count ≈ total/60, min 400),
+card shows origins done/total + % + LinearProgressIndicator, preview colors
+live by NC quantiles (smallest radius; ramp matches results screen; bucketed
+paths so 30k lines repaint in 6 draws). ncLive/ncCuts reset on clean re-run;
+falls back uncolored if line count ≠ origin count.
+
+### DONE — Phase C (44e6acc, sim-verified incl. tap-inspect + stage-3
+concurrency): screens/inspector_screen.dart — full-screen cleaned network
+over Esri tiles w/ fade slider, pinch-zoom constant strokes, tap → name/
+class/length chip (LineProps from network_props, parsed in _NetPreview).
+"Inspect" overlay button on pipeline preview once cleaned. Flutter gotchas
+hit: Stack with only a small non-positioned child collapses (wrap
+SizedBox.expand); header Column needed mainAxisSize.min.
+
+### DATA — extracts rebuilt for 14 regions (ss-extracts 262ddee): 1,027
+cells / 78.7 MB built locally at ss-extracts/cells (gitignored), including
+all owner cities. **UPLOAD PENDING — permission classifier blocked
+`gh release upload extracts cells/* --clobber`; owner to run it or approve.**
 - **D. Export suite (#8)**: share menu (bundle zip | Atlas PDF | snapshot).
   Atlas = pure-Dart `pdf` pkg, vector, one full-bleed page per measure×radius,
   legend+provenance+ODbL footer. Snapshot = RepaintBoundary→PNG→JPEG
