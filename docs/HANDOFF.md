@@ -225,9 +225,13 @@ ablation proved R6.2 twin merge is the cause (bbox dead-ends 109 raw → 204
 current → 118 with twins off; other rules innocent). Per-edge pairing +
 overlap gate leaves unpaired carriageway fragments dangling off centerlines.
 Also ~97 km of removals unlogged (contract() self-loops) — R6.5 gap; app
-summary omits slips/clusters. Options A/B/C in issue #9; recommendation =
-C now, B as end-state. OWNER DECISION PENDING. ss-cli now takes calibration
-flags (--twin-width/--slip-max/--stub-max/--consol-r/--roundabout-max).
+summary omits slips/clusters. Options A/B/C in issue #9. ss-cli now takes
+calibration flags (--twin-width/--slip-max/--stub-max/--consol-r/
+--roundabout-max). **QGIS Space Syntax Toolkit studied (see issue #9
+comment): its shipped RCL cleaner has NO dual merge (medial-axis collapse is
+an unimplemented stub), no roundabout collapse, ratio-based stubs, and
+snap-HEALS dead-ends. Twin-off matches shipped community practice; corridor/
+medial-axis = the authors' own unfinished design. OWNER DECISION PENDING.**
 
 ### Open forensic thread
 Owner's phone cleanup counts (0 roundabouts/0 stubs/125 twins on "37609
