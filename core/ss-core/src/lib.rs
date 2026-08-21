@@ -167,10 +167,10 @@ pub fn run_study(extract: &Extract, cfg: &StudyConfig) -> StudyResult {
     // so they run before the largest-component filter; gates run after it so
     // the areas they cut off stay visible as unreachable network
     edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
-        edits::EditPhase::Structural);
+        edits::EditPhase::Structural, cfg.params.extend_max_m);
     clean::finalize_topology(&mut net, &mut summary);
     edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
-        edits::EditPhase::Gates);
+        edits::EditPhase::Gates, cfg.params.extend_max_m);
     let applied_gates = apply_gates(&mut net, &cfg.gates, zone, &mut log, &mut summary);
     let total = build.included_len_m + build.private_excluded_len_m;
     summary.private_excluded_share =
@@ -563,10 +563,14 @@ mod tests {
         let s = add_node(0.0, -200.0, &mut nodes);
         let f1 = add_node(240.0, 100.0, &mut nodes);
         let f2 = add_node(240.0, 300.0, &mut nodes);
+        // a street cut short 60 m above the EW road, pointing straight at it
+        let g1 = add_node(100.0, 60.0, &mut nodes);
+        let g2 = add_node(100.0, 300.0, &mut nodes);
         let ways = vec![
             RawWay { id: 1, nodes: vec![w, c, e], tags: tags(&[("highway", "residential"), ("name", "EW")]) },
             RawWay { id: 2, nodes: vec![s, c, n_], tags: tags(&[("highway", "residential"), ("name", "NS")]) },
             RawWay { id: 3, nodes: vec![f1, f2], tags: tags(&[("highway", "residential"), ("name", "Far")]) },
+            RawWay { id: 4, nodes: vec![g1, g2], tags: tags(&[("highway", "residential"), ("name", "Cut")]) },
         ];
         let ex = Extract {
             source: "fixture".into(), timestamp: "-".into(),
@@ -607,6 +611,18 @@ mod tests {
         let rn = unlinked.analysis.per_radius.last().unwrap();
         assert!(rn.node_count.iter().all(|&nc| nc <= 2.0),
             "crossing separated, nc {:?}", rn.node_count);
+
+        // EXTEND: a street cut short mid-block continues along its own
+        // bearing until it meets the cross street, and connects there
+        let (ela, elo) = ll(100.0, 60.0); // the cut street's dangling end
+        let mut cfg_ext = base_clone(&base);
+        cfg_ext.edits = vec![model::Edit {
+            kind: model::EditKind::Extend, lat: ela, lon: elo, lat2: None, lon2: None,
+        }];
+        let extended = run_study(&ex, &cfg_ext);
+        assert_eq!(extended.summary.extends_applied, 1, "log: {:?}", extended.log);
+        assert!(extended.segs.iter().any(|s| s.name.as_deref() == Some("Cut")),
+            "extended street joins the network");
 
         // GATE via the edits path severs a street
         let (gla, glo) = ll(100.0, 0.0);

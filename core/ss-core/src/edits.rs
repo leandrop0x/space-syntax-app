@@ -180,6 +180,106 @@ fn apply_unlink(net: &mut Net, p: Pt) -> Result<(Pt, usize), String> {
     Ok((net.verts[w], incident.len()))
 }
 
+/// R-EXTEND: continue the cut-off street nearest `p` along its own bearing
+/// until it meets another street, then connect there (splitting the target).
+/// One tap, no kink — the street carries on exactly the way it was heading.
+fn apply_extend(net: &mut Net, p: Pt, max_m: f64) -> Result<(f64, Pt), String> {
+    // nearest dead-end vertex to the tap
+    let mut best: Option<(usize, f64)> = None;
+    for v in 0..net.verts.len() {
+        if net.adj[v].len() != 1 {
+            continue;
+        }
+        let d = net.verts[v].dist(&p);
+        if best.map(|(_, bd)| d < bd).unwrap_or(true) {
+            best = Some((v, d));
+        }
+    }
+    let (v, d) = best.ok_or("no cut-off street end within reach")?;
+    if d > SNAP_MAX_M {
+        return Err("no cut-off street end within reach".into());
+    }
+    let own = net.adj[v][0];
+    let q = net.verts[v];
+    // outgoing direction at the dead end (last drawn segment of the street)
+    let poly = &net.edges[own].poly;
+    let dir = if net.edges[own].b == v {
+        let n = poly.len();
+        Pt { x: poly[n - 1].x - poly[n - 2].x, y: poly[n - 1].y - poly[n - 2].y }
+    } else {
+        Pt { x: poly[0].x - poly[1].x, y: poly[0].y - poly[1].y }
+    };
+    let dl = (dir.x * dir.x + dir.y * dir.y).sqrt();
+    if dl < 1e-6 {
+        return Err("street end has no direction to follow".into());
+    }
+    let (dx, dy) = (dir.x / dl, dir.y / dl);
+    // first intersection of the ray with any other alive edge
+    let mut hit: Option<(usize, f64, usize, Pt)> = None; // (edge, t, seg, point)
+    for (ei, e) in net.alive_edges() {
+        if ei == own {
+            continue;
+        }
+        for si in 0..e.poly.len().saturating_sub(1) {
+            let (a, b) = (e.poly[si], e.poly[si + 1]);
+            let (ex, ey) = (b.x - a.x, b.y - a.y);
+            let den = dx * ey - dy * ex;
+            if den.abs() < 1e-12 {
+                continue; // parallel
+            }
+            let t = ((a.x - q.x) * ey - (a.y - q.y) * ex) / den;
+            let sgm = ((a.x - q.x) * dy - (a.y - q.y) * dx) / den;
+            if t > 0.5 && t <= max_m && (0.0..=1.0).contains(&sgm) {
+                if hit.map(|(_, bt, _, _)| t < bt).unwrap_or(true) {
+                    hit = Some((ei, t, si, Pt { x: q.x + dx * t, y: q.y + dy * t }));
+                }
+            }
+        }
+    }
+    let (ei, t, seg, at) = hit.ok_or("nothing to connect to along that street's direction")?;
+    // split the target edge at the meeting point
+    let (p1, p2) = split_polyline(&net.edges[ei].poly, seg, at);
+    let w = if p1.len() < 2 || p2.len() < 2 {
+        let (a, b) = (net.edges[ei].a, net.edges[ei].b);
+        if at.dist(&net.verts[a]) <= at.dist(&net.verts[b]) { a } else { b }
+    } else {
+        let w = net.verts.len();
+        net.verts.push(at);
+        net.adj.push(Vec::new());
+        let old_b = net.edges[ei].b;
+        net.edges[ei].b = w;
+        net.edges[ei].poly = p1;
+        let tpl = &net.edges[ei];
+        let new_edge = Edge {
+            a: w,
+            b: old_b,
+            poly: p2,
+            way_ids: tpl.way_ids.clone(),
+            name: tpl.name.clone(),
+            highway: tpl.highway.clone(),
+            oneway: tpl.oneway,
+            link: tpl.link,
+            roundabout: tpl.roundabout,
+            level: tpl.level,
+            alive: true,
+        };
+        net.edges.push(new_edge);
+        w
+    };
+    // grow the street's own geometry to the meeting point
+    let target_pos = net.verts[w];
+    let e = &mut net.edges[own];
+    if e.b == v {
+        e.poly.push(target_pos);
+        e.b = w;
+    } else {
+        e.poly.insert(0, target_pos);
+        e.a = w;
+    }
+    net.rebuild_adj();
+    Ok((t, target_pos))
+}
+
 /// R-GATE: cut the nearest edge in two at the tapped point.
 fn apply_gate(net: &mut Net, p: Pt) -> Result<Pt, String> {
     let mut best: Option<(usize, f64, f64)> = None; // (edge, dist, t)
@@ -271,6 +371,7 @@ pub fn apply_edits(
     log: &mut Vec<LogRow>,
     summary: &mut CleaningSummary,
     phase: EditPhase,
+    max_extend: f64,
 ) -> Vec<AppliedEdit> {
     let mut out = Vec::with_capacity(edits.len());
     for ed in edits {
@@ -311,6 +412,14 @@ pub fn apply_edits(
                     (true, format!("crossing separated ({arms} arms)"), "R-UNLINK", "unlink_applied")
                 }
                 Err(e) => (false, e, "R-UNLINK", "unlink_failed"),
+            },
+            EditKind::Extend => match apply_extend(net, p, max_extend) {
+                Ok((len, _)) => {
+                    summary.extends_applied += 1;
+                    (true, format!("continued {len:.0} m to the next street"),
+                        "R-EXTEND", "street_extended")
+                }
+                Err(e) => (false, e, "R-EXTEND", "extend_failed"),
             },
             EditKind::Gate => match apply_gate(net, p) {
                 Ok(_) => {

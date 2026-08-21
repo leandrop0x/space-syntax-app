@@ -202,10 +202,10 @@ fn stage_clean() -> Result<String, String> {
     // analyst corrections, then gates, then close the topology - a manual
     // link must be able to rescue a fragment before components are dropped
     let _ = ss_core::edits::apply_edits(net, &s.cfg.edits, s.zone, &mut s.log, &mut summary,
-        ss_core::edits::EditPhase::Structural);
+        ss_core::edits::EditPhase::Structural, s.cfg.params.extend_max_m);
     ss_core::clean::finalize_topology(net, &mut summary);
     let _ = ss_core::edits::apply_edits(net, &s.cfg.edits, s.zone, &mut s.log, &mut summary,
-        ss_core::edits::EditPhase::Gates);
+        ss_core::edits::EditPhase::Gates, s.cfg.params.extend_max_m);
     s.gates_applied = apply_gates(net, &s.cfg.gates, s.zone, &mut s.log, &mut summary);
     s.summary = summary;
     let edges = net.alive_edges().count();

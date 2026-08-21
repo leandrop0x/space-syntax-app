@@ -54,6 +54,11 @@ pub enum EditKind {
     Unlink,
     /// sever a street at a point (guardhouse, resident-only exit)
     Gate,
+    /// continue a cut-off street ALONG ITS OWN BEARING until it meets the
+    /// next street, and connect there. Unlike `link` (a straight line between
+    /// two taps) this needs one tap and adds no kink: the street simply
+    /// carries on the way it was heading. After momepy's extend_lines.
+    Extend,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -105,6 +110,9 @@ pub struct Params {
     /// carriageway (5-15 m) short. The bearing guard keeps gated-village
     /// walls safe at this radius. 0 disables.
     pub induce_junction_r_m: f64,
+    /// R-EXTEND: how far a manual extension may travel along its bearing
+    /// before giving up (metres).
+    pub extend_max_m: f64,
     pub buffer_factor: f64,
     pub snap_tolerance_m: f64,
     pub roundabout_max_d_m: f64,
@@ -136,6 +144,7 @@ impl Default for Params {
             variant: GraphVariant::Vehicular,
             preset: CleanupPreset::Conservative,
             induce_junction_r_m: 12.0,
+            extend_max_m: 150.0,
             buffer_factor: 2.0,
             snap_tolerance_m: 0.5,
             roundabout_max_d_m: 80.0,
@@ -181,6 +190,8 @@ pub struct CleaningSummary {
     pub links_added: usize,
     /// R-UNLINK: manual crossing separations by the analyst.
     pub unlinks_applied: usize,
+    /// R-EXTEND: cut-off streets continued to the next street by the analyst.
+    pub extends_applied: usize,
     /// R5.2: dead-end endpoints welded into another way's interior as
     /// induced T-junctions (OSM missing shared nodes).
     pub junctions_induced: usize,

@@ -211,6 +211,13 @@ each writes an audit-log row:
   through-pair from the remaining arms: the streets cross without connecting.
   This is depthmapX's unlink, applied to the RCL graph — use it for flyovers
   and underpasses the tags did not record.
+- **`extend` (R-EXTEND)** — continue a cut-off street **along its own
+  bearing** until it meets the next street, and connect there (the target is
+  split at the meeting point). One tap, no kink: unlike `link`, which draws a
+  straight line between two tapped points, the street simply carries on the
+  way it was heading — the manual counterpart of R5.2 and of momepy's
+  `extend_lines`. Travel is capped at `extend_max` (Table 2); if nothing lies
+  along that bearing the edit is logged as failed rather than guessing.
 - **`gate` (R-GATE)** — sever a street at a point (guardhouse, resident-only
   exit), as §6.5.
 
@@ -246,6 +253,7 @@ Every applied rule writes one row to `cleaning_log.csv`: `rule_id, osm_way_ids, 
 |---|---|---|---|
 | `preset` | conservative | — | §6.x |
 | `induce_junction_r` | 12 | m | R5.2 (30° bearing guard) |
+| `extend_max` | 150 | m | R-EXTEND |
 | `buffer_factor` | 2.0 | × radius | S1 |
 | `snap_tolerance` | 0.5 | m | R5.3 |
 | `roundabout_max_d` | 80 | m | R6.1 |

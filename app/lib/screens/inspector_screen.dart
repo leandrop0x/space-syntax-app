@@ -122,6 +122,8 @@ class _InspectorScreenState extends State<InspectorScreen> {
         setState(() => edits.add(NetEdit('gate', lat, lon)));
       case 'unlink':
         setState(() => edits.add(NetEdit('unlink', lat, lon)));
+      case 'extend':
+        setState(() => edits.add(NetEdit('extend', lat, lon)));
       case 'link':
         if (pendingLink == null) {
           setState(() => pendingLink = _localAt(screenPos));
@@ -348,6 +350,7 @@ class _InspectorScreenState extends State<InspectorScreen> {
             ),
           ),
         ),
+        _toolBtn('extend', Icons.trending_flat, 'extend'),
         _toolBtn('link', Icons.add_link, 'link'),
         _toolBtn('unlink', Icons.link_off, 'unlink'),
         _toolBtn('gate', Icons.block, 'gate'),
@@ -359,6 +362,7 @@ class _InspectorScreenState extends State<InspectorScreen> {
           ? 'Link - tap the first street end'
           : 'Link - now tap where it should connect',
       'unlink' => 'Unlink - tap a crossing that should not connect',
+      'extend' => 'Extend - tap a cut-off street end to carry it on to the next street',
       'gate' => 'Gate - tap a street to sever it',
       _ => '',
     };
@@ -495,6 +499,10 @@ class _InspectorScreenState extends State<InspectorScreen> {
         Text('◇', style: TextStyle(fontSize: 12, color: Color(0xFFE8A28A))),
         SizedBox(width: 4),
         Text('dead end', style: TextStyle(fontSize: 10.5, color: _dim)),
+        SizedBox(width: 10),
+        Text('▷', style: TextStyle(fontSize: 12, color: Color(0xFF7BE38B))),
+        SizedBox(width: 4),
+        Text('extend', style: TextStyle(fontSize: 10.5, color: _dim)),
         SizedBox(width: 10),
         Text('○', style: TextStyle(fontSize: 12, color: Color(0xFF9AD5FF))),
         SizedBox(width: 4),
@@ -746,6 +754,19 @@ class _InspectorPainter extends CustomPainter {
               canvas.drawCircle(end, 3.0 / z, Paint()..color = const Color(0xFF7BE38B));
             }
           }
+        case 'extend':
+          final r = 5.0 / z;
+          final tri = Path()
+            ..moveTo(p.dx - r, p.dy - r)
+            ..lineTo(p.dx + r, p.dy)
+            ..lineTo(p.dx - r, p.dy + r)
+            ..close();
+          canvas.drawPath(
+              tri,
+              Paint()
+                ..color = const Color(0xFF7BE38B)
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 2.0 / z);
         case 'unlink':
           canvas.drawCircle(
               p,
