@@ -395,3 +395,21 @@ building interiors (historical, or need a different data model/compute).
 Exception worth prototyping: **tap-to-isovist** (one point, one polygon,
 Benedikt measures) — cheap and striking. Full report in the agent transcript;
 key citations recorded in docs/methods-spec.md.
+
+### BUILD 11 (1.0.0+11) — ARCHIVE CUT 2026-08-22, UPLOAD PENDING (same block)
+Archive built, SHIP GATE 9/9 (ss_route added — export list + gate grep both
+updated). Contents: everything in build 10 PLUS the cleanup editor
+(link/extend/unlink/gate, corrections persisted+replayed+audit-logged),
+original-vs-cleaned flick toggle, satellite+labels on cleanup views, and
+route tracing / angular depth (spec §8.5, ss_route). 19/19 engine tests.
+Upload blocked again by the locked/asleep Mac session: xcodebuild
+-exportArchive fails "No Accounts / no iOS Distribution certificate" (the
+distribution cert is created on demand by the Xcode GUI), and Xcode reports
+0 windows so the osascript Organizer route cannot run either. screencapture
+returns "could not create image from display" = no usable display session.
+=> Owner wakes/unlocks the Mac, then either retry the xcodebuild line or
+drive Organizer via osascript (both work when the session is live).
+DURABLE FIX (do first next session): App Store Connect API key (.p8) +
+-authenticationKeyPath/-authenticationKeyID/-authenticationKeyIssuerID.
+DOCS SHIPPED: docs/punchlist.md, docs/roadmap.md, docs/user-guide.md (+PDFs),
+also copied to ~/Dropbox/LRP48GBMiniWorking/SpaceSyntaxApp Docs/.
