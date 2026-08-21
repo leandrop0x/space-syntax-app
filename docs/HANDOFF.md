@@ -240,6 +240,18 @@ Alabang: bbox dead-ends 204→118 (raw 109); 14/14 tests. App: cleanup card +
 report updated; CREDITS SCREEN added (Studies > book icon). Spec + PDF
 regenerated. Ships as build 9 AFTER owner reviews change summary.**
 
+### ORACLE ALIGNMENT 2026-08-21 (issue #3 comment; commit 6ea4e2e)
+depthmapX/salalib source studied in depth. FIXED: tulip quantisation now
+salalib-exact (floor(x*256.5)/256, working bins 513) and choice UNHALVED
+(salalib keeps both ordered directions). RIG ADJUDICATES: single-path vs
+fractional tie-splitting in choice (salalib = one path, metric tie-break);
+TD sentinel -1 vs 0 for isolated segments; stub `-crsl` handling in oracle
+prep. **OWNER DECISION PENDING: NAIN formula** — ours (NC+2)^1.2/(TD+2) vs
+depthmapX docs NC^1.2/TD vs esstoolkit+spacesyntax.online NC^1.2/(TD+2)
+(recommended). NACH agrees everywhere. iOS libs rebuilt with fixes; numbers
+in the NEXT build will shift slightly vs field runs (choice ~x2 raw scale,
+quantisation ±1 step) — flag in build 9 change summary.
+
 ### Open forensic thread
 Owner's phone cleanup counts (0 roundabouts/0 stubs/125 twins on "37609
 links") differ from desktop/sim (96/875/229 on same-looking counts). Desktop
