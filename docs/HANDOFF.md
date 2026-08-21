@@ -227,11 +227,18 @@ overlap gate leaves unpaired carriageway fragments dangling off centerlines.
 Also ~97 km of removals unlogged (contract() self-loops) — R6.5 gap; app
 summary omits slips/clusters. Options A/B/C in issue #9. ss-cli now takes
 calibration flags (--twin-width/--slip-max/--stub-max/--consol-r/
---roundabout-max). **QGIS Space Syntax Toolkit studied (see issue #9
-comment): its shipped RCL cleaner has NO dual merge (medial-axis collapse is
-an unimplemented stub), no roundabout collapse, ratio-based stubs, and
-snap-HEALS dead-ends. Twin-off matches shipped community practice; corridor/
-medial-axis = the authors' own unfinished design. OWNER DECISION PENDING.**
+--roundabout-max/--merge-twins/--heal-r). QGIS Space Syntax Toolkit studied
+(issue #9 comments): shipped RCL cleaner has NO dual merge (medial-axis
+collapse is an unimplemented stub), no roundabout collapse, ratio-based
+stubs, snap-HEALS dead-ends.
+**RESOLVED 2026-08-21 (owner decision, commit 7c3634d): R6.0 duplicate
+removal + R6.4c endpoint healing (5 m) added; merge_twins param default
+FALSE (option A); option B corridor/medial-axis merge PENCILLED IN for a
+future build (spec §6.2 records it); contract() self-loop drops fully
+audit-logged; build no longer drops small components (healing first).
+Alabang: bbox dead-ends 204→118 (raw 109); 14/14 tests. App: cleanup card +
+report updated; CREDITS SCREEN added (Studies > book icon). Spec + PDF
+regenerated. Ships as build 9 AFTER owner reviews change summary.**
 
 ### Open forensic thread
 Owner's phone cleanup counts (0 roundabouts/0 stubs/125 twins on "37609
