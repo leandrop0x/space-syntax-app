@@ -147,6 +147,23 @@ fn main() {
             if args.contains_key("include-private") {
                 cfg.params.include_private_roads = true;
             }
+            // Calibration overrides (spec §0.1: params are the only knobs).
+            // Setting a threshold to 0 disables its rule.
+            if let Some(v) = arg(&args, "twin-width") {
+                cfg.params.twin_max_width_m = v.parse().unwrap();
+            }
+            if let Some(v) = arg(&args, "slip-max") {
+                cfg.params.slip_max_len_m = v.parse().unwrap();
+            }
+            if let Some(v) = arg(&args, "stub-max") {
+                cfg.params.stub_max_len_m = v.parse().unwrap();
+            }
+            if let Some(v) = arg(&args, "consol-r") {
+                cfg.params.node_consolidate_r_m = v.parse().unwrap();
+            }
+            if let Some(v) = arg(&args, "roundabout-max") {
+                cfg.params.roundabout_max_d_m = v.parse().unwrap();
+            }
             let t_parse = Instant::now();
             let res = run_study(&ex, &cfg);
             let t_run = Instant::now();

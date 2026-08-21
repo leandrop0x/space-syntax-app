@@ -219,6 +219,16 @@ all owner cities. **UPLOAD PENDING — permission classifier blocked
 - Ship as build 9 AFTER sim verify AND owner review/approval (his explicit
   instruction).
 
+### FIELD DEFECT 2026-08-21 — twin merge chops the network (issue #9)
+Owner's device screenshots (Filinvest City): dangles, gaps, zigzags. Desktop
+ablation proved R6.2 twin merge is the cause (bbox dead-ends 109 raw → 204
+current → 118 with twins off; other rules innocent). Per-edge pairing +
+overlap gate leaves unpaired carriageway fragments dangling off centerlines.
+Also ~97 km of removals unlogged (contract() self-loops) — R6.5 gap; app
+summary omits slips/clusters. Options A/B/C in issue #9; recommendation =
+C now, B as end-state. OWNER DECISION PENDING. ss-cli now takes calibration
+flags (--twin-width/--slip-max/--stub-max/--consol-r/--roundabout-max).
+
 ### Open forensic thread
 Owner's phone cleanup counts (0 roundabouts/0 stubs/125 twins on "37609
 links") differ from desktop/sim (96/875/229 on same-looking counts). Desktop
