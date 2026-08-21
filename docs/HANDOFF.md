@@ -246,9 +246,9 @@ salalib-exact (floor(x*256.5)/256, working bins 513) and choice UNHALVED
 (salalib keeps both ordered directions). RIG ADJUDICATES: single-path vs
 fractional tie-splitting in choice (salalib = one path, metric tie-break);
 TD sentinel -1 vs 0 for isolated segments; stub `-crsl` handling in oracle
-prep. **OWNER DECISION PENDING: NAIN formula** — ours (NC+2)^1.2/(TD+2) vs
-depthmapX docs NC^1.2/TD vs esstoolkit+spacesyntax.online NC^1.2/(TD+2)
-(recommended). NACH agrees everywhere. iOS libs rebuilt with fixes; numbers
+prep. RESOLVED (owner ruling, 04a2537): **NAIN = NC^1.2/(TD+2)** adopted, matching
+esstoolkit + spacesyntax.online (was (NC+2)^1.2/(TD+2); depthmapX docs'
+NC^1.2/TD rejected). NACH agrees everywhere. iOS libs rebuilt with fixes; numbers
 in the NEXT build will shift slightly vs field runs (choice ~x2 raw scale,
 quantisation ±1 step) — flag in build 9 change summary.
 
