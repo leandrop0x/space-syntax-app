@@ -196,6 +196,32 @@ with snapped position and affected way ids), counted in the manifest
 intervention. Gates that snap to no street within tolerance are ignored and
 logged. Gate placements persist per study and re-runs are deterministic.
 
+### 6.7 Manual corrections (R-EDIT)
+
+The automatic ruleset is never perfect on real OSM data, so the analyst can
+correct the cleaned graph directly. Corrections are explicit objects stored
+with the study, replayed on every re-run (results stay deterministic), and
+each writes an audit-log row:
+
+- **`link` (R-LINK)** — join two network positions with a new edge. Use for a
+  junction the data missed or a street that should continue across a gap. If
+  a point lands mid-line the target edge is split there. Logged with both
+  positions.
+- **`unlink` (R-UNLINK)** — at the nearest junction, separate the straightest
+  through-pair from the remaining arms: the streets cross without connecting.
+  This is depthmapX's unlink, applied to the RCL graph — use it for flyovers
+  and underpasses the tags did not record.
+- **`gate` (R-GATE)** — sever a street at a point (guardhouse, resident-only
+  exit), as §6.5.
+
+**Ordering is load-bearing.** Structural corrections (link/unlink) apply
+BEFORE the largest-connected-component filter, so a manual link can rescue a
+fragment the automatic rules stranded — you cannot reconnect what has already
+been deleted. Gates apply AFTER it, so an area deliberately cut off (a gated
+village severed at its entrance) remains in the model as unreachable network
+rather than disappearing as a "smaller component" — which is the whole point
+of the gates-on/off comparison.
+
 ### 6.6 Audit log (R6.5)
 
 Every applied rule writes one row to `cleaning_log.csv`: `rule_id, osm_way_ids, action, parameter_values, geometry_wkt_before, geometry_wkt_after`. Summary counts per rule (N roundabouts collapsed, km of twins merged, N stubs trimmed, N unlinks recorded) are stored in the manifest and shown in the app's "Network cleanup" screen. **No silent removals**: edges absorbed as self-loops during contractions (roundabout rings, median connectors, consolidation casualties) are logged as `internal_edge_dropped` under the rule that caused them, and counted (`internal_edges_dropped`, `internal_length_dropped_m`) in the manifest.
