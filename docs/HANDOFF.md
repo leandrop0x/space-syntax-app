@@ -372,6 +372,16 @@ erodius Python, perdix = live QGIS fork ported to QGIS4); the official
 esstoolkit is frozen (last push 2024-04) and JISCMAIL list closed 2024.
 (7) Nothing comparable exists on mobile/web — the gap is real (Zhand/Simons/
 Karimi SSS14 "Scaling-Up Space Syntax").
+**OWNER CONFIRMED FOR ROADMAP: #20 (gate counts + best-fit-radius
+correlation) and #22 (attraction reach/distance from OSM POIs).**
+ORACLE RE-VERIFIED 2026-08-22 (owner asked): our depthmapX clone is commit
+6ea9755 = "Bump version to 0.9.1"; segmtulip.cpp is BYTE-IDENTICAL v0.8.0..
+v0.9.1, so every tulip/choice convention we mirror is unchanged across the
+reawakening. v0.9.x changes are in genlib/pafmath.h (log2->pafLog2 feeding
+dvalue/pvalue/entropy = AXIAL) + a NEW modules/segmentshortestpaths/ module
+(reference implementation for #21's two-tap route). NACH/NAIN framing
+corrected per owner: they are transformations of depthmapX's NC/TD/CH, so
+the rig validates them TRANSITIVELY; only TD-vs-TD+2 is definitional.
 ROADMAP FILED: #19 measures (Integration/Connectivity/MeanDepth free from our
 traversal + segment-length weighting = the fix for the R400 choice fragility;
 NAIN dual + choice log/rank) · #20 GATE COUNTS + best-fit-radius correlation
