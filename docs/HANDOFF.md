@@ -288,6 +288,16 @@ depthmapX bundle naming, GPKG/DXF, cross-device bundle import) · #15 edge
 effects lit + perf levers (2xRmax = Gil minimum; cost drivers = forced Rn +
 unbounded Dijkstra) · #16 ML-assisted cleanup (corrections-as-training-data;
 log schema first). Priority per owner pain: #10, #11 bugs first, then #12.
+**#10 #11 FIXED (1003f18, sim-verified)**: gate rerun now chunked w live
+progress overlay (origins done/total %) + snackbar errors; bundle zip built
+in background isolate (UI-thread compression triggered iOS watchdog kill on
+big studies). Plus #17 library UX filed (first-run→pin, thumbnail grid 2/row,
+list toggle, sort alpha/date). **CORPUS SURVEY done (owner directive):
+docs/cleanup-corpus-survey.md** — headline: dual merge is a FACE problem
+(neatnet/Thom/ESRI), COINS strokes = continuity backbone, cookie-cutter+
+spider = kink-free consolidation, cluster-connectivity split kills false
+merges. Cleaner redesign direction agreed in issue #9 comment. Ships as
+build 10 AFTER owner review.
 
 ## 8. Issues index (github.com/leandrop0x/space-syntax-app)
 
