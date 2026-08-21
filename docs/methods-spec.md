@@ -94,7 +94,38 @@ S8 Outputs        clip to study area; write results + bundle (§9–10)
 
 ---
 
+### 5.x Induced T-junctions (R5.2)
+
+A **dead-end way endpoint** within `induce_junction_r` of another included
+way's interior — on the same vertical level (no `bridge`/`tunnel`/`layer`
+mismatch) and with the dangle **aimed at the weld point** (end bearing within
+30° of the gap direction; gaps under 2 m exempt from the bearing test) — is
+welded in as an induced T-junction: the through way is split at the
+projection point and the dangle's endpoint moves there. Rationale: OSM maps
+wide roads as centerlines, so side streets digitised to the road *edge* stop
+half a carriageway (5–15 m) short of the line they visibly join; R5.1's
+shared-node rule then never connects them (Alabang evidence: 595 such
+endpoints within 10 m; 131 welded at the default radius with the bearing
+guard). The bearing guard is what makes the radius safe in gated-village
+contexts: a cul-de-sac running parallel behind a wall points *along* the
+outside road, not at it. Crossing-without-node is NEVER welded — that is a
+bridge/tunnel and staying unlinked is correct. Every weld is logged
+(`R5.2 junction_induced`, gap distance).
+
 ## 6. Cleaning ruleset v1
+
+### 6.x Cleanup presets (v1.0.2 — owner ruling 2026-08-21, issue #9)
+
+- **`conservative` (DEFAULT)**: topological honesty only — R6.0 duplicates,
+  R5.2 induced T-junctions, R6.4c healing, degree-2 merge, largest
+  component. **No** roundabout collapse, twin merge, slip removal, stub
+  trimming, or junction consolidation: what OSM drew, made connectable.
+  Matches the conservatism of the shipped QGIS Space Syntax Toolkit cleaner.
+- **`simplified` (opt-in)**: the full ruleset below, until it is rebuilt on
+  continuity strokes + face-artifact collapse (docs/cleanup-corpus-survey.md).
+  Field evidence for the default (Filinvest bbox dead-ends): raw OSM 109 —
+  simplified+twins 204 — simplified 118 — **conservative 104** (repairs real
+  gaps, cuts nothing).
 
 Purpose: OSM road centre lines encode cartographic detail (dual carriageways, roundabouts, slip roads, traffic islands) that corrupts angular analysis. These rules reduce the RCL to the "one line per street space" representation that segment angular analysis assumes. This mirrors established Space Syntax practice (Kolovou, Gil, Karimi, Law & Versluis, SSS11 2017; Space Syntax OpenMapping). Note: depthmapX itself performs almost none of this — in practice it is done as GIS pre-processing; here it is automated. Where a depthmapX-equivalent setting exists it is named in Table 1.
 
@@ -187,6 +218,8 @@ Every applied rule writes one row to `cleaning_log.csv`: `rule_id, osm_way_ids, 
 
 | Parameter | Default | Unit | Used in |
 |---|---|---|---|
+| `preset` | conservative | — | §6.x |
+| `induce_junction_r` | 12 | m | R5.2 (30° bearing guard) |
 | `buffer_factor` | 2.0 | × radius | S1 |
 | `snap_tolerance` | 0.5 | m | R5.3 |
 | `roundabout_max_d` | 80 | m | R6.1 |

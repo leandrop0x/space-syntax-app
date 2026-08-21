@@ -40,6 +40,20 @@ pub struct Gate {
     pub lon: f64,
 }
 
+/// Cleanup presets (owner ruling 2026-08-21, issue #9):
+/// - Conservative (DEFAULT): topological honesty only — break at shared
+///   nodes, induce T-junctions, remove duplicates, heal gaps. No slip
+///   removal, no stub trimming, no junction consolidation, roundabout
+///   rings kept. What OSM drew, made connectable.
+/// - Simplified (opt-in): the full v1 ruleset, until it is rebuilt on
+///   strokes + face-artifact collapse (docs/cleanup-corpus-survey.md).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CleanupPreset {
+    Conservative,
+    Simplified,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GraphVariant {
@@ -54,6 +68,15 @@ pub enum GraphVariant {
 #[derive(Clone, Debug, Serialize)]
 pub struct Params {
     pub variant: GraphVariant,
+    pub preset: CleanupPreset,
+    /// R5.2: a dead-end way endpoint within this radius of another way's
+    /// interior (same level: no bridge/tunnel/layer mismatch), with the
+    /// dangle AIMED at the weld point (<=30 deg; sub-2 m gaps exempt), is
+    /// welded in as an induced T-junction. Radius sized for OSM centerline
+    /// practice: side streets digitised to a wide road's edge stop half a
+    /// carriageway (5-15 m) short. The bearing guard keeps gated-village
+    /// walls safe at this radius. 0 disables.
+    pub induce_junction_r_m: f64,
     pub buffer_factor: f64,
     pub snap_tolerance_m: f64,
     pub roundabout_max_d_m: f64,
@@ -83,6 +106,8 @@ impl Default for Params {
     fn default() -> Self {
         Params {
             variant: GraphVariant::Vehicular,
+            preset: CleanupPreset::Conservative,
+            induce_junction_r_m: 12.0,
             buffer_factor: 2.0,
             snap_tolerance_m: 0.5,
             roundabout_max_d_m: 80.0,
@@ -124,6 +149,9 @@ pub struct CleaningSummary {
     pub components_dropped: usize,
     pub private_excluded_share: f64,
     pub gates_applied: usize,
+    /// R5.2: dead-end endpoints welded into another way's interior as
+    /// induced T-junctions (OSM missing shared nodes).
+    pub junctions_induced: usize,
     /// R6.0: same-node-pair parallel edges of near-equal length removed.
     pub duplicates_removed: usize,
     /// R6.4c: dead-ends welded to a nearby vertex (digitisation gaps).

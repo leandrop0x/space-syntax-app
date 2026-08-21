@@ -86,6 +86,20 @@ pub fn oneway_reversed(tags: &Tags) -> bool {
     tag(tags, "oneway") == Some("-1")
 }
 
+/// Vertical level for junction induction (R5.2): explicit layer= wins;
+/// otherwise bridge -> +1, tunnel -> -1, ground 0. Two ways may only be
+/// welded when levels match — an endpoint near an overpass is not a T.
+pub fn level_of(tags: &Tags) -> i8 {
+    if let Some(l) = tag(tags, "layer").and_then(|s| s.parse::<i8>().ok()) {
+        return l;
+    }
+    match (tag(tags, "bridge"), tag(tags, "tunnel")) {
+        (Some(b), _) if b != "no" => 1,
+        (_, Some(t)) if t != "no" => -1,
+        _ => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

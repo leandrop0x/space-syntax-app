@@ -152,6 +152,15 @@ fn main() {
             if args.contains_key("merge-twins") {
                 cfg.params.merge_twins = true; // off by default (issue #9)
             }
+            if let Some(v) = arg(&args, "preset") {
+                cfg.params.preset = match v.as_str() {
+                    "simplified" => ss_core::model::CleanupPreset::Simplified,
+                    _ => ss_core::model::CleanupPreset::Conservative,
+                };
+            }
+            if let Some(v) = arg(&args, "induce-r") {
+                cfg.params.induce_junction_r_m = v.parse().unwrap();
+            }
             if let Some(v) = arg(&args, "heal-r") {
                 cfg.params.snap_heal_r_m = v.parse().unwrap();
             }

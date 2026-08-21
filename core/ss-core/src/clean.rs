@@ -2,9 +2,9 @@
 //! 6.1 roundabouts -> 6.2 dual carriageways -> 6.3 slip roads -> 6.4 stubs & consolidation.
 //! Every action is logged (R6.5). Parameters come from Params only (spec §0.1).
 
-use crate::geo::{ang_diff, bearing, point_along, Pt};
+use crate::geo::{ang_diff, bearing, point_along, project_to_polyline, split_polyline, Pt};
 use crate::graph::{Edge, Net};
-use crate::model::{CleaningSummary, GraphVariant, LogRow, Params};
+use crate::model::{CleaningSummary, CleanupPreset, GraphVariant, LogRow, Params};
 use std::collections::HashMap;
 
 struct Uf {
@@ -40,22 +40,198 @@ impl Uf {
 pub fn clean(net: &mut Net, params: &Params) -> (Vec<LogRow>, CleaningSummary) {
     let mut log = Vec::new();
     let mut sum = CleaningSummary::default();
+    // Preset gate (owner ruling, issue #9): Conservative = topological
+    // honesty only (duplicates, induced T-junctions, healing). Simplified =
+    // the full v1 ruleset, opt-in until rebuilt per the corpus survey.
+    let aggressive = params.preset == CleanupPreset::Simplified;
     remove_duplicates(net, params, &mut log, &mut sum);
-    collapse_roundabouts(net, params, &mut log, &mut sum);
-    if params.variant == GraphVariant::Vehicular {
-        // pedestrian keeps twins (each carriageway side is a distinct walking
-        // space) and slip roads are irrelevant to foot movement
-        if params.merge_twins {
-            merge_twins(net, params, &mut log, &mut sum);
+    induce_junctions(net, params, &mut log, &mut sum);
+    if aggressive {
+        collapse_roundabouts(net, params, &mut log, &mut sum);
+        if params.variant == GraphVariant::Vehicular {
+            // pedestrian keeps twins (each carriageway side is a distinct
+            // walking space); slip roads are irrelevant to foot movement
+            if params.merge_twins {
+                merge_twins(net, params, &mut log, &mut sum);
+            }
+            remove_sliproads(net, params, &mut log, &mut sum);
         }
-        remove_sliproads(net, params, &mut log, &mut sum);
     }
     heal_endpoints(net, params, &mut log, &mut sum);
-    trim_stubs(net, params, &mut log, &mut sum);
-    consolidate_junctions(net, params, &mut log, &mut sum);
+    if aggressive {
+        trim_stubs(net, params, &mut log, &mut sum);
+        consolidate_junctions(net, params, &mut log, &mut sum);
+    }
     net.merge_degree2();
     sum.components_dropped += net.keep_largest_component();
     (log, sum)
+}
+
+/// R5.2: a dead-end way endpoint within `induce_junction_r_m` of another
+/// edge's interior, on the same vertical level (no bridge/tunnel/layer
+/// mismatch), is welded in as an induced T-junction: the target edge is
+/// split at the projection point and the dangle's endpoint moves there.
+/// Repairs OSM's missing shared nodes — the dominant cause of "street stops
+/// before the intersection" (issue #9 field evidence: 176 endpoints within
+/// 5 m in the Alabang extract alone).
+fn induce_junctions(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut CleaningSummary) {
+    let r = p.induce_junction_r_m;
+    if r <= 0.0 {
+        return;
+    }
+    let cell = 50.0f64.max(r);
+    let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (i, e) in net.alive_edges() {
+        let (mut x0, mut y0) = (f64::MAX, f64::MAX);
+        let (mut x1, mut y1) = (f64::MIN, f64::MIN);
+        for q in &e.poly {
+            x0 = x0.min(q.x);
+            y0 = y0.min(q.y);
+            x1 = x1.max(q.x);
+            y1 = y1.max(q.y);
+        }
+        for cx in (((x0 - r) / cell) as i64)..=(((x1 + r) / cell) as i64) {
+            for cy in (((y0 - r) / cell) as i64)..=(((y1 + r) / cell) as i64) {
+                grid.entry((cx, cy)).or_default().push(i);
+            }
+        }
+    }
+    let deadends: Vec<usize> = (0..net.verts.len()).filter(|&v| net.adj[v].len() == 1).collect();
+    let mut changed = false;
+    for v in deadends {
+        if net.adj[v].len() != 1 {
+            continue;
+        }
+        let own = net.adj[v][0];
+        if !net.edges[own].alive {
+            continue;
+        }
+        let own_level = net.edges[own].level;
+        let own_other = net.edges[own].other(v);
+        let q = net.verts[v];
+        // Outgoing bearing of the dangle at its dead end: OSM maps wide
+        // roads as centerlines, so real broken T-junctions sit 5-15 m short
+        // of the target line. To use a radius that large safely (gated
+        // village walls!), we require the dangle to POINT AT the weld point:
+        // angle between its end bearing and the gap direction <= 30 deg
+        // (momepy extend_lines semantics). Sub-2 m gaps weld regardless.
+        let own_poly = &net.edges[own].poly;
+        let end_dir = if net.edges[own].b == v {
+            let n = own_poly.len();
+            (own_poly[n - 1].x - own_poly[n - 2].x, own_poly[n - 1].y - own_poly[n - 2].y)
+        } else {
+            (own_poly[0].x - own_poly[1].x, own_poly[0].y - own_poly[1].y)
+        };
+        let end_len = (end_dir.0 * end_dir.0 + end_dir.1 * end_dir.1).sqrt();
+        let (cx, cy) = ((q.x / cell) as i64, (q.y / cell) as i64);
+        // best candidate: (edge, dist, seg index, projected point)
+        let mut best: Option<(usize, f64, usize, Pt)> = None;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for &ei in grid.get(&(cx + dx, cy + dy)).map(|g| g.as_slice()).unwrap_or(&[]) {
+                    let e = &net.edges[ei];
+                    if !e.alive || ei == own || e.a == v || e.b == v {
+                        continue;
+                    }
+                    if e.level != own_level {
+                        continue; // overpass/underpass, not a T-junction
+                    }
+                    let (d, seg, _t, pt) = project_to_polyline(q, &e.poly);
+                    if d > r {
+                        continue;
+                    }
+                    if d > 2.0 && end_len > 1e-6 {
+                        let cosang = (end_dir.0 * (pt.x - q.x) + end_dir.1 * (pt.y - q.y))
+                            / (end_len * d);
+                        if cosang < 0.866 {
+                            continue; // dangle not aimed at the target (>30 deg)
+                        }
+                    }
+                    if best.map(|(_, bd, _, _)| d < bd).unwrap_or(true) {
+                        best = Some((ei, d, seg, pt));
+                    }
+                }
+            }
+        }
+        let Some((ei, d, seg, pt)) = best else { continue };
+        // If the projection lands on one of the target's endpoints, weld to
+        // that vertex instead of splitting (healing semantics).
+        let (ta, tb) = (net.edges[ei].a, net.edges[ei].b);
+        let target_vertex = if pt.dist(&net.verts[ta]) <= 0.5 {
+            Some(ta)
+        } else if pt.dist(&net.verts[tb]) <= 0.5 {
+            Some(tb)
+        } else {
+            None
+        };
+        let w = match target_vertex {
+            Some(tv) => {
+                if tv == own_other {
+                    continue; // would fold the dangle's own edge into a loop
+                }
+                tv
+            }
+            None => {
+                // split target edge at the projection point
+                let (p1, p2) = split_polyline(&net.edges[ei].poly, seg, pt);
+                if p1.len() < 2 || p2.len() < 2 {
+                    continue;
+                }
+                let w = net.verts.len();
+                net.verts.push(pt);
+                net.adj.push(Vec::new());
+                let old_b = net.edges[ei].b;
+                net.edges[ei].b = w;
+                net.edges[ei].poly = p1;
+                let tpl = &net.edges[ei];
+                let new_edge = Edge {
+                    a: w,
+                    b: old_b,
+                    poly: p2,
+                    way_ids: tpl.way_ids.clone(),
+                    name: tpl.name.clone(),
+                    highway: tpl.highway.clone(),
+                    oneway: tpl.oneway,
+                    link: tpl.link,
+                    roundabout: tpl.roundabout,
+                    level: tpl.level,
+                    alive: true,
+                };
+                net.edges.push(new_edge);
+                w
+            }
+        };
+        // re-point the dangle's edge endpoint from v to w, snapping geometry
+        let target_pos = net.verts[w];
+        let e = &mut net.edges[own];
+        if e.a == v {
+            e.a = w;
+            if let Some(p0) = e.poly.first_mut() {
+                *p0 = target_pos;
+            }
+        } else {
+            e.b = w;
+            if let Some(pl) = e.poly.last_mut() {
+                *pl = target_pos;
+            }
+        }
+        sum.junctions_induced += 1;
+        let mut way_ids = net.edges[own].way_ids.clone();
+        way_ids.extend_from_slice(&net.edges[ei].way_ids);
+        way_ids.sort_unstable();
+        way_ids.dedup();
+        log.push(LogRow {
+            rule_id: "R5.2".into(),
+            osm_way_ids: way_ids,
+            action: "junction_induced".into(),
+            detail: format!("gap_m={d:.1}"),
+        });
+        changed = true;
+        net.rebuild_adj();
+    }
+    if changed {
+        net.rebuild_adj();
+    }
 }
 
 /// Log self-loop drops from a contraction under the rule that caused them
@@ -413,6 +589,7 @@ fn merge_twins(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut Clean
             oneway: false,
             link: false,
             roundabout: false,
+            level: 0,
             alive: true,
         });
         net.edges[i].alive = false;

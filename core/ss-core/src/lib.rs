@@ -244,7 +244,7 @@ mod tests {
             radii: vec![400.0],
             include_rn: true,
             gates: vec![],
-            params: Params::default(),
+            params: Params { preset: model::CleanupPreset::Simplified, ..Params::default() },
         };
         let res = run_study(&ex, &cfg);
         assert_eq!(res.summary.roundabouts_collapsed, 1);
@@ -300,7 +300,7 @@ mod tests {
         let mut cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
             radii: vec![500.0], include_rn: false, gates: vec![],
-            params: Params { merge_twins: true, ..Params::default() },
+            params: Params { preset: model::CleanupPreset::Simplified, merge_twins: true, ..Params::default() },
         };
         // vehicular: footway out, twins merged (opt-in; default off per issue #9)
         let veh = run_study(&ex, &cfg);
@@ -416,7 +416,7 @@ mod tests {
             radii: vec![500.0],
             include_rn: false,
             gates: vec![],
-            params: Params { merge_twins: true, ..Params::default() },
+            params: Params { preset: model::CleanupPreset::Simplified, merge_twins: true, ..Params::default() },
         };
         let res = run_study(&ex, &cfg);
         assert_eq!(res.summary.twin_pairs_merged, 1, "log: {:?}", res.log);
@@ -520,9 +520,71 @@ mod tests {
             params: Params::default(),
         };
         let res = run_study(&ex, &cfg);
-        assert_eq!(res.summary.endpoints_healed, 1, "log: {:?}", res.log);
-        // healed + degree-2 merged: the whole street survives as one segment
+        // the 3 m gap is repaired - by induction (endpoint lands on the other
+        // street's endpoint) or healing; either way exactly one weld
+        assert_eq!(res.summary.endpoints_healed + res.summary.junctions_induced, 1,
+            "log: {:?}", res.log);
+        // welded + degree-2 merged: the whole street survives as one segment
         assert_eq!(res.segs.len(), 1, "segs: {:?}", res.segs.len());
         assert_eq!(res.summary.components_dropped, 0);
+    }
+
+    /// R5.2: a side street ending 3 m short of a through-road's MID-LINE (no
+    /// shared node, no vertex nearby) gets an induced T-junction: the through
+    /// road is split and the side street welded in. An overpass (level
+    /// mismatch) must NOT be welded.
+    #[test]
+    fn t_junction_induced() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        // through road along y=0, no mid nodes
+        let a = add_node(-200.0, 0.0, &mut nodes);
+        let b = add_node(200.0, 0.0, &mut nodes);
+        // side street ending 3 m short of the through road's interior
+        let c = add_node(0.0, 150.0, &mut nodes);
+        let d = add_node(0.0, 3.0, &mut nodes);
+        // a bridge ending equally close - must stay unwelded
+        let e = add_node(90.0, 150.0, &mut nodes);
+        let f = add_node(90.0, 3.0, &mut nodes);
+        // a street running PARALLEL 8 m from the road (cul-de-sac behind a
+        // wall) - aimed along, not at, the road: must stay unwelded
+        let g = add_node(-150.0, 8.0, &mut nodes);
+        let h = add_node(-60.0, 8.0, &mut nodes);
+        let ways = vec![
+            RawWay { id: 1, nodes: vec![a, b], tags: tags(&[("highway", "primary"), ("name", "Through")]) },
+            RawWay { id: 2, nodes: vec![c, d], tags: tags(&[("highway", "residential"), ("name", "Side")]) },
+            RawWay { id: 3, nodes: vec![e, f], tags: tags(&[("highway", "residential"), ("bridge", "yes"), ("name", "Fly")]) },
+            RawWay { id: 4, nodes: vec![g, h], tags: tags(&[("highway", "residential"), ("name", "Par")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 800.0,
+            nodes, ways,
+        };
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            radii: vec![500.0], include_rn: false, gates: vec![],
+            params: Params::default(),
+        };
+        let res = run_study(&ex, &cfg);
+        assert_eq!(res.summary.junctions_induced, 1, "log: {:?}", res.log);
+        // through road split in two + side street connected; bridge dropped as
+        // a separate component (kept-largest) rather than wrongly welded
+        let names: Vec<_> = res.segs.iter().filter_map(|s| s.name.clone()).collect();
+        assert!(!names.contains(&"Fly".to_string()), "bridge must not weld: {names:?}");
+        assert!(!names.contains(&"Par".to_string()), "parallel street must not weld: {names:?}");
+        assert_eq!(res.segs.len(), 3, "T = through x2 + side: {names:?}");
+        // all three reach each other
+        let r = res.analysis.per_radius.last().unwrap();
+        assert!(r.node_count.iter().all(|&nc| nc == 3.0), "nc {:?}", r.node_count);
     }
 }

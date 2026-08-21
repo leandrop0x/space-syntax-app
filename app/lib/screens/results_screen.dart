@@ -531,6 +531,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
               style: TextStyle(fontSize: 12.5, color: _dim)),
           const SizedBox(height: 14),
           for (final row in [
+            ('T-junctions repaired', n('junctions_induced')),
             ('Duplicate lines removed', n('duplicates_removed')),
             ('Roundabouts simplified', n('roundabouts_collapsed')),
             if (((c['twin_pairs_merged'] ?? 0) as num) > 0)

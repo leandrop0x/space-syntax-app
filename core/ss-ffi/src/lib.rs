@@ -88,6 +88,10 @@ fn parse_cfg(cfg_v: &serde_json::Value) -> Result<StudyConfig, String> {
     if let Some(b) = cfg_v["merge_twins"].as_bool() {
         params.merge_twins = b;
     }
+    // Cleanup preset: conservative (default) or simplified (issue #9).
+    if cfg_v["cleanup_preset"].as_str() == Some("simplified") {
+        params.preset = ss_core::model::CleanupPreset::Simplified;
+    }
     let gates: Vec<Gate> = cfg_v["gates"]
         .as_array()
         .map(|a| {

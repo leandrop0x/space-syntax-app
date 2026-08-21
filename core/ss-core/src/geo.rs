@@ -127,6 +127,47 @@ pub fn polyline_len(poly: &[Pt]) -> f64 {
 }
 
 /// Point at metric distance `d` along a polyline (clamped to the end).
+/// Nearest point on a polyline to `p`: returns (distance, segment index,
+/// parameter t in [0,1] along that segment, projected point).
+pub fn project_to_polyline(p: Pt, poly: &[Pt]) -> (f64, usize, f64, Pt) {
+    let mut best = (f64::INFINITY, 0usize, 0.0f64, poly[0]);
+    for i in 0..poly.len().saturating_sub(1) {
+        let (a, b) = (poly[i], poly[i + 1]);
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let l2 = dx * dx + dy * dy;
+        let t = if l2 == 0.0 {
+            0.0
+        } else {
+            (((p.x - a.x) * dx + (p.y - a.y) * dy) / l2).clamp(0.0, 1.0)
+        };
+        let q = Pt { x: a.x + t * dx, y: a.y + t * dy };
+        let d = p.dist(&q);
+        if d < best.0 {
+            best = (d, i, t, q);
+        }
+    }
+    best
+}
+
+/// Split a polyline at a point on segment `seg`: returns the two halves,
+/// both ending/starting at the split point (consecutive duplicates removed).
+pub fn split_polyline(poly: &[Pt], seg: usize, at: Pt) -> (Vec<Pt>, Vec<Pt>) {
+    let mut first: Vec<Pt> = poly[..=seg].to_vec();
+    first.push(at);
+    let mut second: Vec<Pt> = vec![at];
+    second.extend_from_slice(&poly[seg + 1..]);
+    let dedupe = |v: Vec<Pt>| -> Vec<Pt> {
+        let mut out: Vec<Pt> = Vec::with_capacity(v.len());
+        for p in v {
+            if out.last().map(|l| l.dist(&p) > 1e-6).unwrap_or(true) {
+                out.push(p);
+            }
+        }
+        out
+    };
+    (dedupe(first), dedupe(second))
+}
+
 pub fn point_along(poly: &[Pt], d: f64) -> Pt {
     let mut acc = 0.0;
     for w in poly.windows(2) {

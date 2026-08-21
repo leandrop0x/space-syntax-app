@@ -292,6 +292,7 @@ mod tests {
                 oneway: false,
                 link: false,
                 roundabout: false,
+                level: 0,
                 alive: true,
             });
         };

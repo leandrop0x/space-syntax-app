@@ -232,12 +232,16 @@ class _PipelineScreenState extends State<PipelineScreen> {
             ncLive = null;
             ncCuts = null;
             final parts = <String>[
-              '${sum['roundabouts_collapsed']} roundabouts',
+              '${sum['junctions_induced'] ?? 0} T-joins',
+              '${sum['endpoints_healed'] ?? 0} healed',
+              '${sum['duplicates_removed'] ?? 0} dupes',
+              if ((sum['roundabouts_collapsed'] ?? 0) != 0)
+                '${sum['roundabouts_collapsed']} roundabouts',
               if ((sum['twin_pairs_merged'] ?? 0) != 0)
                 '${sum['twin_pairs_merged']} twin pairs',
-              '${sum['slip_roads_removed'] ?? 0} slips',
-              '${sum['endpoints_healed'] ?? 0} healed',
-              '${sum['stubs_trimmed']} stubs',
+              if ((sum['slip_roads_removed'] ?? 0) != 0)
+                '${sum['slip_roads_removed']} slips',
+              if ((sum['stubs_trimmed'] ?? 0) != 0) '${sum['stubs_trimmed']} stubs',
               '${sum['gates_applied']} gates',
             ];
             note[1] = parts.join(' - ');

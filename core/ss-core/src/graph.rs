@@ -18,6 +18,8 @@ pub struct Edge {
     pub oneway: bool,
     pub link: bool,
     pub roundabout: bool,
+    /// vertical level (layer/bridge/tunnel) — R5.2 weld guard
+    pub level: i8,
     pub alive: bool,
 }
 
@@ -119,6 +121,7 @@ impl Net {
                             oneway: osm::is_oneway(&w.tags),
                             link: osm::is_link(&w.tags),
                             roundabout: osm::is_roundabout(&w.tags),
+                            level: osm::level_of(&w.tags),
                             alive: true,
                         });
                     }
@@ -207,20 +210,25 @@ impl Net {
             if !e.alive {
                 continue;
             }
+            let mut remapped = false;
             if let Some(&na) = map.get(&e.a) {
                 e.a = na;
+                remapped = true;
                 if let Some(p) = e.poly.first_mut() {
                     *p = self.verts[na];
                 }
             }
             if let Some(&nb) = map.get(&e.b) {
                 e.b = nb;
+                remapped = true;
                 if let Some(p) = e.poly.last_mut() {
                     *p = self.verts[nb];
                 }
             }
-            if e.a == e.b {
-                e.alive = false; // self-loop after contraction (e.g. roundabout ring)
+            // only drop loops CREATED by this contraction; pre-existing
+            // self-loops (closed loop ways, kept roundabout rings) survive
+            if remapped && e.a == e.b {
+                e.alive = false;
                 dropped.push((e.way_ids.clone(), e.len()));
             }
         }
@@ -316,6 +324,7 @@ impl Net {
                 oneway,
                 link,
                 roundabout: false,
+                level: self.edges[chain[0]].level,
                 alive: true,
             });
         }
