@@ -1,0 +1,236 @@
+# HANDOFF — SpaceSyntaxApp session continuity document
+
+**Written 2026-08-21 by Claude (session ending; owner starting a fresh window).**
+Read this + the memory files first. This document is the deep context; treat it
+as authoritative over guesses. Owner: Leandro Poco (leandro.poco@gmail.com),
+urbanist in Ayala Alabang, Muntinlupa, PH — space syntax expert, not a systems
+programmer; prefers plain-language explanations of technical matters; engaged,
+tests on real devices quickly, sends screenshots.
+
+---
+
+## 0. FIRST ACTION IN THE NEW WINDOW (owner's explicit instruction)
+
+Open by asking the owner these pending design questions (then proceed with
+Phases B–F per §7):
+1. **Progress preview coloring** — color the live stage-3 preview by NC at
+   which radius? (Recommendation: smallest selected radius.)
+2. **Atlas PDF** — A4 landscape or portrait? Page order: all NACH radii then
+   all NAIN, or interleaved per radius? (Recommendation: landscape;
+   NACH sequence then NAIN sequence.)
+3. **Variant runs** — Vehicular/Pedestrian as separate runs (recommended) or
+   one tap producing both studies (doubles run time)?
+4. **Comparison screen** — A/B flip on one viewport (recommended for phones)
+   or two synced maps?
+5. **Urban-footprint Rn** — confirm it stays deferred (needs external
+   urban-boundary dataset).
+6. **Extract coverage** — priority cities beyond the proposed set (Cebu,
+   Davao, Baguio, Iloilo, CDO, Bacolod, wider NCR/Calabarzon)?
+Also remind him: no build is cut/uploaded without his review of the full
+change summary.
+
+---
+
+## 1. What this project is
+
+On-device space syntax analysis app ("Foreground" internally; App Store Connect
+name **SpaceSyntaxApp**). Pin → OSM street network → automatic cleaning →
+tulip-1024 angular segment analysis (NACH/NAIN, radii 400–5000 m + Rn) →
+results on satellite imagery → auditable exports. Rust engine + Flutter iOS.
+Goal: a hardcore MVP credible to the Space Syntax research community.
+depthmapX/salalib is the numerical oracle (spec §0.2) — numbers are "plausible,
+not validated" until the checking rig (issue #1) runs.
+
+## 2. Repos, accounts, machines
+
+- **Main repo**: github.com/leandrop0x/space-syntax-app (PRIVATE). Local:
+  `~/Dropbox/LRP48GBMiniWorking/space-syntax-app`. HEAD at handoff: `8b12dd5`.
+  - `docs/` methods-spec.md (+pdf) — THE methods contract; HANDOFF.md (this).
+  - `core/` Rust workspace: ss-core (engine), ss-cli, ss-ffi (C ABI).
+  - `app/` Flutter app. `design/` mockups (10-screen board + PDFs).
+- **Extracts repo**: github.com/leandrop0x/ss-extracts (PUBLIC, ODbL). Static
+  pre-built network cells (0.05° grid, Metro Manila, 136 cells ≈26 MB) on
+  release tag `extracts`; weekly GitHub Action (Mon 02:17 UTC) rebuilds from
+  Geofabrik PH; experimental Overture converter + `extracts-overture` lane
+  (UNVALIDATED — issue #5/#11).
+- **Apple**: team `34HB2Y7F9A` (LEANDRO NICHOLAS POCO), bundle
+  `dev.leandrop0x.foreground`, ASC app "SpaceSyntaxApp" SKU spacesyntax-001.
+  Xcode signed in; TestFlight internal group **Consilio Core** (owner is
+  tester); second group "LRP Core Test" exists.
+- **Machine**: M-series Mac mini 48 GB ("LRP48GBMini"), macOS 26.5, Xcode 26.6
+  (26.5.1 SDK, iOS 26.5 runtime installed), Rust via `~/.cargo/bin`, Flutter
+  3.47.1 at `~/dev/flutter/bin` (PATH via .zshrc), gh CLI at `~/.local/bin/gh`
+  (authed, workflow scope granted, `gh auth setup-git` done). Simulators:
+  iPhone 17 Pro `1919A5CE-4D74-42F8-A839-B15022CDBCA4`, iPad Pro 11
+  `53E2DE01-49F5-468F-B4E1-755B2A51C9F6`. iOS Simulator MCP panel works
+  (attach/tap/screenshot; pass `udid` when two devices booted).
+- **Artifacts (claude.ai)**: mockup board `b8e767bd-…` ("Space Syntax Mobile
+  UI"), methods spec `ca75adac-…`.
+
+## 3. Build & ship workflow (proven, use exactly this)
+
+```bash
+# engine libs after any Rust change:
+cd core && ~/.cargo/bin/cargo test --release          # must be green
+~/.cargo/bin/cargo build --release -p ss-ffi --target aarch64-apple-ios
+~/.cargo/bin/cargo build --release -p ss-ffi --target aarch64-apple-ios-sim
+cp target/aarch64-apple-ios/release/libss_ffi.a target/ss-ios/iphoneos/
+cp target/aarch64-apple-ios-sim/release/libss_ffi.a target/ss-ios/iphonesimulator/
+
+# app: sim verify
+cd ../app && flutter build ios --simulator
+xcrun simctl install <UDID> build/ios/iphonesimulator/Runner.app
+
+# ship (bump version in pubspec first: 1.0.0+N)
+flutter build ipa --release
+# SHIP GATE — never skip; count must equal EXPORTED SYMBOL COUNT (now 8):
+xcrun dyld_info -exports build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Runner \
+  | grep -cE "_ss_(run_study|free_string|stage_load|stage_clean|stage_analyze|stage_analyze_chunk|stage_normalize|stage_free)"
+xcodebuild -exportArchive -archivePath build/ios/archive/Runner.xcarchive \
+  -exportOptionsPlist /tmp/ExportUpload.plist -allowProvisioningUpdates
+```
+`/tmp/ExportUpload.plist` = {method: app-store-connect, destination: upload,
+teamID: 34HB2Y7F9A, uploadSymbols: true} — recreate if /tmp cleared.
+**OWNER RULE: present full change summary and get explicit approval BEFORE
+cutting/uploading a build.** (Instituted 2026-08-21.)
+
+## 4. Hard-won platform lessons (do not relearn these)
+
+1. **Xcode 26 ld exports nothing from executables** → FFI symbols must be
+   explicit: Release.xcconfig `OTHER_LDFLAGS = $(inherited) -force_load
+   ".../$(PLATFORM_NAME)/libss_ffi.a" -Wl,-exported_symbol,_ss_… (each)` +
+   `STRIP_STYLE = non-global`. ONE line only — a second OTHER_LDFLAGS line
+   silently overrides the first. Debug/sim builds run app code from an
+   unstripped side-dylib, so simulators NEVER catch symbol problems → ship gate.
+   **When adding an FFI fn: add to Release.xcconfig exported list AND the gate
+   count.** Current symbol count: **8** (added ss_stage_analyze_chunk).
+2. **Memory**: iPhone ≈3 GB budget. The O(origins×network) accumulator bug
+   (fixed 3385f18) jetsam-killed phones while passing on the 48 GB Mac —
+   watch for any per-origin × network-sized allocations. Rust panics are
+   trapped (catch_unwind + hook) → red on-screen errors; a hard crash with no
+   red box = OS memory kill.
+3. **Dart isolates**: closures inside State async methods capture unsendable
+   async frames — always use TOP-LEVEL wrapper functions for Isolate.run.
+4. simctl env vars don't reach GUI apps; iOS strips HOME → test hooks use flag
+   files in the container (`Documents/ss_autorun`), container root =
+   `Directory.systemTemp.parent`.
+5. Overpass public servers are unreliable → static cells first
+   (missing cell = 404 = legitimately empty water/rural, NOT an error — fixed
+   in build 8), tiled "sipping" Overpass fallback (4 mirrors, backoff).
+6. Recursive union-find risks iOS stack overflow → iterative (done).
+7. Dropbox: build dirs are marked com.dropbox.ignored; the 312 GB
+   .dropbox.cache/old_files purge (user-approved) fixed the disk crisis.
+
+## 5. Methods decisions (spec docs/methods-spec.md is canonical)
+
+- Mirror depthmapX exactly; tulip 1024; unweighted NACH/NAIN (HYT 2012).
+- Fetch rule (owner's practice): **map extent = 2 × R_max finite**, floor
+  study+R_max; study/reporting radius = R_max; radii-first UX (no separate
+  study-area choice).
+- Cleaning auto + audit log; user **gates** = manual cuts (depthmapX-unlink
+  equivalent, R-GATE rows). Private/gated roads toggle (R4.1).
+- **Pedestrian variant (Phase A, in repo)**: twins KEPT, footways/paths/steps
+  included, no slip-removal, roundabouts collapse, foot=no excluded, trunk
+  needs foot=yes. Vehicular unchanged.
+- Display = Web Mercator (tile alignment); ANALYSIS = UTM (EPSG from pin;
+  PH = 32651). Never measure in display space.
+- ODbL: exports carry attribution; commercial use fine; public redistribution
+  of bundles must stay open. Esri World Imagery free-with-attribution
+  (owner vetoed paid imagery; formal API key still TODO before scale).
+
+## 6. Build history (TestFlight)
+
+1.0.0 (1) first upload · (2) cancelled · (3) radii-first+iPad · (4) static
+extracts (+device still broken) · (5) FFI symbol fix — first device-working ·
+(6) staged pipeline + panic trapping · (7) **memory fix — first successful
+full on-device run** (29,059 segs, 6 radii, ~6 min stage 3, iPhone) ·
+(8) water-cell 404 fix + provenance on Load card + share-sheet zip export
+(share_plus + archive — first native plugin, SPM handled it).
+Field validation: owner ran studies at his address on iPhone/iPad; NACH/NAIN
+over satellite verified; gates work; cleanup report sheet appreciated.
+
+## 7. CURRENT WORK — punchlist for community MVP (owner-approved scope)
+
+Owner selected: **#4 #5 #6 #7 #11 #12 #14 #15 #16** from the pending table
+(= issues #6, #7, #8 + polish + Overture validation + coverage + pedestrian +
+comparison + accessibility). Goal: "hardcore minimum viable product to show
+the space syntax community."
+
+### DONE — Phase A (engine, commit 8b12dd5, 12/12 tests, libs rebuilt):
+- Pedestrian variant end-to-end in engine (selection, cleaning, exports,
+  cfg `graph_variant: "pedestrian"`, payload `variant` fields).
+- Chunked analysis: `ss_stage_analyze_chunk({count})` → {done,total,complete,
+  nc_preview:[[origin,nc]…]}; auto-finalizes at end. NC final per origin;
+  CH only valid when complete. Preview line i == segment i (same alive-edge
+  iteration order) — relied upon for live coloring.
+- Network payloads: `network_props` parallel array {n,h,l} per line (inspector).
+
+### TODO — Phases B–F (app-side; NOT started; plan below was presented to
+owner; HIS ANSWERS PENDING on the open questions — ASK BEFORE ASSUMING):
+- **B. Progress UI (#6)**: stage-3 loop over analyze_chunk; card shows
+  origins done/total + %; preview colors in live by NC quantiles.
+  OPEN Q: which radius for preview coloring? (proposed: smallest selected).
+- **C. Cleanup inspector (#7)**: pipeline preview → interactive (satellite
+  tiles + fade, pinch-zoom w/ constant strokes, tap line → name/class/length
+  from network_props); must stay usable while stage 3 runs.
+- **D. Export suite (#8)**: share menu (bundle zip | Atlas PDF | snapshot).
+  Atlas = pure-Dart `pdf` pkg, vector, one full-bleed page per measure×radius,
+  legend+provenance+ODbL footer. Snapshot = RepaintBoundary→PNG→JPEG
+  (package:image) + single-page PDF wrap; must bake in Esri+OSM attribution.
+  Long-press highlight pins (numbered, persisted per study, render in exports).
+  OPEN Qs: A4 landscape vs portrait; NACH-then-NAIN vs interleaved per radius.
+- **E. Polish (#7-table)**: dark launch screen w/ icon (replace Flutter
+  placeholder in LaunchScreen.storyboard assets); study rename (long-press in
+  library, name in meta.json); label button cycles off→names→values.
+  Variant toggle on pin screen (Vehicular/Pedestrian chips) + variant badge in
+  library/results. OPEN Q: run both variants in one tap? (proposed: separate).
+- **F. Comparison (#15)**: select two studies in library → A/B flip on one
+  viewport + stats table (mean/max NACH/NAIN per radius each). Built for
+  gates-on/off and ped-vs-veh. OPEN Q: A/B flip vs synced side-by-side
+  (proposed flip). Also settings screen (gear on Studies): ramp
+  Classic/Viridis + map canvas Dark/Light (#16; urban-footprint Rn DEFERRED —
+  needs external urban-boundary data; owner informed, awaiting confirm).
+- **Data (#11/#12)**: extend ss-extracts BOUNDS to PH metros (Cebu, Davao,
+  Baguio, Iloilo, CDO, Bacolod + wider NCR/Calabarzon) — edit build_cells.py
+  bounds→list-of-regions, rebuild locally (~3 min after 600 MB PH download,
+  script pattern proven), `gh release upload extracts cells/* --clobber`,
+  update workflow. Overture: check `extracts-overture` release assets exist
+  (CI ran once, unverified); desktop-compare Overture vs OSM cells for owner's
+  pin (CLI both, Spearman on NACH), post numbers to issue #5; app source
+  switch ONLY if correlation decent.
+- Ship as build 9 AFTER sim verify AND owner review/approval (his explicit
+  instruction).
+
+### Open forensic thread
+Owner's phone cleanup counts (0 roundabouts/0 stubs/125 twins on "37609
+links") differ from desktop/sim (96/875/229 on same-looking counts). Desktop
+determinism check PASSED on the sim extract → engine deterministic; phone had
+a different cached extract. Provenance now displays on Load card (build 8).
+If it recurs: ask for manifest.json screenshot from Files → export_latest.
+
+## 8. Issues index (github.com/leandrop0x/space-syntax-app)
+
+#1 depthmapXcli rig (STAFF, not started — credibility gate) · #2 device
+benchmarks (field data exists informally) · #3 WP1 engine (built; open until
+rig validates) · #4 map UX (mostly done; segment-value labels remain) ·
+#5 Overture/static extracts (phase 1 live; Overture unvalidated) ·
+#6 stage-3 progress (Phase B) · #7 cleanup inspector (Phase C) · #8 export
+suite (Phase D). ss-extracts repo has no issues; workflow live.
+
+## 9. Not in scope yet / later
+
+App Store public release (screenshots, listing, privacy labels); external
+TestFlight group (1-day Apple review) when staff join; Android (parked);
+GPKG/DXF writers for depthmapX hand-off (spec §10 TODO — matters for rig
+reviewers); twin-merge calibration; light theme app-wide; urban-footprint Rn;
+move repo out of Dropbox when dev gets heavy; Esri API key registration.
+
+## 10. Working style with this owner
+
+Plain language for tech, expert level for space syntax. He tests immediately
+on real devices and reports precisely (screenshots). Present change summaries
+before shipping (his explicit rule). He makes methods calls (2×Rmax rule,
+radii-first UX, staged pipeline were his) — bring design decisions to him as
+options with a recommendation. Milestones deserve celebration; he's building
+toward showing the SS community and an Alabang gated-exclusion study
+(gates on/off comparison — his likely first publication).
