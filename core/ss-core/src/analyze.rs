@@ -135,17 +135,18 @@ fn sssp(g: &SegGraph, origin: usize) -> Sssp {
 /// Per-thread accumulator: memory stays O(threads x radii x segments), never
 /// O(origins x segments) — the latter was gigabytes on city networks and got
 /// the app jetsam-killed on phones while passing on a 48 GB desktop.
-struct Acc {
-    nc: Vec<f64>, // nr * n, indexed [ri * n + origin]
-    td: Vec<f64>, // nr * n, indexed [ri * n + origin]
-    ch: Vec<f64>, // nr * n, indexed [ri * n + segment]
+/// Public so the FFI can run analysis in origin chunks with progress.
+pub struct Acc {
+    pub nc: Vec<f64>, // nr * n, indexed [ri * n + origin]
+    pub td: Vec<f64>, // nr * n, indexed [ri * n + origin]
+    pub ch: Vec<f64>, // nr * n, indexed [ri * n + segment]
 }
 
 impl Acc {
-    fn new(n: usize, nr: usize) -> Acc {
+    pub fn new(n: usize, nr: usize) -> Acc {
         Acc { nc: vec![0.0; nr * n], td: vec![0.0; nr * n], ch: vec![0.0; nr * n] }
     }
-    fn merge(mut self, o: Acc) -> Acc {
+    pub fn merge(mut self, o: Acc) -> Acc {
         for i in 0..self.nc.len() {
             self.nc[i] += o.nc[i];
             self.td[i] += o.td[i];
@@ -157,9 +158,17 @@ impl Acc {
 
 pub fn run(g: &SegGraph, radii: &[f64]) -> AnalysisOutput {
     let n = g.segs.len();
+    let acc = run_origin_range(g, radii, 0, n);
+    finalize(acc, radii, n)
+}
+
+/// Process origins [start, end) into an accumulator (chunkable; NC/TD entries
+/// for these origins are final, CH is partial until every origin has run).
+pub fn run_origin_range(g: &SegGraph, radii: &[f64], start: usize, end: usize) -> Acc {
+    let n = g.segs.len();
     let nr = radii.len();
 
-    let acc: Acc = (0..n)
+    let acc: Acc = (start..end)
         .into_par_iter()
         .fold(|| Acc::new(n, nr), |mut acc, origin| {
             let sp = sssp(g, origin);
@@ -224,8 +233,12 @@ pub fn run(g: &SegGraph, radii: &[f64]) -> AnalysisOutput {
             acc
         })
         .reduce(|| Acc::new(n, nr), Acc::merge);
+    acc
+}
 
-    let mut out = Vec::with_capacity(nr);
+/// Seal an accumulator (all origins processed) into per-radius results.
+pub fn finalize(acc: Acc, radii: &[f64], n: usize) -> AnalysisOutput {
+    let mut out = Vec::with_capacity(radii.len());
     for (ri, &r) in radii.iter().enumerate() {
         let node_count = acc.nc[ri * n..(ri + 1) * n].to_vec();
         let total_depth = acc.td[ri * n..(ri + 1) * n].to_vec();

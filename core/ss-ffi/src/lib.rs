@@ -17,7 +17,7 @@ use ss_core::analyze::{nach, nain, AnalysisOutput};
 use ss_core::export::radius_label;
 use ss_core::geo::UtmZone;
 use ss_core::graph::{BuildStats, Net};
-use ss_core::model::{CleaningSummary, Extract, Gate, LogRow};
+use ss_core::model::{CleaningSummary, Extract, Gate, GraphVariant, LogRow};
 use ss_core::segment::SegGraph;
 use ss_core::{apply_gates, AppliedGate, StudyConfig};
 use std::cell::RefCell;
@@ -42,6 +42,8 @@ fn install_panic_hook() {
 
 struct Session {
     cfg: StudyConfig,
+    analyzed: usize,
+    partial: Option<ss_core::analyze::Acc>,
     zone: UtmZone,
     build: BuildStats,
     net: Option<Net>,
@@ -78,6 +80,9 @@ fn parse_cfg(cfg_v: &serde_json::Value) -> Result<StudyConfig, String> {
     if let Some(b) = cfg_v["include_private_roads"].as_bool() {
         params.include_private_roads = b;
     }
+    if cfg_v["graph_variant"].as_str() == Some("pedestrian") {
+        params.variant = GraphVariant::Pedestrian;
+    }
     let gates: Vec<Gate> = cfg_v["gates"]
         .as_array()
         .map(|a| {
@@ -100,9 +105,11 @@ fn parse_cfg(cfg_v: &serde_json::Value) -> Result<StudyConfig, String> {
     })
 }
 
-/// Compact network geometry for stage previews: [[ [lon,lat], ... ], ...]
-fn network_coords(net: &Net, zone: UtmZone) -> serde_json::Value {
+/// Compact network geometry for stage previews plus parallel per-line props
+/// (name/class/length) for the interactive inspector.
+fn network_coords(net: &Net, zone: UtmZone) -> (serde_json::Value, serde_json::Value) {
     let mut lines = Vec::new();
+    let mut props = Vec::new();
     for (_, e) in net.alive_edges() {
         let coords: Vec<serde_json::Value> = e
             .poly
@@ -113,8 +120,11 @@ fn network_coords(net: &Net, zone: UtmZone) -> serde_json::Value {
             })
             .collect();
         lines.push(serde_json::Value::Array(coords));
+        props.push(serde_json::json!({
+            "n": e.name, "h": e.highway, "l": (e.len() * 10.0).round() / 10.0
+        }));
     }
-    serde_json::Value::Array(lines)
+    (serde_json::Value::Array(lines), serde_json::Value::Array(props))
 }
 
 fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
@@ -136,18 +146,23 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
     }
     let edges = net.alive_edges().count();
     let km = net.alive_edges().map(|(_, e)| e.len()).sum::<f64>() / 1000.0;
+    let (lines, lprops) = network_coords(&net, zone);
     let out = serde_json::json!({
         "stage": "load",
         "counts": {"edges": edges, "network_km": (km * 10.0).round() / 10.0,
                     "private_excluded_pct": (summary.private_excluded_share * 1000.0).round() / 10.0},
         "source": extract.source,
         "timestamp": extract.timestamp,
+        "variant": if cfg.params.variant == GraphVariant::Pedestrian { "pedestrian" } else { "vehicular" },
         "epsg": build.epsg,
-        "network": network_coords(&net, zone),
+        "network": lines,
+        "network_props": lprops,
     })
     .to_string();
     *SESSION.lock().unwrap() = Some(Session {
         cfg,
+        analyzed: 0,
+        partial: None,
         zone,
         build,
         net: Some(net),
@@ -178,12 +193,14 @@ fn stage_clean() -> Result<String, String> {
         .iter()
         .map(|g| serde_json::json!({"lat": g.lat, "lon": g.lon, "applied": g.applied}))
         .collect();
+    let (lines, lprops) = network_coords(net, s.zone);
     Ok(serde_json::json!({
         "stage": "clean",
         "summary": s.summary,
         "gates": gates_out,
         "counts": {"edges": edges},
-        "network": network_coords(net, s.zone),
+        "network": lines,
+        "network_props": lprops,
     })
     .to_string())
 }
@@ -227,12 +244,70 @@ fn seg_features(
     features
 }
 
+fn variant_str(s: &Session) -> &'static str {
+    if s.cfg.params.variant == GraphVariant::Pedestrian { "pedestrian" } else { "vehicular" }
+}
+
+/// Chunked analysis: each call processes up to `count` origins and reports
+/// progress plus NC values (final per-origin) for live preview coloring.
+/// CH stays partial until every origin is processed, at which point the
+/// analysis is sealed into the session automatically.
+fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
+    let mut guard = SESSION.lock().unwrap();
+    let s = guard.as_mut().ok_or("no session: run load first")?;
+    if s.seg.is_none() {
+        let net = s.net.as_ref().ok_or("no network: run clean first")?;
+        s.seg = Some(ss_core::segment::build(net, &s.cfg.params));
+        s.net = None;
+        s.analyzed = 0;
+        s.partial = None;
+    }
+    let seg = s.seg.as_ref().unwrap();
+    let n = seg.segs.len();
+    if s.analysis.is_some() {
+        return Ok(serde_json::json!({"stage":"analyze","done":n,"total":n,"complete":true}).to_string());
+    }
+    let opts: serde_json::Value = serde_json::from_str(opts_json).unwrap_or_default();
+    let count = opts["count"].as_u64().unwrap_or(2000) as usize;
+    let start = s.analyzed;
+    let end = (start + count).min(n);
+    let chunk = ss_core::analyze::run_origin_range(seg, &s.radii, start, end);
+    // NC preview values for this chunk's origins at the first radius
+    let preview: Vec<serde_json::Value> = (start..end)
+        .map(|o| serde_json::json!([o, chunk.nc[o]]))
+        .collect();
+    s.partial = Some(match s.partial.take() {
+        Some(acc) => acc.merge(chunk),
+        None => chunk,
+    });
+    s.analyzed = end;
+    let complete = end >= n;
+    if complete {
+        let acc = s.partial.take().unwrap();
+        s.analysis = Some(ss_core::analyze::finalize(acc, &s.radii, n));
+    }
+    Ok(serde_json::json!({
+        "stage": "analyze",
+        "done": end,
+        "total": n,
+        "complete": complete,
+        "nc_preview": preview,
+    })
+    .to_string())
+}
+
 fn stage_analyze() -> Result<String, String> {
     let mut guard = SESSION.lock().unwrap();
     let s = guard.as_mut().ok_or("no session: run load first")?;
-    let net = s.net.as_ref().ok_or("no network: run clean first")?;
-    let seg = ss_core::segment::build(net, &s.cfg.params);
-    let analysis = ss_core::analyze::run(&seg, &s.radii);
+    if s.analysis.is_none() {
+        let net = s.net.as_ref().ok_or("no network: run clean first")?;
+        let seg2 = ss_core::segment::build(net, &s.cfg.params);
+        let analysis = ss_core::analyze::run(&seg2, &s.radii);
+        s.seg = Some(seg2);
+        s.analysis = Some(analysis);
+    }
+    let seg = s.seg.as_ref().unwrap();
+    let analysis = s.analysis.as_ref().unwrap();
     s.net = None; // free the graph before building payloads
     let pin = s.zone.project(s.cfg.pin_lat, s.cfg.pin_lon);
     let in_study = ss_core::export::in_study_flags(&seg.segs, pin, s.cfg.study_radius_m);
@@ -243,11 +318,9 @@ fn stage_analyze() -> Result<String, String> {
         "radii": radii_labels,
         "counts": {"segments": seg.segs.len(),
                     "in_study": in_study.iter().filter(|&&b| b).count()},
-        "segments": seg_features(&seg, &analysis, s.zone, &in_study, false),
+        "segments": seg_features(seg, analysis, s.zone, &in_study, false),
     })
     .to_string();
-    s.seg = Some(seg);
-    s.analysis = Some(analysis);
     Ok(out)
 }
 
@@ -264,8 +337,11 @@ fn stage_normalize(opts_json: &str) -> Result<String, String> {
         use std::path::Path;
         let d = Path::new(dir);
         let _ = std::fs::create_dir_all(d);
-        let _ = ss_core::export::write_csv(&d.join("results_vehicular.csv"), &seg.segs, analysis, &in_study);
-        let _ = ss_core::export::write_geojson(&d.join("results_vehicular.geojson"), &seg.segs, analysis, &in_study, s.zone);
+        let v = variant_str(s);
+        let _ = ss_core::export::write_csv(
+            &d.join(format!("results_{v}.csv")), &seg.segs, analysis, &in_study, v);
+        let _ = ss_core::export::write_geojson(
+            &d.join(format!("results_{v}.geojson")), &seg.segs, analysis, &in_study, s.zone, v);
         let _ = ss_core::export::write_summary(&d.join("summary_stats.csv"), analysis, &in_study);
         let _ = ss_core::export::write_cleaning_log(&d.join("cleaning_log.csv"), &s.log);
         let _ = ss_core::export::write_manifest(
@@ -285,6 +361,7 @@ fn stage_normalize(opts_json: &str) -> Result<String, String> {
         .collect();
     Ok(serde_json::json!({
         "stage": "normalize",
+        "variant": variant_str(s),
         "epsg": s.build.epsg,
         "gates": gates_out,
         "segments": seg_features(seg, analysis, s.zone, &in_study, true),
@@ -326,6 +403,14 @@ pub unsafe extern "C" fn ss_stage_clean() -> *mut c_char {
 #[no_mangle]
 pub unsafe extern "C" fn ss_stage_analyze() -> *mut c_char {
     ret(guarded(stage_analyze))
+}
+
+/// # Safety
+/// opts must be a valid NUL-terminated UTF-8 C string (JSON: {"count": N}).
+#[no_mangle]
+pub unsafe extern "C" fn ss_stage_analyze_chunk(opts: *const c_char) -> *mut c_char {
+    let o = cstr(opts);
+    ret(guarded(|| stage_analyze_chunk(&o)))
 }
 
 /// # Safety

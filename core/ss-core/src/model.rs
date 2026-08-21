@@ -40,9 +40,20 @@ pub struct Gate {
     pub lon: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GraphVariant {
+    Vehicular,
+    /// v1.1 (spec §6.5 note): twinned carriageways KEPT (each side is a
+    /// distinct pedestrian space), footways/paths/steps INCLUDED, slip-road
+    /// removal skipped; roundabouts still collapse (cognitive junction).
+    Pedestrian,
+}
+
 /// Engine parameters — spec Table 2. Never hardcode these elsewhere (spec §0.1).
 #[derive(Clone, Debug, Serialize)]
 pub struct Params {
+    pub variant: GraphVariant,
     pub buffer_factor: f64,
     pub snap_tolerance_m: f64,
     pub roundabout_max_d_m: f64,
@@ -62,6 +73,7 @@ pub struct Params {
 impl Default for Params {
     fn default() -> Self {
         Params {
+            variant: GraphVariant::Vehicular,
             buffer_factor: 2.0,
             snap_tolerance_m: 0.5,
             roundabout_max_d_m: 80.0,

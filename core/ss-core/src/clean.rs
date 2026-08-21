@@ -4,7 +4,7 @@
 
 use crate::geo::{ang_diff, bearing, point_along, Pt};
 use crate::graph::{Edge, Net};
-use crate::model::{CleaningSummary, LogRow, Params};
+use crate::model::{CleaningSummary, GraphVariant, LogRow, Params};
 use std::collections::HashMap;
 
 struct Uf {
@@ -41,8 +41,12 @@ pub fn clean(net: &mut Net, params: &Params) -> (Vec<LogRow>, CleaningSummary) {
     let mut log = Vec::new();
     let mut sum = CleaningSummary::default();
     collapse_roundabouts(net, params, &mut log, &mut sum);
-    merge_twins(net, params, &mut log, &mut sum);
-    remove_sliproads(net, params, &mut log, &mut sum);
+    if params.variant == GraphVariant::Vehicular {
+        // pedestrian keeps twins (each carriageway side is a distinct walking
+        // space) and slip roads are irrelevant to foot movement
+        merge_twins(net, params, &mut log, &mut sum);
+        remove_sliproads(net, params, &mut log, &mut sum);
+    }
     trim_stubs(net, params, &mut log, &mut sum);
     consolidate_junctions(net, params, &mut log, &mut sum);
     net.merge_degree2();

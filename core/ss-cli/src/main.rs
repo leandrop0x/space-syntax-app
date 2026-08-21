@@ -166,8 +166,8 @@ fn main() {
                 res.summary.private_excluded_share * 100.0
             );
 
-            export::write_csv(&outdir.join("results_vehicular.csv"), &res.segs, &res.analysis, &res.in_study).unwrap();
-            export::write_geojson(&outdir.join("results_vehicular.geojson"), &res.segs, &res.analysis, &res.in_study, res.zone).unwrap();
+            export::write_csv(&outdir.join("results_vehicular.csv"), &res.segs, &res.analysis, &res.in_study, "vehicular").unwrap();
+            export::write_geojson(&outdir.join("results_vehicular.geojson"), &res.segs, &res.analysis, &res.in_study, res.zone, "vehicular").unwrap();
             export::write_summary(&outdir.join("summary_stats.csv"), &res.analysis, &res.in_study).unwrap();
             export::write_cleaning_log(&outdir.join("cleaning_log.csv"), &res.log).unwrap();
             export::write_manifest(

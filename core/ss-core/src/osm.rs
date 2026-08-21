@@ -1,11 +1,19 @@
 //! Network selection from a raw OSM extract — spec §4 (vehicular graph, v1).
 
-use crate::model::{Params, RawWay, Tags};
+use crate::model::{GraphVariant, Params, RawWay, Tags};
 
 const INCLUDE: &[&str] = &[
     "motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
     "living_street", "motorway_link", "trunk_link", "primary_link", "secondary_link",
     "tertiary_link",
+];
+
+/// Pedestrian network (spec v1.1): walkable streets + dedicated foot
+/// infrastructure; no motorways, trunk only with explicit foot access.
+const INCLUDE_PED: &[&str] = &[
+    "primary", "secondary", "tertiary", "unclassified", "residential", "living_street",
+    "primary_link", "secondary_link", "tertiary_link", "pedestrian", "footway", "path",
+    "steps", "track", "service",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,13 +44,20 @@ pub fn classify(way: &RawWay, params: &Params) -> Selection {
     if tag(&way.tags, "area") == Some("yes") {
         return Selection::ExcludedOther;
     }
+    let ped = params.variant == GraphVariant::Pedestrian;
     let included_class = if hw == "service" {
         // §4: service only when untyped or alley
         matches!(tag(&way.tags, "service"), None | Some("alley"))
+    } else if ped {
+        INCLUDE_PED.contains(&hw)
+            || (hw == "trunk" || hw == "trunk_link") && tag(&way.tags, "foot") == Some("yes")
     } else {
         INCLUDE.contains(&hw)
     };
     if !included_class {
+        return Selection::ExcludedOther;
+    }
+    if ped && matches!(tag(&way.tags, "foot"), Some("no") | Some("private")) {
         return Selection::ExcludedOther;
     }
     if is_private(&way.tags) && !params.include_private_roads {

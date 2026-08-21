@@ -261,6 +261,61 @@ mod tests {
         }
     }
 
+    /// Pedestrian variant: footways included, twins kept (spec v1.1).
+    #[test]
+    fn pedestrian_variant_selection_and_twins() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        // twin pair (as in twin fixture) + a footway spur
+        let a1 = add_node(0.0, -10.0, &mut nodes);
+        let a2 = add_node(300.0, -10.0, &mut nodes);
+        let b1 = add_node(300.0, 10.0, &mut nodes);
+        let b2 = add_node(0.0, 10.0, &mut nodes);
+        let c1 = add_node(0.0, -200.0, &mut nodes);
+        let c2 = add_node(0.0, 200.0, &mut nodes);
+        let c3 = add_node(300.0, -200.0, &mut nodes);
+        let c4 = add_node(300.0, 200.0, &mut nodes);
+        let f1 = add_node(150.0, 200.0, &mut nodes); // footway endpoint
+        let ways = vec![
+            RawWay { id: 10, nodes: vec![a1, a2], tags: tags(&[("highway", "primary"), ("name", "Avenue"), ("oneway", "yes")]) },
+            RawWay { id: 11, nodes: vec![b1, b2], tags: tags(&[("highway", "primary"), ("name", "Avenue"), ("oneway", "yes")]) },
+            RawWay { id: 12, nodes: vec![c1, a1, b2, c2], tags: tags(&[("highway", "residential"), ("name", "West Cross")]) },
+            RawWay { id: 13, nodes: vec![c3, a2, b1, c4], tags: tags(&[("highway", "residential"), ("name", "East Cross")]) },
+            RawWay { id: 14, nodes: vec![c2, f1], tags: tags(&[("highway", "footway")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 800.0,
+            nodes, ways,
+        };
+        let mut cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            radii: vec![500.0], include_rn: false, gates: vec![],
+            params: Params::default(),
+        };
+        // vehicular: footway out, twins merged
+        let veh = run_study(&ex, &cfg);
+        assert_eq!(veh.summary.twin_pairs_merged, 1);
+        assert!(veh.segs.iter().all(|s| !s.way_ids.contains(&14)), "footway absent for vehicles");
+
+        cfg.params.variant = model::GraphVariant::Pedestrian;
+        let ped = run_study(&ex, &cfg);
+        assert_eq!(ped.summary.twin_pairs_merged, 0, "twins kept for pedestrians");
+        assert!(ped.segs.iter().any(|s| s.way_ids.contains(&14)), "footway included");
+        // both carriageways survive as distinct segments
+        let avenues = ped.segs.iter().filter(|s| s.name.as_deref() == Some("Avenue")).count();
+        assert!(avenues >= 2, "both twin sides present, got {avenues}");
+    }
+
     /// Gate fixture: a straight street A--B--C; a gate on the B-C span must
     /// sever reachability across it (spec: manual unlink semantics).
     #[test]

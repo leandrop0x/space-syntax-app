@@ -19,6 +19,7 @@ pub fn write_csv(
     segs: &[Segment],
     out: &AnalysisOutput,
     in_study: &[bool],
+    variant: &str,
 ) -> std::io::Result<()> {
     let mut s = String::new();
     let mut head =
@@ -34,8 +35,8 @@ pub fn write_csv(
         let (a, b) = (seg.poly[0], *seg.poly.last().unwrap());
         write!(
             s,
-            "{},{},vehicular,{},{:.1},{:.2},{:.2},{:.2},{:.2}",
-            seg.id, ids, in_study[i], seg.len, a.x, a.y, b.x, b.y
+            "{},{},{},{},{:.1},{:.2},{:.2},{:.2},{:.2}",
+            seg.id, ids, variant, in_study[i], seg.len, a.x, a.y, b.x, b.y
         )
         .unwrap();
         for rr in &out.per_radius {
@@ -54,6 +55,7 @@ pub fn write_geojson(
     out: &AnalysisOutput,
     in_study: &[bool],
     zone: UtmZone,
+    variant: &str,
 ) -> std::io::Result<()> {
     let features: Vec<Value> = segs
         .iter()
@@ -86,7 +88,7 @@ pub fn write_geojson(
         })
         .collect();
     let fc = json!({"type": "FeatureCollection",
-        "name": "ss_results_vehicular",
+        "name": format!("ss_results_{variant}"),
         "crs_note": format!("coordinates WGS84; analysis in EPSG:{}", zone.epsg()),
         "attribution": "(c) OpenStreetMap contributors, ODbL 1.0",
         "features": features});
