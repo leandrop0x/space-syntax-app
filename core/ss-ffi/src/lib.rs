@@ -140,6 +140,8 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
         "stage": "load",
         "counts": {"edges": edges, "network_km": (km * 10.0).round() / 10.0,
                     "private_excluded_pct": (summary.private_excluded_share * 1000.0).round() / 10.0},
+        "source": extract.source,
+        "timestamp": extract.timestamp,
         "epsg": build.epsg,
         "network": network_coords(&net, zone),
     })

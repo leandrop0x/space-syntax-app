@@ -6,6 +6,7 @@
 
 import 'dart:io';
 import 'dart:math' as math;
+import '../export_share.dart';
 import 'package:flutter/material.dart';
 import '../mercator.dart' as merc;
 import '../models.dart';
@@ -160,6 +161,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
                   () => setState(() => showNames = !showNames)),
               const SizedBox(width: 8),
               _gateButton(),
+              const SizedBox(width: 8),
+              _shareButton(),
             ]),
           ),
           const SizedBox(height: 8),
@@ -223,6 +226,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
                     () => setState(() => showNames = !showNames)),
                 const SizedBox(width: 8),
                 _gateButton(),
+                const SizedBox(width: 8),
+                _shareButton(),
               ]),
               const SizedBox(height: 16),
               SizedBox(width: double.infinity, child: Center(child: _segmented())),
@@ -276,6 +281,17 @@ class _ResultsScreenState extends State<ResultsScreen> {
       ]),
     );
   }
+
+  Widget _shareButton() => _circleButton(Icons.ios_share, () async {
+        try {
+          final docs = '${Directory.systemTemp.parent.path}/Documents';
+          await shareExportBundle(docs, widget.place.replaceAll(RegExp(r'[^0-9.]'), '_'));
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+          }
+        }
+      });
 
   Widget _gateButton() => InkWell(
         onTap: () => setState(() => gateMode = !gateMode),

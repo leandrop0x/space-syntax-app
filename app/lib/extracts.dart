@@ -35,12 +35,20 @@ Future<String?> fetchStaticExtract({
   final ways = <int, Map<String, dynamic>>{};
   String timestamp = 'unknown';
   String source = 'static-extracts';
+  var done = 0;
+  var nonEmpty = 0;
   try {
-    var done = 0;
     Future<bool> one(String name) async {
       try {
         final req = await client.getUrl(Uri.parse('$_base/$name.json.gz'));
         final resp = await req.close();
+        if (resp.statusCode == 404) {
+          // No file for this cell = genuinely empty area (sea, lake, out of
+          // coverage edge). Not an error — skip it.
+          await resp.drain<void>();
+          done++;
+          return true;
+        }
         if (resp.statusCode != 200) return false;
         final bytes = <int>[];
         await for (final c in resp) {
@@ -56,6 +64,7 @@ Future<String?> fetchStaticExtract({
         for (final w in (v['ways'] as List)) {
           ways[(w['id'] as num).toInt()] = w as Map<String, dynamic>;
         }
+        nonEmpty++;
         done++;
         onStatus?.call('Downloading pre-built network ($done/${names.length})…');
         return true;
@@ -73,7 +82,8 @@ Future<String?> fetchStaticExtract({
   } finally {
     client.close();
   }
-  if (ways.isEmpty) return null;
+  // All-empty means we are fully outside coverage -> let Overpass handle it.
+  if (nonEmpty == 0 || ways.isEmpty) return null;
   return jsonEncode({
     'source': source,
     'timestamp': timestamp,

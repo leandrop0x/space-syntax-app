@@ -180,11 +180,12 @@ class _PipelineScreenState extends State<PipelineScreen> {
               widget.params.cfgJson(widget.gates), widget.extract);
           _check(out);
           final pv = await _parsePreviewBg(out, la, lo);
+          final hdr = jsonDecode(out) as Map<String, dynamic>;
           setState(() {
             preview = pv;
             previewIsCleaned = false;
             note[0] =
-                '${pv.counts['edges']} raw links - ${pv.counts['network_km']} km - private excluded ${pv.counts['private_excluded_pct']}%';
+                '${pv.counts['edges']} raw links - ${pv.counts['network_km']} km - ${hdr['source'] ?? '?'} @ ${(hdr['timestamp'] ?? '').toString().split('T').first}';
           });
         case 1:
           final out = await engine.stageClean();
