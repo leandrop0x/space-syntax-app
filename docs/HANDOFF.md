@@ -402,7 +402,12 @@ updated). Contents: everything in build 10 PLUS the cleanup editor
 (link/extend/unlink/gate, corrections persisted+replayed+audit-logged),
 original-vs-cleaned flick toggle, satellite+labels on cleanup views, and
 route tracing / angular depth (spec §8.5, ss_route). 19/19 engine tests.
-Upload blocked again by the locked/asleep Mac session: xcodebuild
+UPLOAD STARTED 2026-08-22 ~06:0x via osascript Organizer drive (session was
+reachable again: Xcode window count 1, Distribute App -> Distribute clicked on
+the 1.0.0 (11) row; progress sheet observed). NOTE screencapture still fails
+("could not create image from display") even when GUI scripting works, so it
+is NOT a reliable liveness probe — use `osascript ... count of windows`.
+Previously blocked by the locked/asleep session: xcodebuild
 -exportArchive fails "No Accounts / no iOS Distribution certificate" (the
 distribution cert is created on demand by the Xcode GUI), and Xcode reports
 0 windows so the osascript Organizer route cannot run either. screencapture
