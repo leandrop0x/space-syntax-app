@@ -4,5 +4,5 @@
 // this both survives dead-stripping and lands them in the dyld export trie
 // where dlsym(RTLD_DEFAULT) can find them. Release only — the debug scheme
 // runs app code from an unstripped side dylib and must keep its own exports.
-OTHER_LDFLAGS = $(inherited) -force_load "$(SRCROOT)/../../core/target/ss-ios/$(PLATFORM_NAME)/libss_ffi.a" -Wl,-exported_symbol,_ss_run_study -Wl,-exported_symbol,_ss_free_string -Wl,-exported_symbol,_ss_stage_load -Wl,-exported_symbol,_ss_stage_clean -Wl,-exported_symbol,_ss_stage_analyze -Wl,-exported_symbol,_ss_stage_normalize -Wl,-exported_symbol,_ss_stage_free
+OTHER_LDFLAGS = $(inherited) -force_load "$(SRCROOT)/../../core/target/ss-ios/$(PLATFORM_NAME)/libss_ffi.a" -Wl,-exported_symbol,_ss_run_study -Wl,-exported_symbol,_ss_free_string -Wl,-exported_symbol,_ss_stage_load -Wl,-exported_symbol,_ss_stage_clean -Wl,-exported_symbol,_ss_stage_analyze -Wl,-exported_symbol,_ss_stage_analyze_chunk -Wl,-exported_symbol,_ss_stage_normalize -Wl,-exported_symbol,_ss_stage_free
 STRIP_STYLE = non-global
