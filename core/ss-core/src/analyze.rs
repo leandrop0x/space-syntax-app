@@ -242,11 +242,11 @@ pub fn finalize(acc: Acc, radii: &[f64], n: usize) -> AnalysisOutput {
     for (ri, &r) in radii.iter().enumerate() {
         let node_count = acc.nc[ri * n..(ri + 1) * n].to_vec();
         let total_depth = acc.td[ri * n..(ri + 1) * n].to_vec();
-        let mut choice = acc.ch[ri * n..(ri + 1) * n].to_vec();
-        // each unordered pair was counted from both origins
-        for c in choice.iter_mut() {
-            *c /= 2.0;
-        }
+        let choice = acc.ch[ri * n..(ri + 1) * n].to_vec();
+        // NO halving: salalib's unweighted segment choice keeps both ordered
+        // directions (segmtulip.cpp ~:686 — "drop the divide by 2"; HYT 2012
+        // normalises by (n-1)(n-2), not (n-1)(n-2)/2). Each unordered pair
+        // therefore counts twice, matching the oracle.
         out.push(RadiusResult { radius: r, node_count, total_depth, choice });
     }
     AnalysisOutput { per_radius: out }

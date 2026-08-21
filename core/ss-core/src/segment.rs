@@ -61,11 +61,16 @@ fn departure_bearing(poly: &[Pt], end: u8, len: f64) -> f64 {
     }
 }
 
-/// Tulip discretization: bins/2 steps across 180 degrees; cost normalized so 90 deg = 1.
+/// Tulip discretization, mirroring salalib exactly (segmtulip.cpp): the
+/// working bin count is bins/2 + 1 (semicircle + 1); depth per turn is
+/// floor(x * working_bins * 0.5) with x = theta/90, and salalib converts
+/// depth back to angle dividing by (working_bins - 1) * 0.5. For 1024 bins:
+/// cost = floor(x * 256.5) / 256. Note the deliberate 256.5-in / 256-out
+/// asymmetry — it is the oracle's convention, not a bug here.
 pub fn tulip_cost(theta_deg: f64, bins: u32) -> f64 {
-    let steps = (bins / 2) as f64;
-    let disc = (theta_deg / 180.0 * steps).round();
-    disc * (180.0 / steps) / 90.0
+    let t = (bins / 2 + 1) as f64;
+    let x = theta_deg / 90.0;
+    (x * t * 0.5).floor() / ((t - 1.0) * 0.5)
 }
 
 pub fn build(net: &Net, params: &Params) -> SegGraph {
@@ -130,10 +135,11 @@ mod tests {
 
     #[test]
     fn tulip_quantization() {
-        // 1024 bins -> 512 steps over 180 deg, cost step 1/256
+        // 1024 bins -> working bins 513, floor(x*256.5)/256 (salalib exact)
         assert_eq!(tulip_cost(0.0, 1024), 0.0);
         assert!((tulip_cost(90.0, 1024) - 1.0).abs() < 1e-12);
-        assert!((tulip_cost(180.0, 1024) - 2.0).abs() < 1e-12);
+        // U-turn: floor(2*256.5)=513 -> 513/256 (salalib's own asymmetry)
+        assert!((tulip_cost(180.0, 1024) - 513.0 / 256.0).abs() < 1e-12);
         // one step
         let one = tulip_cost(180.0 / 512.0, 1024);
         assert!((one - 1.0 / 256.0).abs() < 1e-12);
