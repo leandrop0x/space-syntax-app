@@ -57,9 +57,10 @@ class _StudiesScreenState extends State<StudiesScreen> {
   }
 
   Future<void> _open(Map<String, dynamic> m) async {
-    final out = File('${m['_dir']}/engine_out.json').readAsStringSync();
     final lat = (m['lat'] as num).toDouble(), lon = (m['lon'] as num).toDouble();
-    final results = StudyResults.parse(out, lat, lon);
+    // read + decode off the UI thread: big studies are 25-100 MB of JSON
+    final path = '${m['_dir']}/engine_out.json';
+    final results = await parseStudyFileBg(path, lat, lon);
     if (!mounted) return;
     Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => ResultsScreen(
@@ -80,7 +81,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
                 final o = await runFullPipeline(p, extract, gates,
                     onProgress: onProgress);
                 File('${m['_dir']}/engine_out.json').writeAsStringSync(o);
-                return StudyResults.parse(o, lat, lon);
+                return parseResultsBg(o, lat, lon);
               },
             )));
   }

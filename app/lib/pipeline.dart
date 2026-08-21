@@ -13,6 +13,7 @@ import 'dart:math' as math;
 import 'dart:ui' show Offset;
 
 import 'package:flutter/material.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'engine.dart' as engine;
 import 'mercator.dart' as merc;
 import 'models.dart';
@@ -144,8 +145,19 @@ Future<Map<String, dynamic>> _parseCountsBg(String payload) =>
       return (v['counts'] as Map<String, dynamic>?) ?? {};
     });
 
-Future<StudyResults> _parseResultsBg(String payload, double lat, double lon) =>
+/// Public: heavy JSON decode off the UI thread (watchdog safety - a 26 MB+
+/// engine payload decoded on the main thread freezes the app long enough
+/// for iOS to kill it on big studies).
+Future<StudyResults> parseResultsBg(String payload, double lat, double lon) =>
     Isolate.run(() => StudyResults.parse(payload, lat, lon));
+
+/// Read AND decode a saved study fully off the UI thread (file read of a
+/// 100 MB study also blocks long enough to matter).
+Future<StudyResults> parseStudyFileBg(String path, double lat, double lon) =>
+    Isolate.run(() {
+      final s = File(path).readAsStringSync();
+      return StudyResults.parse(s, lat, lon);
+    });
 
 enum _St { idle, running, done, failed }
 
@@ -200,6 +212,9 @@ class _PipelineScreenState extends State<PipelineScreen> {
   }
 
   Future<void> _runStage(int i) async {
+    // hold the screen awake: iOS suspends (and then kills) backgrounded apps
+    // mid-analysis - the likeliest cause of unexplained field crashes
+    WakelockPlus.enable();
     setState(() {
       st[i] = _St.running;
       error = null;
@@ -297,7 +312,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
           final out = await engine.stageNormalize(
               jsonEncode({'export_dir': '${widget.params.docs}/export_latest'}));
           _check(out);
-          final res = await _parseResultsBg(out, la, lo);
+          final res = await parseResultsBg(out, la, lo);
           finalPayload = out;
           saveStudy(widget.params, widget.gates, out);
           await engine.stageFree();
@@ -312,7 +327,17 @@ class _PipelineScreenState extends State<PipelineScreen> {
         st[i] = _St.failed;
         error = '$e';
       });
+    } finally {
+      if (!st.contains(_St.running)) {
+        WakelockPlus.disable();
+      }
     }
+  }
+
+  @override
+  void dispose() {
+    WakelockPlus.disable();
+    super.dispose();
   }
 
   void _check(String out) {
@@ -347,7 +372,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
                 final out = await runFullPipeline(p, widget.extract, g,
                     onProgress: onProgress);
                 saveStudy(p, g, out);
-                return _parseResultsBg(out, p.lat, p.lon);
+                return parseResultsBg(out, p.lat, p.lon);
               },
             )));
   }

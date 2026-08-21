@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import '../export_share.dart';
 import 'package:flutter/material.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import '../mercator.dart' as merc;
 import '../models.dart';
 import '../tiles.dart';
@@ -54,6 +55,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
   Future<void> _rerun() async {
     if (widget.onRerun == null) return;
+    WakelockPlus.enable(); // gate reruns run minutes on big studies
     setState(() {
       recomputing = true;
       recomputeProgress = '';
@@ -74,6 +76,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
       }
     } finally {
+      WakelockPlus.disable();
       if (mounted) setState(() => recomputing = false);
     }
   }
