@@ -24,7 +24,8 @@ class ResultsScreen extends StatefulWidget {
   final StudyResults results;
   final String place;
   final List<Map<String, double>> gates;
-  final Future<StudyResults> Function(List<Map<String, double>> gates)? onRerun;
+  final Future<StudyResults> Function(List<Map<String, double>> gates,
+      void Function(int done, int total) onProgress)? onRerun;
   const ResultsScreen(
       {super.key, required this.results, required this.place, this.gates = const [], this.onRerun});
 
@@ -49,15 +50,29 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
   String get key => '${measure}_R$radius';
 
+  String recomputeProgress = '';
+
   Future<void> _rerun() async {
     if (widget.onRerun == null) return;
-    setState(() => recomputing = true);
+    setState(() {
+      recomputing = true;
+      recomputeProgress = '';
+    });
     try {
-      final r = await widget.onRerun!(gates);
+      final r = await widget.onRerun!(gates, (done, total) {
+        if (mounted && total > 0) {
+          setState(() => recomputeProgress =
+              '$done / $total origins - ${(100 * done / total).round()}%');
+        }
+      });
       setState(() {
         res = r;
         selected = null;
       });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      }
     } finally {
       if (mounted) setState(() => recomputing = false);
     }
@@ -282,16 +297,27 @@ class _ResultsScreenState extends State<ResultsScreen> {
     );
   }
 
-  Widget _shareButton() => _circleButton(Icons.ios_share, () async {
-        try {
-          final docs = '${Directory.systemTemp.parent.path}/Documents';
-          await shareExportBundle(docs, widget.place.replaceAll(RegExp(r'[^0-9.]'), '_'));
-        } catch (e) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-          }
-        }
-      });
+  bool _sharing = false;
+
+  Widget _shareButton() => _circleButton(
+      _sharing ? Icons.hourglass_top : Icons.ios_share,
+      _sharing
+          ? () {}
+          : () async {
+              setState(() => _sharing = true);
+              try {
+                final docs = '${Directory.systemTemp.parent.path}/Documents';
+                await shareExportBundle(
+                    docs, widget.place.replaceAll(RegExp(r'[^0-9.]'), '_'));
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text('$e')));
+                }
+              } finally {
+                if (mounted) setState(() => _sharing = false);
+              }
+            });
 
   Widget _gateButton() => InkWell(
         onTap: () => setState(() => gateMode = !gateMode),
@@ -333,6 +359,12 @@ class _ResultsScreenState extends State<ResultsScreen> {
               const SizedBox(height: 14),
               Text('Recomputing with ${gates.length} gate${gates.length == 1 ? '' : 's'}…',
                   style: const TextStyle(fontSize: 13.5, color: _dim)),
+              if (recomputeProgress.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(recomputeProgress,
+                    style: const TextStyle(
+                        fontSize: 12.5, fontFamily: 'monospace', color: _text)),
+              ],
             ]),
           ),
         ),

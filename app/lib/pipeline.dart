@@ -51,9 +51,12 @@ class StudyParams {
       });
 }
 
-/// Headless full pipeline (gate re-runs, saved-study re-runs).
+/// Headless full pipeline (gate re-runs, saved-study re-runs). Analysis runs
+/// chunked so callers can show real progress — a silent multi-minute rerun
+/// read as a hang in the field (issue #10).
 Future<String> runFullPipeline(
-    StudyParams p, String extract, List<Map<String, double>> gates) async {
+    StudyParams p, String extract, List<Map<String, double>> gates,
+    {void Function(int done, int total)? onProgress}) async {
   await engine.stageFree();
   void check(String out) {
     final v = jsonDecode(out) as Map<String, dynamic>;
@@ -62,7 +65,18 @@ Future<String> runFullPipeline(
 
   check(await engine.stageLoad(p.cfgJson(gates), extract));
   check(await engine.stageClean());
-  check(await engine.stageAnalyze());
+  var complete = false;
+  var total = 0;
+  while (!complete) {
+    final count = total == 0 ? 400 : math.max(400, total ~/ 60);
+    final out = await engine.stageAnalyzeChunk(jsonEncode({'count': count}));
+    check(out);
+    final v = jsonDecode(out) as Map<String, dynamic>;
+    total = (v['total'] as num).toInt();
+    complete = v['complete'] == true;
+    onProgress?.call((v['done'] as num).toInt(), total);
+  }
+  check(await engine.stageAnalyze()); // sealed - fetches payload only
   final out = await engine.stageNormalize(
       jsonEncode({'export_dir': '${p.docs}/export_latest'}));
   check(out);
@@ -323,10 +337,11 @@ class _PipelineScreenState extends State<PipelineScreen> {
               place:
                   '${widget.params.lat.toStringAsFixed(4)}, ${widget.params.lon.toStringAsFixed(4)}',
               gates: widget.gates,
-              onRerun: (g) async {
+              onRerun: (g, onProgress) async {
                 widget.onGatesSaved?.call(g);
                 final p = widget.params;
-                final out = await runFullPipeline(p, widget.extract, g);
+                final out = await runFullPipeline(p, widget.extract, g,
+                    onProgress: onProgress);
                 saveStudy(p, g, out);
                 return _parseResultsBg(out, p.lat, p.lon);
               },

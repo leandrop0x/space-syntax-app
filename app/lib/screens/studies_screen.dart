@@ -66,7 +66,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
               results: results,
               place: '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}',
               gates: const [],
-              onRerun: (gates) async {
+              onRerun: (gates, onProgress) async {
                 final extract = File('$_docs/extract.json').readAsStringSync();
                 final p = StudyParams(
                   lat: lat,
@@ -77,7 +77,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                   includePrivate: m['include_private'] == true,
                   docs: _docs,
                 );
-                final o = await runFullPipeline(p, extract, gates);
+                final o = await runFullPipeline(p, extract, gates,
+                    onProgress: onProgress);
                 File('${m['_dir']}/engine_out.json').writeAsStringSync(o);
                 return StudyResults.parse(o, lat, lon);
               },
