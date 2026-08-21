@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'engine.dart' as engine;
 import 'mercator.dart' as merc;
 import 'models.dart';
+import 'screens/inspector_screen.dart';
 import 'screens/results_screen.dart';
 
 const _bg = Color(0xFF10141A);
@@ -87,22 +88,35 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String finalPaylo
 class _NetPreview {
   final List<List<Offset>> lines;
   final Map<String, dynamic> counts;
-  _NetPreview(this.lines, this.counts);
+  final List<LineProps> props; // parallel to lines; empty when absent
+  _NetPreview(this.lines, this.counts, this.props);
 }
 
 _NetPreview _parsePreview(String payload, double pinLat, double pinLon) {
   final v = jsonDecode(payload) as Map<String, dynamic>;
   final pinMx = merc.mercX(pinLon), pinMy = merc.mercY(pinLat);
   final lines = <List<Offset>>[];
+  final props = <LineProps>[];
+  final rawProps = v['network_props'] as List? ?? [];
+  var idx = 0;
   for (final line in (v['network'] as List? ?? [])) {
     final pts = <Offset>[];
     for (final c in (line as List)) {
       pts.add(Offset(merc.mercX((c[0] as num).toDouble()) - pinMx,
           merc.mercY((c[1] as num).toDouble()) - pinMy));
     }
-    if (pts.length >= 2) lines.add(pts);
+    if (pts.length >= 2) {
+      lines.add(pts);
+      if (idx < rawProps.length) {
+        final p = rawProps[idx] as Map<String, dynamic>;
+        props.add(LineProps(p['n'] as String?, (p['h'] ?? '') as String,
+            ((p['l'] ?? 0) as num).toDouble()));
+      }
+    }
+    idx++;
   }
-  return _NetPreview(lines, (v['counts'] as Map<String, dynamic>?) ?? {});
+  return _NetPreview(
+      lines, (v['counts'] as Map<String, dynamic>?) ?? {}, props);
 }
 
 // Top-level isolate wrappers: closures created here capture a clean context
@@ -280,6 +294,19 @@ class _PipelineScreenState extends State<PipelineScreen> {
     if (v['error'] != null) throw Exception('engine: ${v['error']}');
   }
 
+  void _openInspector() {
+    final pv = preview;
+    if (pv == null || !previewIsCleaned) return;
+    Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => InspectorScreen(
+              lines: pv.lines,
+              props: pv.props,
+              summary: note[1],
+              pinLat: widget.params.lat,
+              pinLon: widget.params.lon,
+            )));
+  }
+
   void _openResults() {
     if (results == null) return;
     Navigator.of(context).push(MaterialPageRoute(
@@ -353,15 +380,45 @@ class _PipelineScreenState extends State<PipelineScreen> {
                     ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(16),
-                      child: preview == null
-                          ? const Center(
-                              child: Text('Network preview appears here after Load',
-                                  style: TextStyle(color: _dim, fontSize: 13)))
-                          : CustomPaint(
-                              painter: _PreviewPainter(
-                                  preview!.lines, previewIsCleaned, ncLive, ncCuts, anDone),
-                              size: Size.infinite,
+                      child: Stack(children: [
+                        Positioned.fill(
+                          child: preview == null
+                              ? const Center(
+                                  child: Text('Network preview appears here after Load',
+                                      style: TextStyle(color: _dim, fontSize: 13)))
+                              : CustomPaint(
+                                  painter: _PreviewPainter(
+                                      preview!.lines, previewIsCleaned, ncLive, ncCuts, anDone),
+                                  size: Size.infinite,
+                                ),
+                        ),
+                        if (previewIsCleaned)
+                          Positioned(
+                            right: 10,
+                            top: 10,
+                            child: InkWell(
+                              onTap: _openInspector,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: _surface.withValues(alpha: 0.92),
+                                  border: Border.all(color: _border),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                                  Icon(Icons.search, size: 14, color: Color(0xFFB8C2CE)),
+                                  SizedBox(width: 6),
+                                  Text('Inspect',
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFFB8C2CE))),
+                                ]),
+                              ),
                             ),
+                          ),
+                      ]),
                     ),
                   ),
                 ),

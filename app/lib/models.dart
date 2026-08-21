@@ -8,6 +8,15 @@ import 'dart:ui';
 
 import 'mercator.dart' as merc;
 
+/// Per-line properties of the cleaned network (engine `network_props`),
+/// parallel to the preview line array. Used by the inspector.
+class LineProps {
+  final String? name;
+  final String highway;
+  final double lengthM;
+  LineProps(this.name, this.highway, this.lengthM);
+}
+
 class GateMarker {
   final Offset pt; // local metres
   final double lat, lon;
