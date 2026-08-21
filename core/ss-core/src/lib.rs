@@ -58,7 +58,7 @@ pub struct StudyResult {
 /// Sever the network at the street point nearest each gate (max snap 50 m).
 /// The edge is split into two disconnected halves at that point — the exact
 /// analytical meaning of a depthmapX unlink placed by hand.
-fn apply_gates(
+pub fn apply_gates(
     net: &mut graph::Net,
     gates: &[Gate],
     zone: UtmZone,

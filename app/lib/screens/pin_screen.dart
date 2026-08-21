@@ -9,10 +9,9 @@ import 'package:flutter/material.dart';
 import '../tiles.dart';
 import 'pin_map.dart';
 import '../engine.dart';
-import '../models.dart';
 import '../extracts.dart';
+import '../pipeline.dart';
 import '../overpass.dart';
-import 'results_screen.dart';
 
 const _bg = Color(0xFF10141A);
 const _surface = Color(0xFF161B22);
@@ -79,36 +78,6 @@ class _PinScreenState extends State<PinScreen> {
         .writeAsStringSync(jsonEncode(gates));
   }
 
-  Future<StudyResults> _analyse(double lat, double lon, String extract,
-      List<Map<String, double>> gates) async {
-    final docs = '${Directory.systemTemp.parent.path}/Documents';
-    final out = await runStudy(
-      jsonEncode({
-        'pin_lat': lat,
-        'pin_lon': lon,
-        'study_radius_m': studyM,
-        'radii': radii,
-        'include_rn': true,
-        'include_private_roads': includePrivate,
-        'gates': gates,
-        'export_dir': '$docs/export_latest',
-      }),
-      extract,
-    );
-    // Persist for the Studies library: engine output + meta, instant reopen.
-    final id = '${lat.toStringAsFixed(4)}_${lon.toStringAsFixed(4)}';
-    final dir = Directory('$docs/studies/$id')..createSync(recursive: true);
-    File('${dir.path}/engine_out.json').writeAsStringSync(out);
-    File('${dir.path}/meta.json').writeAsStringSync(jsonEncode({
-      'lat': lat,
-      'lon': lon,
-      'study_m': studyM,
-      'include_private': includePrivate,
-      'gates': gates.length,
-      'saved': DateTime.now().toIso8601String(),
-    }));
-    return StudyResults.parse(out, lat, lon);
-  }
 
   Future<void> _run() async {
     final lat = double.tryParse(latCtl.text), lon = double.tryParse(lonCtl.text);
@@ -170,19 +139,24 @@ class _PinScreenState extends State<PinScreen> {
         }
         cache.writeAsStringSync(extract);
       }
-      setState(() => status = 'Cleaning network & running angular analysis…');
       final gates = _loadGates();
-      final results = await _analyse(lat, lon, extract, gates);
+      final autoRun = File('${Directory.systemTemp.parent.path}/Documents/ss_autorun').existsSync();
       if (!mounted) return;
       Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => ResultsScreen(
-              results: results,
-              place: '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}',
-              gates: gates,
-              onRerun: (g) {
-                _saveGates(g);
-                return _analyse(lat, lon, extract, g);
-              })));
+          builder: (_) => PipelineScreen(
+                params: StudyParams(
+                  lat: lat,
+                  lon: lon,
+                  studyM: studyM,
+                  radii: radii,
+                  includePrivate: includePrivate,
+                  docs: '${Directory.systemTemp.parent.path}/Documents',
+                ),
+                extract: extract,
+                gates: gates,
+                onGatesSaved: _saveGates,
+                autoRun: autoRun,
+              )));
     } catch (e) {
       // ignore: avoid_print
       print('foreground: run failed: $e');

@@ -8,6 +8,8 @@ import 'dart:isolate';
 import 'package:ffi/ffi.dart';
 
 typedef _RunNative = Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>);
+typedef _Arg1Native = Pointer<Utf8> Function(Pointer<Utf8>);
+typedef _Arg0Native = Pointer<Utf8> Function();
 typedef _FreeNative = Void Function(Pointer<Utf8>);
 typedef _FreeDart = void Function(Pointer<Utf8>);
 
@@ -57,3 +59,54 @@ String _runSync(String configJson, String extractJson) {
 Future<String> runStudy(String configJson, String extractJson) {
   return Isolate.run(() => _runSync(configJson, extractJson));
 }
+
+String _call2Sync(String name, String a, String b) {
+  final lib = _open();
+  final f = lib.lookupFunction<_RunNative, _RunNative>(name);
+  final free = lib.lookupFunction<_FreeNative, _FreeDart>('ss_free_string');
+  final pa = a.toNativeUtf8();
+  final pb = b.toNativeUtf8();
+  try {
+    final out = f(pa, pb);
+    final s = out.toDartString();
+    free(out);
+    return s;
+  } finally {
+    malloc.free(pa);
+    malloc.free(pb);
+  }
+}
+
+String _call1Sync(String name, String a) {
+  final lib = _open();
+  final f = lib.lookupFunction<_Arg1Native, _Arg1Native>(name);
+  final free = lib.lookupFunction<_FreeNative, _FreeDart>('ss_free_string');
+  final pa = a.toNativeUtf8();
+  try {
+    final out = f(pa);
+    final s = out.toDartString();
+    free(out);
+    return s;
+  } finally {
+    malloc.free(pa);
+  }
+}
+
+String _call0Sync(String name) {
+  final lib = _open();
+  final f = lib.lookupFunction<_Arg0Native, _Arg0Native>(name);
+  final free = lib.lookupFunction<_FreeNative, _FreeDart>('ss_free_string');
+  final out = f();
+  final s = out.toDartString();
+  free(out);
+  return s;
+}
+
+// Staged pipeline (engine-side session; call in order; free when done).
+Future<String> stageLoad(String cfgJson, String extractJson) =>
+    Isolate.run(() => _call2Sync('ss_stage_load', cfgJson, extractJson));
+Future<String> stageClean() => Isolate.run(() => _call0Sync('ss_stage_clean'));
+Future<String> stageAnalyze() => Isolate.run(() => _call0Sync('ss_stage_analyze'));
+Future<String> stageNormalize(String optsJson) =>
+    Isolate.run(() => _call1Sync('ss_stage_normalize', optsJson));
+Future<String> stageFree() => Isolate.run(() => _call0Sync('ss_stage_free'));

@@ -3,7 +3,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import '../engine.dart' as engine;
+import '../pipeline.dart';
 import '../models.dart';
 import 'onboarding_screen.dart';
 import 'pin_screen.dart';
@@ -66,20 +66,17 @@ class _StudiesScreenState extends State<StudiesScreen> {
               place: '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}',
               gates: const [],
               onRerun: (gates) async {
-                final extract = File('$_docs/extract.json');
-                final o = await engine.runStudy(
-                  jsonEncode({
-                    'pin_lat': lat,
-                    'pin_lon': lon,
-                    'study_radius_m': (m['study_m'] as num?)?.toDouble() ?? 2000.0,
-                    'radii': [400.0, 800.0, 1200.0, 1500.0, 2000.0, 2500.0, 3000.0, 5000.0],
-                    'include_rn': true,
-                    'include_private_roads': m['include_private'] == true,
-                    'gates': gates,
-                    'export_dir': '$_docs/export_latest',
-                  }),
-                  extract.readAsStringSync(),
+                final extract = File('$_docs/extract.json').readAsStringSync();
+                final p = StudyParams(
+                  lat: lat,
+                  lon: lon,
+                  studyM: (m['study_m'] as num?)?.toDouble() ?? 2000.0,
+                  radii: ((m['radii'] as List?)?.map((r) => (r as num).toDouble()).toList()) ??
+                      [400.0, 800.0, 1200.0, 2000.0],
+                  includePrivate: m['include_private'] == true,
+                  docs: _docs,
                 );
+                final o = await runFullPipeline(p, extract, gates);
                 File('${m['_dir']}/engine_out.json').writeAsStringSync(o);
                 return StudyResults.parse(o, lat, lon);
               },

@@ -1,134 +1,350 @@
-//! C ABI for the app shell (Dart FFI). One entry point, JSON in / JSON out:
-//! keeps the bridge dependency-free and the contract inspectable.
+//! C ABI for the app shell (Dart FFI). JSON in / JSON out.
 //!
-//! Contract:
-//!   ss_run_study(config_json, extract_json) -> heap CString with a JSON object:
-//!     { "segments": [...GeoJSON-like features with all measures...],
-//!       "summary": {...}, "cleaning": {...}, "manifest_fragment": {...} }
-//!   Caller must free the returned pointer with ss_free_string.
-//!   On error, returns {"error": "..."} (never a null pointer).
+//! Two modes:
+//!  - ss_run_study(cfg, extract): original single-shot pipeline (compat/tests).
+//!  - staged pipeline with engine-side session state, matching the app's
+//!    4-stage UX and keeping per-stage memory peaks low:
+//!      ss_stage_load(cfg, extract) -> raw network preview + counts
+//!      ss_stage_clean()            -> cleaning summary + cleaned network
+//!      ss_stage_analyze()          -> raw angular measures (NC/TD/CH)
+//!      ss_stage_normalize(opts)    -> full results payload (+ export_dir)
+//!      ss_stage_free()
+//!
+//! Every entry point traps Rust panics and returns {"error": "engine panic:
+//! ..."} instead of aborting the process — a crash becomes a readable message.
 
-use ss_core::analyze::{nach, nain};
+use ss_core::analyze::{nach, nain, AnalysisOutput};
 use ss_core::export::radius_label;
-use ss_core::model::{Extract, Gate};
-use ss_core::{run_study, StudyConfig};
+use ss_core::geo::UtmZone;
+use ss_core::graph::{BuildStats, Net};
+use ss_core::model::{CleaningSummary, Extract, Gate, LogRow};
+use ss_core::segment::SegGraph;
+use ss_core::{apply_gates, AppliedGate, StudyConfig};
+use std::cell::RefCell;
 use std::ffi::{c_char, CStr, CString};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Mutex;
 
-fn run_json(config_json: &str, extract_json: &str) -> String {
-    let result = (|| -> Result<String, String> {
-        let cfg_v: serde_json::Value =
-            serde_json::from_str(config_json).map_err(|e| format!("config parse: {e}"))?;
-        let extract: Extract =
-            serde_json::from_str(extract_json).map_err(|e| format!("extract parse: {e}"))?;
-        let mut params = ss_core::model::Params::default();
-        if let Some(b) = cfg_v["include_private_roads"].as_bool() {
-            params.include_private_roads = b;
-        }
-        let gates: Vec<Gate> = cfg_v["gates"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|g| {
-                        Some(Gate { lat: g["lat"].as_f64()?, lon: g["lon"].as_f64()? })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let cfg = StudyConfig {
-            pin_lat: cfg_v["pin_lat"].as_f64().ok_or("pin_lat required")?,
-            pin_lon: cfg_v["pin_lon"].as_f64().ok_or("pin_lon required")?,
-            study_radius_m: cfg_v["study_radius_m"].as_f64().unwrap_or(2000.0),
-            radii: cfg_v["radii"]
-                .as_array()
-                .map(|a| a.iter().filter_map(|v| v.as_f64()).collect())
-                .unwrap_or_else(|| vec![400.0, 800.0, 1200.0]),
-            include_rn: cfg_v["include_rn"].as_bool().unwrap_or(false),
-            gates,
-            params,
-        };
-        let res = run_study(&extract, &cfg);
+thread_local! {
+    static PANIC_MSG: RefCell<String> = const { RefCell::new(String::new()) };
+}
 
-        // Optional on-device bundle export (spec §10) into export_dir.
-        if let Some(dir) = cfg_v["export_dir"].as_str() {
-            use std::path::Path;
-            let d = Path::new(dir);
-            let _ = std::fs::create_dir_all(d);
-            let ex = &res;
-            let _ = ss_core::export::write_csv(
-                &d.join("results_vehicular.csv"), &ex.segs, &ex.analysis, &ex.in_study);
-            let _ = ss_core::export::write_geojson(
-                &d.join("results_vehicular.geojson"), &ex.segs, &ex.analysis, &ex.in_study, ex.zone);
-            let _ = ss_core::export::write_summary(
-                &d.join("summary_stats.csv"), &ex.analysis, &ex.in_study);
-            let _ = ss_core::export::write_cleaning_log(&d.join("cleaning_log.csv"), &ex.log);
-            let _ = ss_core::export::write_manifest(
-                &d.join("manifest.json"),
-                &cfg.params,
-                ex.zone,
-                (cfg.pin_lat, cfg.pin_lon),
-                cfg.study_radius_m,
-                cfg.fetch_radius_m(),
-                &cfg.radii,
-                &ex.summary,
-                &extract.source,
-                &extract.timestamp,
-                ex.segs.len(),
-            );
-            let _ = std::fs::write(
-                d.join("gates.json"),
-                serde_json::to_string_pretty(&cfg.gates).unwrap_or_default(),
-            );
-        }
+fn install_panic_hook() {
+    use std::sync::Once;
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            let msg = info.to_string();
+            PANIC_MSG.with(|m| *m.borrow_mut() = msg);
+        }));
+    });
+}
 
-        let mut features = Vec::with_capacity(res.segs.len());
-        for (i, seg) in res.segs.iter().enumerate() {
-            let coords: Vec<serde_json::Value> = seg
-                .poly
-                .iter()
-                .map(|p| {
-                    let (lat, lon) = res.zone.unproject(*p);
-                    serde_json::json!([lon, lat])
-                })
-                .collect();
-            let mut props = serde_json::Map::new();
-            props.insert("segment_id".into(), seg.id.clone().into());
-            props.insert("name".into(), serde_json::json!(seg.name));
-            props.insert("highway".into(), seg.highway.clone().into());
-            props.insert("length_m".into(), serde_json::json!((seg.len * 10.0).round() / 10.0));
-            props.insert("in_study_area".into(), serde_json::json!(res.in_study[i]));
-            for rr in &res.analysis.per_radius {
-                let l = radius_label(rr.radius);
-                let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
-                props.insert(format!("NC_R{l}"), serde_json::json!(nc));
-                props.insert(format!("TD_R{l}"), serde_json::json!(td));
-                props.insert(format!("CH_R{l}"), serde_json::json!(ch));
-                props.insert(format!("NACH_R{l}"), serde_json::json!(nach(ch, td)));
-                props.insert(format!("NAIN_R{l}"), serde_json::json!(nain(nc, td)));
-            }
-            features.push(serde_json::json!({"props": props, "coords": coords}));
+struct Session {
+    cfg: StudyConfig,
+    zone: UtmZone,
+    build: BuildStats,
+    net: Option<Net>,
+    log: Vec<LogRow>,
+    summary: CleaningSummary,
+    gates_applied: Vec<AppliedGate>,
+    seg: Option<SegGraph>,
+    analysis: Option<AnalysisOutput>,
+    radii: Vec<f64>,
+    source: String,
+    timestamp: String,
+}
+
+static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+
+fn err(e: impl std::fmt::Display) -> String {
+    serde_json::json!({ "error": e.to_string() }).to_string()
+}
+
+fn guarded(f: impl FnOnce() -> Result<String, String>) -> String {
+    install_panic_hook();
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => err(e),
+        Err(_) => {
+            let msg = PANIC_MSG.with(|m| m.borrow().clone());
+            err(format!("engine panic: {msg}"))
         }
-        let gates_out: Vec<serde_json::Value> = res
-            .gates
-            .iter()
-            .map(|g| serde_json::json!({"lat": g.lat, "lon": g.lon, "applied": g.applied}))
-            .collect();
-        let out = serde_json::json!({
-            "epsg": res.build.epsg,
-            "gates": gates_out,
-            "segments": features,
-            "radii": res.analysis.per_radius.iter().map(|r| radius_label(r.radius)).collect::<Vec<_>>(),
-            "cleaning": res.summary,
-            "counts": {"segments": res.segs.len(),
-                        "in_study": res.in_study.iter().filter(|&&b| b).count()},
-        });
-        Ok(out.to_string())
-    })();
-    match result {
-        Ok(s) => s,
-        Err(e) => serde_json::json!({ "error": e }).to_string(),
     }
 }
 
+fn parse_cfg(cfg_v: &serde_json::Value) -> Result<StudyConfig, String> {
+    let mut params = ss_core::model::Params::default();
+    if let Some(b) = cfg_v["include_private_roads"].as_bool() {
+        params.include_private_roads = b;
+    }
+    let gates: Vec<Gate> = cfg_v["gates"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|g| Some(Gate { lat: g["lat"].as_f64()?, lon: g["lon"].as_f64()? }))
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(StudyConfig {
+        pin_lat: cfg_v["pin_lat"].as_f64().ok_or("pin_lat required")?,
+        pin_lon: cfg_v["pin_lon"].as_f64().ok_or("pin_lon required")?,
+        study_radius_m: cfg_v["study_radius_m"].as_f64().unwrap_or(2000.0),
+        radii: cfg_v["radii"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_f64()).collect())
+            .unwrap_or_else(|| vec![400.0, 800.0, 1200.0]),
+        include_rn: cfg_v["include_rn"].as_bool().unwrap_or(false),
+        gates,
+        params,
+    })
+}
+
+/// Compact network geometry for stage previews: [[ [lon,lat], ... ], ...]
+fn network_coords(net: &Net, zone: UtmZone) -> serde_json::Value {
+    let mut lines = Vec::new();
+    for (_, e) in net.alive_edges() {
+        let coords: Vec<serde_json::Value> = e
+            .poly
+            .iter()
+            .map(|p| {
+                let (lat, lon) = zone.unproject(*p);
+                serde_json::json!([(lon * 1e6).round() / 1e6, (lat * 1e6).round() / 1e6])
+            })
+            .collect();
+        lines.push(serde_json::Value::Array(coords));
+    }
+    serde_json::Value::Array(lines)
+}
+
+fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
+    let cfg_v: serde_json::Value =
+        serde_json::from_str(cfg_json).map_err(|e| format!("config parse: {e}"))?;
+    let extract: Extract =
+        serde_json::from_str(extract_json).map_err(|e| format!("extract parse: {e}"))?;
+    let cfg = parse_cfg(&cfg_v)?;
+    let zone = UtmZone::for_pin(cfg.pin_lat, cfg.pin_lon);
+    let (net, build) = Net::from_extract(&extract, &cfg.params, zone);
+    let mut summary = CleaningSummary::default();
+    let total = build.included_len_m + build.private_excluded_len_m;
+    summary.private_excluded_share =
+        if total > 0.0 { build.private_excluded_len_m / total } else { 0.0 };
+    let mut radii = cfg.radii.clone();
+    radii.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    if cfg.include_rn {
+        radii.push(f64::INFINITY);
+    }
+    let edges = net.alive_edges().count();
+    let km = net.alive_edges().map(|(_, e)| e.len()).sum::<f64>() / 1000.0;
+    let out = serde_json::json!({
+        "stage": "load",
+        "counts": {"edges": edges, "network_km": (km * 10.0).round() / 10.0,
+                    "private_excluded_pct": (summary.private_excluded_share * 1000.0).round() / 10.0},
+        "epsg": build.epsg,
+        "network": network_coords(&net, zone),
+    })
+    .to_string();
+    *SESSION.lock().unwrap() = Some(Session {
+        cfg,
+        zone,
+        build,
+        net: Some(net),
+        log: Vec::new(),
+        summary,
+        gates_applied: Vec::new(),
+        seg: None,
+        analysis: None,
+        radii,
+        source: extract.source.clone(),
+        timestamp: extract.timestamp.clone(),
+    });
+    Ok(out)
+}
+
+fn stage_clean() -> Result<String, String> {
+    let mut guard = SESSION.lock().unwrap();
+    let s = guard.as_mut().ok_or("no session: run load first")?;
+    let net = s.net.as_mut().ok_or("no network in session")?;
+    let (log, mut summary) = ss_core::clean::clean(net, &s.cfg.params);
+    summary.private_excluded_share = s.summary.private_excluded_share;
+    s.log = log;
+    s.gates_applied = apply_gates(net, &s.cfg.gates, s.zone, &mut s.log, &mut summary);
+    s.summary = summary;
+    let edges = net.alive_edges().count();
+    let gates_out: Vec<serde_json::Value> = s
+        .gates_applied
+        .iter()
+        .map(|g| serde_json::json!({"lat": g.lat, "lon": g.lon, "applied": g.applied}))
+        .collect();
+    Ok(serde_json::json!({
+        "stage": "clean",
+        "summary": s.summary,
+        "gates": gates_out,
+        "counts": {"edges": edges},
+        "network": network_coords(net, s.zone),
+    })
+    .to_string())
+}
+
+fn seg_features(
+    seg: &SegGraph,
+    analysis: &AnalysisOutput,
+    zone: UtmZone,
+    in_study: &[bool],
+    with_norm: bool,
+) -> Vec<serde_json::Value> {
+    let mut features = Vec::with_capacity(seg.segs.len());
+    for (i, sg) in seg.segs.iter().enumerate() {
+        let coords: Vec<serde_json::Value> = sg
+            .poly
+            .iter()
+            .map(|p| {
+                let (lat, lon) = zone.unproject(*p);
+                serde_json::json!([(lon * 1e6).round() / 1e6, (lat * 1e6).round() / 1e6])
+            })
+            .collect();
+        let mut props = serde_json::Map::new();
+        props.insert("segment_id".into(), sg.id.clone().into());
+        props.insert("name".into(), serde_json::json!(sg.name));
+        props.insert("highway".into(), sg.highway.clone().into());
+        props.insert("length_m".into(), serde_json::json!((sg.len * 10.0).round() / 10.0));
+        props.insert("in_study_area".into(), serde_json::json!(in_study[i]));
+        for rr in &analysis.per_radius {
+            let l = radius_label(rr.radius);
+            let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
+            props.insert(format!("NC_R{l}"), serde_json::json!(nc));
+            props.insert(format!("TD_R{l}"), serde_json::json!((td * 1e6).round() / 1e6));
+            props.insert(format!("CH_R{l}"), serde_json::json!((ch * 1e4).round() / 1e4));
+            if with_norm {
+                props.insert(format!("NACH_R{l}"), serde_json::json!(nach(ch, td)));
+                props.insert(format!("NAIN_R{l}"), serde_json::json!(nain(nc, td)));
+            }
+        }
+        features.push(serde_json::json!({"props": props, "coords": coords}));
+    }
+    features
+}
+
+fn stage_analyze() -> Result<String, String> {
+    let mut guard = SESSION.lock().unwrap();
+    let s = guard.as_mut().ok_or("no session: run load first")?;
+    let net = s.net.as_ref().ok_or("no network: run clean first")?;
+    let seg = ss_core::segment::build(net, &s.cfg.params);
+    let analysis = ss_core::analyze::run(&seg, &s.radii);
+    s.net = None; // free the graph before building payloads
+    let pin = s.zone.project(s.cfg.pin_lat, s.cfg.pin_lon);
+    let in_study = ss_core::export::in_study_flags(&seg.segs, pin, s.cfg.study_radius_m);
+    let radii_labels: Vec<String> =
+        analysis.per_radius.iter().map(|r| radius_label(r.radius)).collect();
+    let out = serde_json::json!({
+        "stage": "analyze",
+        "radii": radii_labels,
+        "counts": {"segments": seg.segs.len(),
+                    "in_study": in_study.iter().filter(|&&b| b).count()},
+        "segments": seg_features(&seg, &analysis, s.zone, &in_study, false),
+    })
+    .to_string();
+    s.seg = Some(seg);
+    s.analysis = Some(analysis);
+    Ok(out)
+}
+
+fn stage_normalize(opts_json: &str) -> Result<String, String> {
+    let mut guard = SESSION.lock().unwrap();
+    let s = guard.as_mut().ok_or("no session: run load first")?;
+    let seg = s.seg.as_ref().ok_or("no segments: run analyze first")?;
+    let analysis = s.analysis.as_ref().ok_or("no analysis: run analyze first")?;
+    let pin = s.zone.project(s.cfg.pin_lat, s.cfg.pin_lon);
+    let in_study = ss_core::export::in_study_flags(&seg.segs, pin, s.cfg.study_radius_m);
+
+    let opts: serde_json::Value = serde_json::from_str(opts_json).unwrap_or_default();
+    if let Some(dir) = opts["export_dir"].as_str() {
+        use std::path::Path;
+        let d = Path::new(dir);
+        let _ = std::fs::create_dir_all(d);
+        let _ = ss_core::export::write_csv(&d.join("results_vehicular.csv"), &seg.segs, analysis, &in_study);
+        let _ = ss_core::export::write_geojson(&d.join("results_vehicular.geojson"), &seg.segs, analysis, &in_study, s.zone);
+        let _ = ss_core::export::write_summary(&d.join("summary_stats.csv"), analysis, &in_study);
+        let _ = ss_core::export::write_cleaning_log(&d.join("cleaning_log.csv"), &s.log);
+        let _ = ss_core::export::write_manifest(
+            &d.join("manifest.json"), &s.cfg.params, s.zone,
+            (s.cfg.pin_lat, s.cfg.pin_lon), s.cfg.study_radius_m,
+            s.cfg.fetch_radius_m(), &s.cfg.radii, &s.summary,
+            &s.source, &s.timestamp, seg.segs.len(),
+        );
+        let _ = std::fs::write(d.join("gates.json"),
+            serde_json::to_string_pretty(&s.cfg.gates).unwrap_or_default());
+    }
+
+    let gates_out: Vec<serde_json::Value> = s
+        .gates_applied
+        .iter()
+        .map(|g| serde_json::json!({"lat": g.lat, "lon": g.lon, "applied": g.applied}))
+        .collect();
+    Ok(serde_json::json!({
+        "stage": "normalize",
+        "epsg": s.build.epsg,
+        "gates": gates_out,
+        "segments": seg_features(seg, analysis, s.zone, &in_study, true),
+        "radii": analysis.per_radius.iter().map(|r| radius_label(r.radius)).collect::<Vec<_>>(),
+        "cleaning": s.summary,
+        "counts": {"segments": seg.segs.len(),
+                    "in_study": in_study.iter().filter(|&&b| b).count()},
+    })
+    .to_string())
+}
+
+unsafe fn cstr<'a>(p: *const c_char) -> std::borrow::Cow<'a, str> {
+    CStr::from_ptr(p).to_string_lossy()
+}
+
+fn ret(s: String) -> *mut c_char {
+    CString::new(s)
+        .unwrap_or_else(|_| CString::new("{\"error\":\"nul in output\"}").unwrap())
+        .into_raw()
+}
+
+/// # Safety
+/// Pointers must be valid NUL-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn ss_stage_load(cfg: *const c_char, extract: *const c_char) -> *mut c_char {
+    let (c, e) = (cstr(cfg), cstr(extract));
+    ret(guarded(|| stage_load(&c, &e)))
+}
+
+/// # Safety
+/// Returns a heap string to free with ss_free_string.
+#[no_mangle]
+pub unsafe extern "C" fn ss_stage_clean() -> *mut c_char {
+    ret(guarded(stage_clean))
+}
+
+/// # Safety
+/// Returns a heap string to free with ss_free_string.
+#[no_mangle]
+pub unsafe extern "C" fn ss_stage_analyze() -> *mut c_char {
+    ret(guarded(stage_analyze))
+}
+
+/// # Safety
+/// opts must be a valid NUL-terminated UTF-8 C string (JSON, may be "{}").
+#[no_mangle]
+pub unsafe extern "C" fn ss_stage_normalize(opts: *const c_char) -> *mut c_char {
+    let o = cstr(opts);
+    ret(guarded(|| stage_normalize(&o)))
+}
+
+/// # Safety
+/// No arguments.
+#[no_mangle]
+pub unsafe extern "C" fn ss_stage_free() -> *mut c_char {
+    ret(guarded(|| {
+        *SESSION.lock().unwrap() = None;
+        Ok("{\"ok\":true}".to_string())
+    }))
+}
+
+/// Original single-shot pipeline (compat + tests).
 /// # Safety
 /// Both pointers must be valid NUL-terminated UTF-8 C strings.
 #[no_mangle]
@@ -136,14 +352,22 @@ pub unsafe extern "C" fn ss_run_study(
     config_json: *const c_char,
     extract_json: *const c_char,
 ) -> *mut c_char {
-    let cfg = CStr::from_ptr(config_json).to_string_lossy();
-    let ext = CStr::from_ptr(extract_json).to_string_lossy();
-    let out = run_json(&cfg, &ext);
-    CString::new(out).unwrap().into_raw()
+    let cfg = cstr(config_json);
+    let ext = cstr(extract_json);
+    ret(guarded(|| {
+        stage_load(&cfg, &ext)?;
+        stage_clean()?;
+        stage_analyze()?;
+        let cfg_v: serde_json::Value = serde_json::from_str(&cfg).unwrap_or_default();
+        let opts = serde_json::json!({"export_dir": cfg_v["export_dir"]}).to_string();
+        let out = stage_normalize(&opts);
+        *SESSION.lock().unwrap() = None;
+        out
+    }))
 }
 
 /// # Safety
-/// Must only be called once, with a pointer returned by ss_run_study.
+/// Must only be called once, with a pointer returned by an ss_* function.
 #[no_mangle]
 pub unsafe extern "C" fn ss_free_string(ptr: *mut c_char) {
     if !ptr.is_null() {
@@ -153,11 +377,19 @@ pub unsafe extern "C" fn ss_free_string(ptr: *mut c_char) {
 
 #[cfg(test)]
 mod tests {
-    use super::run_json;
+    use super::*;
 
     #[test]
     fn error_paths_are_json() {
-        let out = run_json("not json", "{}");
-        assert!(out.contains("error"));
+        *SESSION.lock().unwrap() = None;
+        let out = guarded(stage_clean);
+        assert!(out.contains("error"), "{out}");
+    }
+
+    #[test]
+    fn panics_are_trapped() {
+        let out = guarded(|| -> Result<String, String> { panic!("boom {}", 42) });
+        assert!(out.contains("engine panic"), "{out}");
+        assert!(out.contains("boom"), "{out}");
     }
 }
