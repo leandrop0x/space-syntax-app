@@ -132,19 +132,41 @@ fn sssp(g: &SegGraph, origin: usize) -> Sssp {
     Sssp { dist_ang, dist_met, sigma, preds, order }
 }
 
+/// Per-thread accumulator: memory stays O(threads x radii x segments), never
+/// O(origins x segments) — the latter was gigabytes on city networks and got
+/// the app jetsam-killed on phones while passing on a 48 GB desktop.
+struct Acc {
+    nc: Vec<f64>, // nr * n, indexed [ri * n + origin]
+    td: Vec<f64>, // nr * n, indexed [ri * n + origin]
+    ch: Vec<f64>, // nr * n, indexed [ri * n + segment]
+}
+
+impl Acc {
+    fn new(n: usize, nr: usize) -> Acc {
+        Acc { nc: vec![0.0; nr * n], td: vec![0.0; nr * n], ch: vec![0.0; nr * n] }
+    }
+    fn merge(mut self, o: Acc) -> Acc {
+        for i in 0..self.nc.len() {
+            self.nc[i] += o.nc[i];
+            self.td[i] += o.td[i];
+            self.ch[i] += o.ch[i];
+        }
+        self
+    }
+}
+
 pub fn run(g: &SegGraph, radii: &[f64]) -> AnalysisOutput {
     let n = g.segs.len();
     let nr = radii.len();
 
-    let partials: Vec<(Vec<f64>, Vec<f64>, Vec<f64>)> = (0..n)
+    let acc: Acc = (0..n)
         .into_par_iter()
-        .map(|origin| {
+        .fold(|| Acc::new(n, nr), |mut acc, origin| {
             let sp = sssp(g, origin);
             let ns = n * 2;
             // Per-segment reachability: min over its two entry states.
             let mut nc = vec![0.0; nr];
             let mut td = vec![0.0; nr];
-            let mut ch = vec![0.0; nr * n];
 
             // segment-level (ang, met, total sigma over min-ang states)
             let mut seg_ang = vec![f64::INFINITY; n];
@@ -193,26 +215,21 @@ pub fn run(g: &SegGraph, radii: &[f64]) -> AnalysisOutput {
                     for &p in &sp.preds[st] {
                         delta[p] += sp.sigma[p] / sp.sigma[st] * coeff;
                     }
-                    // choice: paths *through* this traversal (exclude the target hop itself)
-                    ch[ri * n + s] += delta[st];
+                    // choice: paths *through* this traversal
+                    acc.ch[ri * n + s] += delta[st];
                 }
+                acc.nc[ri * n + origin] = nc[ri];
+                acc.td[ri * n + origin] = td[ri];
             }
-            (nc, td, ch)
+            acc
         })
-        .collect();
+        .reduce(|| Acc::new(n, nr), Acc::merge);
 
     let mut out = Vec::with_capacity(nr);
     for (ri, &r) in radii.iter().enumerate() {
-        let mut node_count = vec![0.0; n];
-        let mut total_depth = vec![0.0; n];
-        let mut choice = vec![0.0; n];
-        for (origin, (nc, td, ch)) in partials.iter().enumerate() {
-            node_count[origin] = nc[ri];
-            total_depth[origin] = td[ri];
-            for s in 0..n {
-                choice[s] += ch[ri * n + s];
-            }
-        }
+        let node_count = acc.nc[ri * n..(ri + 1) * n].to_vec();
+        let total_depth = acc.td[ri * n..(ri + 1) * n].to_vec();
+        let mut choice = acc.ch[ri * n..(ri + 1) * n].to_vec();
         // each unordered pair was counted from both origins
         for c in choice.iter_mut() {
             *c /= 2.0;
