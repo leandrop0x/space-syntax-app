@@ -49,7 +49,7 @@ const _sections = <(String, String, List<_Credit>)>[
     'Open source this app learns from and validates against',
     [
       _Credit('depthmapX / salalib',
-          'SpaceGroupUCL/depthmapX - from Alasdair Turner\'s UCL Depthmap, maintained by Tasos Varoudis, Petros Koutsolampros and contributors. The numerical oracle: this engine is validated against depthmapXcli.'),
+          'The numerical oracle this engine mirrors and is validated against (depthmapXcli). Born as UCL Depthmap by Alasdair Turner ((c) 2000-2010 UCL); open-sourced and maintained as depthmapX by Tasos Varoudis (2011-), with Petros Koutsolampros, Christian Sailer and contributors at UCL Space Group. GPLv3.'),
       _Credit('QGIS Space Syntax Toolkit',
           'SpaceGroupUCL/qgisSpaceSyntaxToolkit - Jorge Gil and contributors; RCL cleaner and network segmenter by Ioanna Kolovou (Space Syntax Ltd). The duplicate-removal and endpoint-healing rules follow its cleaner.'),
       _Credit('This app\'s engine',

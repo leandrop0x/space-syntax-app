@@ -257,8 +257,11 @@ pub fn nach(choice: f64, total_depth: f64) -> f64 {
     (choice + 1.0).ln() / (total_depth + 3.0).ln()
 }
 
+/// Owner ruling 2026-08-21 (issue #3): NC^1.2 / (TD+2), matching the QGIS
+/// Space Syntax Toolkit (DepthmapEngine.py:376) and the Space Syntax online
+/// training platform. (depthmapX docs say NC^1.2/TD; rejected.)
 pub fn nain(node_count: f64, total_depth: f64) -> f64 {
-    (node_count + 2.0).powf(1.2) / (total_depth + 2.0)
+    node_count.powf(1.2) / (total_depth + 2.0)
 }
 
 #[cfg(test)]
@@ -348,6 +351,6 @@ mod tests {
     fn normalisation_formulas() {
         assert!((nach(0.0, 10.0) - 0.0).abs() < 1e-12);
         let v = nain(10.0, 5.0);
-        assert!((v - (12.0f64.powf(1.2) / 7.0)).abs() < 1e-12);
+        assert!((v - (10.0f64.powf(1.2) / 7.0)).abs() < 1e-12);
     }
 }

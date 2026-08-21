@@ -231,13 +231,15 @@ All three must numerically match depthmapXcli output columns `T1024 Node Count R
 
 ```
 NACH_r = log(CH_r + 1) / log(TD_r + 3)
-NAIN_r = (NC_r + 2)^1.2 / (TD_r + 2)
+NAIN_r = NC_r^1.2 / (TD_r + 2)
 ```
 (Hillier, Yang & Turner 2012.) Compute after the raw measures; export both raw and normalised (§10).
 
 ### 8.3 Weighting
 
 Unweighted (no segment-length weighting), matching the 2012 NACH/NAIN definitions and OpenMapping practice.
+
+NAIN provenance (owner ruling 2026-08-21, issue #3): published sources disagree — depthmapX `docs/howdoi.md` gives `NC^1.2/TD`; the QGIS Space Syntax Toolkit (`DepthmapEngine.py`) and the Space Syntax online training platform give `NC^1.2/(TD+2)`. This spec adopts **`NC^1.2/(TD+2)`** (shipped community tooling + Space Syntax's own training material). CH is salalib-convention unweighted choice: both ordered directions, not halved.
 
 ### 8.4 Rn
 
