@@ -351,3 +351,37 @@ DURABLE FIX (do this next): App Store Connect API key (.p8) + xcodebuild
 -authenticationKeyPath/-authenticationKeyID/-authenticationKeyIssuerID —
 removes the GUI/keychain dependency permanently. Owner action in the ASC
 portal once.
+
+### COMMUNITY-TOOLKIT SURVEY 2026-08-22 (owner asked "what else does the SS
+### community use") — findings + spec corrections, issues #19-#23
+URGENT FACTS: (1) **depthmapX resumed development** after 5 dormant years —
+v0.9.0 (2026-07-27) and v0.9.1 (2026-08-09) CHANGED RESULTS (SalaScript sign
+bug negated results on macOS/Linux; axial Integration [P-value] + RA [Penn]
+fixed). Spec §0.2 now PINS v0.9.1; rig must record the tag. (2) **OpenMapping
+validation was not executable as written** — no Total Depth column (so no
+NACH), OS Meridian 2 source, PST engine, radii 2/10/100 km. §12.3.2 rewritten
+as a weak plausibility check (Spearman CH/NC at R2000); depthmapXcli rig is
+the real test. (3) **depthmapX computes neither NACH nor NAIN** (attribute
+recipes only) → rig validates NC/TD/CH only; we export BOTH NAIN conventions.
+(4) Peer-reviewed cover for our premise: Abdeldayem et al. 2026 EPB:UACS —
+automated vs hand-refined models, integration robust (ρ .62-.87), **choice
+fragile at R400 (ρ .51-.82)** → warn on NACH R400. (5) Pooled r vs observed
+movement ≈ 0.5 (Sharmin & Kamruzzaman 2018) — never imply R² .8 is typical.
+(6) Ecosystem moved: **spatialnous org** (salalib standalone, alcyon R pkg,
+erodius Python, perdix = live QGIS fork ported to QGIS4); the official
+esstoolkit is frozen (last push 2024-04) and JISCMAIL list closed 2024.
+(7) Nothing comparable exists on mobile/web — the gap is real (Zhand/Simons/
+Karimi SSS14 "Scaling-Up Space Syntax").
+ROADMAP FILED: #19 measures (Integration/Connectivity/MeanDepth free from our
+traversal + segment-length weighting = the fix for the R400 choice fragility;
+NAIN dual + choice log/rank) · #20 GATE COUNTS + best-fit-radius correlation
+(the community's actual 10-step workflow, phone-native, nobody else has it —
+protocol: ≥25 gates, 2.5/5 min, alternating-direction rounds) · #21 tap-to-
+step-depth + 2-tap shortest path (most demo-able, near-free) · #22 attraction
+reach/distance from OSM POIs (Place Syntax; growth edge; free input) · #23
+interop (depthmapX-named CSV, QML styles, grade-separation fields for sDNA).
+NOT recommended: axial maps, all-line, full urban VGA, agent analysis,
+building interiors (historical, or need a different data model/compute).
+Exception worth prototyping: **tap-to-isovist** (one point, one polygon,
+Benedikt measures) — cheap and striking. Full report in the agent transcript;
+key citations recorded in docs/methods-spec.md.
