@@ -396,13 +396,14 @@ Exception worth prototyping: **tap-to-isovist** (one point, one polygon,
 Benedikt measures) — cheap and striking. Full report in the agent transcript;
 key citations recorded in docs/methods-spec.md.
 
-### BUILD 11 (1.0.0+11) — ARCHIVE CUT 2026-08-22, UPLOAD PENDING (same block)
+### BUILD 11 (1.0.0+11) — UPLOADED 2026-08-22 ("App upload complete:
+### foreground 1.0.0 (11) uploaded")
 Archive built, SHIP GATE 9/9 (ss_route added — export list + gate grep both
 updated). Contents: everything in build 10 PLUS the cleanup editor
 (link/extend/unlink/gate, corrections persisted+replayed+audit-logged),
 original-vs-cleaned flick toggle, satellite+labels on cleanup views, and
 route tracing / angular depth (spec §8.5, ss_route). 19/19 engine tests.
-UPLOAD STARTED 2026-08-22 ~06:0x via osascript Organizer drive (session was
+UPLOADED via osascript Organizer drive (session was
 reachable again: Xcode window count 1, Distribute App -> Distribute clicked on
 the 1.0.0 (11) row; progress sheet observed). NOTE screencapture still fails
 ("could not create image from display") even when GUI scripting works, so it
@@ -412,8 +413,18 @@ Previously blocked by the locked/asleep session: xcodebuild
 distribution cert is created on demand by the Xcode GUI), and Xcode reports
 0 windows so the osascript Organizer route cannot run either. screencapture
 returns "could not create image from display" = no usable display session.
-=> Owner wakes/unlocks the Mac, then either retry the xcodebuild line or
-drive Organizer via osascript (both work when the session is live).
+UPLOAD RECIPE THAT WORKS (use this, it is proven twice):
+ 1. `open <archive>.xcarchive`, then check `osascript -e 'tell application
+    "System Events" to tell process "Xcode" to get count of windows'` — 1 or
+    more means the session is live. DO NOT use screencapture as the probe: it
+    returns "could not create image from display" even when GUI scripting
+    works fine.
+ 2. Click AXButton "Distribute App" in window "Archives", then AXButton
+    "Distribute" (defaults are correct: App Store Connect / upload).
+ 3. Poll `tell window "Archives" to tell sheet 1` and read `value of UI
+    elements` — it goes "Uploading" -> "App upload complete: foreground
+    1.0.0 (N) uploaded". Note nested osascript one-liners with `if ... return`
+    inside a `tell` chain silently return empty; use the multi-line form.
 DURABLE FIX (do first next session): App Store Connect API key (.p8) +
 -authenticationKeyPath/-authenticationKeyID/-authenticationKeyIssuerID.
 DOCS SHIPPED: docs/punchlist.md, docs/roadmap.md, docs/user-guide.md (+PDFs),
