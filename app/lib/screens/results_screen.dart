@@ -8,7 +8,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import '../export_share.dart';
 import 'package:flutter/material.dart';
+import 'dart:convert';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import '../engine.dart' as engine;
 import '../mercator.dart' as merc;
 import '../models.dart';
 import '../tiles.dart';
@@ -27,8 +29,15 @@ class ResultsScreen extends StatefulWidget {
   final List<Map<String, double>> gates;
   final Future<StudyResults> Function(List<Map<String, double>> gates,
       void Function(int done, int total) onProgress)? onRerun;
+  /// engine session is alive, so least-angle routes can be traced (§8.5)
+  final bool canRoute;
   const ResultsScreen(
-      {super.key, required this.results, required this.place, this.gates = const [], this.onRerun});
+      {super.key,
+      required this.results,
+      required this.place,
+      this.gates = const [],
+      this.onRerun,
+      this.canRoute = false});
 
   @override
   State<ResultsScreen> createState() => _ResultsScreenState();
@@ -52,6 +61,14 @@ class _ResultsScreenState extends State<ResultsScreen> {
   String get key => '${measure}_R$radius';
 
   String recomputeProgress = '';
+  /// null = inspect; 'route' = two-tap least-angle route; 'depth' = one-tap
+  /// angular depth from a street (§8.5)
+  String? pathMode;
+  List<Offset>? routePts; // traced route in local metres
+  String routeInfo = '';
+  (double, double)? routeFrom;
+  List<double?>? depthVals; // per-segment angular depth, aligned to res.segments
+  bool tracing = false;
 
   Future<void> _rerun() async {
     if (widget.onRerun == null) return;
@@ -124,15 +141,99 @@ class _ResultsScreenState extends State<ResultsScreen> {
           minScale: 0.5,
           child: CustomPaint(
             size: _mapSize,
-            painter: _NetworkPainter(
-                res, classes, selected, showNames, _transform, _tiles, satOpacity),
+            painter: _NetworkPainter(res, classes, selected, showNames,
+                _transform, _tiles, satOpacity, routePts, depthVals),
           ),
         ),
       );
     });
   }
 
+  /// tapped point -> lat/lon (display projection; spec §2)
+  (double, double) _latLonAt(Offset screenPos) {
+    final fit = _NetworkPainter.fitFor(res, _mapSize);
+    final local = fit.fromCanvas(_transform.toScene(screenPos));
+    return res.latLonFromLocal(local);
+  }
+
+  Future<void> _pathTap(Offset screenPos) async {
+    final (lat, lon) = _latLonAt(screenPos);
+    if (pathMode == 'depth') {
+      setState(() => tracing = true);
+      try {
+        final out = await engine.route(jsonEncode(
+            {'from_lat': lat, 'from_lon': lon, 'depth_only': true}));
+        final v = jsonDecode(out) as Map<String, dynamic>;
+        if (v['error'] != null) throw Exception(v['error']);
+        setState(() {
+          depthVals = (v['depth'] as List)
+              .map((e) => e == null ? null : (e as num).toDouble())
+              .toList();
+          routePts = null;
+          routeInfo = 'angular depth from the tapped street - '
+              'blue is nearby in turning, red is far';
+        });
+      } catch (e) {
+        _snack('$e');
+      } finally {
+        if (mounted) setState(() => tracing = false);
+      }
+      return;
+    }
+    // route mode: first tap sets the origin, second traces
+    if (routeFrom == null) {
+      setState(() {
+        routeFrom = (lat, lon);
+        routePts = null;
+        routeInfo = 'now tap where you want to travel to';
+      });
+      return;
+    }
+    final from = routeFrom!;
+    setState(() => tracing = true);
+    try {
+      final out = await engine.route(jsonEncode({
+        'from_lat': from.$1,
+        'from_lon': from.$2,
+        'to_lat': lat,
+        'to_lon': lon,
+      }));
+      final v = jsonDecode(out) as Map<String, dynamic>;
+      if (v['error'] != null) throw Exception(v['error']);
+      final pts = <Offset>[];
+      for (final c in (v['coords'] as List)) {
+        pts.add(res.mercLocal(
+            (c[1] as num).toDouble(), (c[0] as num).toDouble()));
+      }
+      final turns = (v['turns'] as num).toDouble();
+      final len = (v['length_m'] as num).toDouble();
+      setState(() {
+        routePts = pts;
+        depthVals = null;
+        routeFrom = null;
+        routeInfo = 'simplest route: ${turns.toStringAsFixed(1)} turns'
+            ' (${(v['degrees'] as num).round()} deg) - '
+            '${(len / 1000).toStringAsFixed(2)} km - ${v['steps']} segments';
+      });
+    } catch (e) {
+      _snack('$e');
+      setState(() => routeFrom = null);
+    } finally {
+      if (mounted) setState(() => tracing = false);
+    }
+  }
+
+  void _snack(String m) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    }
+  }
+
   void _handleTap(Offset screenPos) {
+    if (pathMode != null) {
+      _pathTap(screenPos);
+      return;
+    }
     final scene = _transform.toScene(screenPos);
     final fit = _NetworkPainter.fitFor(res, _mapSize);
     SegmentResult? best;
@@ -200,6 +301,15 @@ class _ResultsScreenState extends State<ResultsScreen> {
           ),
         ]),
       ),
+      if (widget.canRoute)
+        Positioned(
+            right: 12,
+            top: 150,
+            child: Column(children: [
+              _pathButton('route', Icons.alt_route),
+              const SizedBox(height: 8),
+              _pathButton('depth', Icons.blur_on),
+            ])),
       Positioned(left: 16, bottom: selected == null ? 24 : 200, child: _legend()),
       Positioned(
           right: 12,
@@ -210,6 +320,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
         Positioned(left: 0, right: 0, bottom: 0, child: _detailSheet(selected!)),
       if (gateMode)
         Positioned(left: 0, right: 0, bottom: selected == null ? 70 : 250, child: _gateBanner()),
+      if (pathMode != null && routeInfo.isNotEmpty)
+        Positioned(left: 0, right: 0, bottom: selected == null ? 70 : 250, child: _pathBanner()),
       if (recomputing) _recomputeOverlay(),
     ]);
   }
@@ -321,6 +433,59 @@ class _ResultsScreenState extends State<ResultsScreen> {
                 if (mounted) setState(() => _sharing = false);
               }
             });
+
+  Widget _pathButton(String mode, IconData icon) {
+    final on = pathMode == mode;
+    return InkWell(
+      onTap: () => setState(() {
+        pathMode = on ? null : mode;
+        routeFrom = null;
+        routePts = null;
+        depthVals = null;
+        selected = null;
+        routeInfo = on
+            ? ''
+            : (mode == 'route'
+                ? 'Route - tap the street you are travelling FROM'
+                : 'Depth - tap a street to see how far every other street is in turning');
+      }),
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: on ? const Color(0xFF7BE38B) : _surface.withValues(alpha: 0.92),
+          border: Border.all(color: on ? const Color(0xFF7BE38B) : _border),
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Icon(icon, size: 18, color: on ? _bg : const Color(0xFFB8C2CE)),
+      ),
+    );
+  }
+
+  Widget _pathBanner() => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xF2161B22),
+            border: Border.all(color: const Color(0xFF7BE38B)),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(children: [
+            if (tracing) ...[
+              const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: _text)),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: Text(routeInfo,
+                  style: const TextStyle(fontSize: 12.5, color: _text)),
+            ),
+          ]),
+        ),
+      );
 
   Widget _gateButton() => InkWell(
         onTap: () => setState(() => gateMode = !gateMode),
@@ -667,9 +832,11 @@ class _NetworkPainter extends CustomPainter {
   final TransformationController transform;
   final TileProvider tiles;
   final double satOpacity;
+  final List<Offset>? routePts; // traced least-angle route (§8.5)
+  final List<double?>? depthVals; // angular depth per segment, or null
   // repaints on pinch (constant screen widths) and on tile arrival
   _NetworkPainter(this.res, this.classes, this.selected, this.showNames, this.transform,
-      this.tiles, this.satOpacity)
+      this.tiles, this.satOpacity, [this.routePts, this.depthVals])
       : super(repaint: Listenable.merge([transform, tiles]));
 
   static _Fit fitFor(StudyResults res, Size size) {
@@ -730,6 +897,33 @@ class _NetworkPainter extends CustomPainter {
     if (satOpacity > 0.01) {
       _paintTiles(canvas, size, fit, z);
     }
+    // Angular-depth mode recolours the whole network from the tapped street
+    // (§8.5): 0 turns = blue, deepest = red, unreachable = dim.
+    if (depthVals != null && depthVals!.length == res.segments.length) {
+      final finite = depthVals!.whereType<double>().toList()..sort();
+      final maxD = finite.isEmpty ? 1.0 : finite[(finite.length * 0.98).floor().clamp(0, finite.length - 1)];
+      for (var i = 0; i < res.segments.length; i++) {
+        final s = res.segments[i];
+        final d = depthVals![i];
+        final paint = Paint()
+          ..strokeWidth = 1.6 / z
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke
+          ..color = d == null
+              ? const Color(0xFF2A323C)
+              : _ramp[((d / (maxD == 0 ? 1 : maxD)) * 4).clamp(0, 4).round()];
+        final path = Path();
+        for (var j = 0; j < s.pts.length; j++) {
+          final p = fit.toCanvas(s.pts[j]);
+          if (j == 0) {
+            path.moveTo(p.dx, p.dy);
+          } else {
+            path.lineTo(p.dx, p.dy);
+          }
+        }
+        canvas.drawPath(path, paint);
+      }
+    } else
     for (var klass = 0; klass < 5; klass++) {
       final paint = Paint()
         ..color = _ramp[klass]
@@ -767,6 +961,29 @@ class _NetworkPainter extends CustomPainter {
         }
       }
       canvas.drawPath(path, glow);
+    }
+    if (routePts != null && routePts!.length > 1) {
+      final glow = Paint()
+        ..color = const Color(0xFFFFFFFF)
+        ..strokeWidth = 6 / z
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      final core = Paint()
+        ..color = const Color(0xFF7BE38B)
+        ..strokeWidth = 3 / z
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      final path = Path();
+      for (var j = 0; j < routePts!.length; j++) {
+        final p = fit.toCanvas(routePts![j]);
+        if (j == 0) {
+          path.moveTo(p.dx, p.dy);
+        } else {
+          path.lineTo(p.dx, p.dy);
+        }
+      }
+      canvas.drawPath(path, glow);
+      canvas.drawPath(path, core);
     }
     for (final g in res.gates) {
       final p = fit.toCanvas(g.pt);
@@ -808,5 +1025,7 @@ class _NetworkPainter extends CustomPainter {
       old.classes != classes ||
       old.selected != selected ||
       old.showNames != showNames ||
-      old.satOpacity != satOpacity;
+      old.satOpacity != satOpacity ||
+      old.routePts != routePts ||
+      old.depthVals != depthVals;
 }

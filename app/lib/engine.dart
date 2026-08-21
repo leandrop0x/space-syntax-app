@@ -107,6 +107,8 @@ Future<String> stageLoad(String cfgJson, String extractJson) =>
     Isolate.run(() => _call2Sync('ss_stage_load', cfgJson, extractJson));
 Future<String> stageClean() => Isolate.run(() => _call0Sync('ss_stage_clean'));
 Future<String> stageAnalyze() => Isolate.run(() => _call0Sync('ss_stage_analyze'));
+Future<String> route(String optsJson) =>
+    Isolate.run(() => _call1Sync('ss_route', optsJson));
 Future<String> stageAnalyzeChunk(String optsJson) =>
     Isolate.run(() => _call1Sync('ss_stage_analyze_chunk', optsJson));
 Future<String> stageNormalize(String optsJson) =>

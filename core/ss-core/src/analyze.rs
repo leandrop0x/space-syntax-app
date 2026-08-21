@@ -355,3 +355,82 @@ mod tests {
         assert!((v - (10.0f64.powf(1.2) / 7.0)).abs() < 1e-12);
     }
 }
+
+/// One traced least-angle route (spec §8.5): the sequence of segments a
+/// traveller minimising angular change would follow, with what it costs.
+pub struct Route {
+    /// segment indices from origin to destination, in order
+    pub segs: Vec<usize>,
+    /// cumulative angular cost, in right-angle turns (1.0 == one 90 deg turn)
+    pub turns: f64,
+    /// metric length along the traced route, metres
+    pub length_m: f64,
+}
+
+/// Trace the least-angle route from `from` to `to`.
+///
+/// This is the same shortest-path tree the analysis builds from every origin —
+/// choice counts how many of these pass through each segment — so tracing one
+/// makes that measure legible instead of abstract. Ties are broken by metric
+/// distance, matching salalib's within-bin ordering.
+pub fn route(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
+    if from >= g.segs.len() || to >= g.segs.len() {
+        return None;
+    }
+    if from == to {
+        return Some(Route { segs: vec![from], turns: 0.0, length_m: g.segs[from].len });
+    }
+    let sp = sssp(g, from);
+    // best arrival state of the destination: least angle, then least metric
+    let mut best: Option<usize> = None;
+    for end in 0..2usize {
+        let st = to * 2 + end;
+        if sp.dist_ang[st].is_infinite() {
+            continue;
+        }
+        best = match best {
+            None => Some(st),
+            Some(b) => {
+                let better = sp.dist_ang[st] < sp.dist_ang[b] - EPS
+                    || ((sp.dist_ang[st] - sp.dist_ang[b]).abs() <= EPS
+                        && sp.dist_met[st] < sp.dist_met[b]);
+                Some(if better { st } else { b })
+            }
+        };
+    }
+    let mut st = best?;
+    let turns = sp.dist_ang[st];
+    // walk predecessors back to the origin
+    let mut segs = vec![seg_of(st)];
+    while let Some(&p) = sp.preds[st].first() {
+        segs.push(seg_of(p));
+        st = p;
+        if segs.len() > g.segs.len() {
+            return None; // defensive: cycle
+        }
+    }
+    segs.push(from);
+    segs.reverse();
+    segs.dedup();
+    let length_m = segs.iter().map(|&s| g.segs[s].len).sum();
+    Some(Route { segs, turns, length_m })
+}
+
+/// Angular depth of every segment from `origin`, in right-angle turns
+/// (f64::INFINITY where unreachable). One tap, and the whole network shows
+/// how far away it is in turning — the most direct way to see what angular
+/// analysis measures.
+pub fn depth_from(g: &SegGraph, origin: usize) -> Vec<f64> {
+    let sp = sssp(g, origin);
+    let mut out = vec![f64::INFINITY; g.segs.len()];
+    for st in 0..(g.segs.len() * 2) {
+        let s = seg_of(st);
+        if sp.dist_ang[st] < out[s] {
+            out[s] = sp.dist_ang[st];
+        }
+    }
+    if origin < out.len() {
+        out[origin] = 0.0;
+    }
+    out
+}

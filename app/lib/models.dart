@@ -53,6 +53,10 @@ class StudyResults {
   /// Absolute mercator coords of a local display point.
   Offset mercOf(Offset local) => Offset(pinMx + local.dx, pinMy + local.dy);
 
+  /// lat/lon -> local display metres (inverse of latLonFromLocal).
+  Offset mercLocal(double lat, double lon) =>
+      Offset(merc.mercX(lon) - pinMx, merc.mercY(lat) - pinMy);
+
   static StudyResults parse(String engineJson, double pinLat, double pinLon) {
     final v = jsonDecode(engineJson) as Map<String, dynamic>;
     if (v['error'] != null) {

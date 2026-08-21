@@ -378,7 +378,8 @@ class _PipelineScreenState extends State<PipelineScreen> {
           final res = await parseResultsBg(out, la, lo);
           finalPayload = out;
           saveStudy(widget.params, widget.gates, out);
-          await engine.stageFree();
+          // session deliberately NOT freed: route tracing (§8.5) needs the
+          // same segment graph the analysis used. Freed in dispose().
           setState(() {
             results = res;
             note[3] = 'NACH & NAIN across ${res.radii.length} radii - bundle exported to Files';
@@ -400,6 +401,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
   @override
   void dispose() {
     WakelockPlus.disable();
+    engine.stageFree();
     super.dispose();
   }
 
@@ -456,6 +458,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
               place:
                   '${widget.params.lat.toStringAsFixed(4)}, ${widget.params.lon.toStringAsFixed(4)}',
               gates: widget.gates,
+              canRoute: true,
               onRerun: (g, onProgress) async {
                 widget.onGatesSaved?.call(g);
                 final p = widget.params;

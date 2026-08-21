@@ -444,6 +444,90 @@ pub unsafe extern "C" fn ss_stage_normalize(opts: *const c_char) -> *mut c_char 
 
 /// # Safety
 /// No arguments.
+/// Trace a least-angle route between two tapped points, or (depth_only) the
+/// angular depth of every segment from one tap. Uses the session's segment
+/// graph, so it reflects the same cleaning, corrections and gates the
+/// analysis used. Spec §8.5.
+fn stage_route(opts_json: &str) -> Result<String, String> {
+    let mut guard = SESSION.lock().unwrap();
+    let s = guard.as_mut().ok_or("no session: run the analysis first")?;
+    if s.seg.is_none() {
+        let net = s.net.as_ref().ok_or("no network: run cleanup first")?;
+        s.seg = Some(ss_core::segment::build(net, &s.cfg.params));
+    }
+    let g = s.seg.as_ref().unwrap();
+    let o: serde_json::Value = serde_json::from_str(opts_json).unwrap_or_default();
+    let depth_only = o["depth_only"].as_bool().unwrap_or(false);
+    let pick = |lat: f64, lon: f64| -> Option<usize> {
+        let p = s.zone.project(lat, lon);
+        let mut best: Option<(usize, f64)> = None;
+        for (i, sg) in g.segs.iter().enumerate() {
+            let (d, _, _, _) = ss_core::geo::project_to_polyline(p, &sg.poly);
+            if best.map(|(_, bd)| d < bd).unwrap_or(true) {
+                best = Some((i, d));
+            }
+        }
+        best.map(|(i, _)| i)
+    };
+    let from = pick(
+        o["from_lat"].as_f64().ok_or("from_lat required")?,
+        o["from_lon"].as_f64().ok_or("from_lon required")?,
+    )
+    .ok_or("no street near the start point")?;
+    if depth_only {
+        let d = ss_core::analyze::depth_from(g, from);
+        let vals: Vec<serde_json::Value> = d
+            .iter()
+            .map(|v| {
+                if v.is_finite() {
+                    serde_json::json!((v * 1000.0).round() / 1000.0)
+                } else {
+                    serde_json::Value::Null
+                }
+            })
+            .collect();
+        return Ok(serde_json::json!({"mode": "depth", "from": from, "depth": vals}).to_string());
+    }
+    let to = pick(
+        o["to_lat"].as_f64().ok_or("to_lat required")?,
+        o["to_lon"].as_f64().ok_or("to_lon required")?,
+    )
+    .ok_or("no street near the end point")?;
+    let r = ss_core::analyze::route(g, from, to)
+        .ok_or("no route between those streets on this network")?;
+    // route geometry in lat/lon for the map
+    let coords: Vec<serde_json::Value> = r
+        .segs
+        .iter()
+        .flat_map(|&i| {
+            g.segs[i].poly.iter().map(|p| {
+                let (lat, lon) = s.zone.unproject(*p);
+                serde_json::json!([(lon * 1e6).round() / 1e6, (lat * 1e6).round() / 1e6])
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "mode": "route",
+        "from": from,
+        "to": to,
+        "segments": r.segs,
+        "turns": (r.turns * 100.0).round() / 100.0,
+        "degrees": (r.turns * 90.0).round(),
+        "length_m": r.length_m.round(),
+        "steps": r.segs.len(),
+        "coords": coords,
+    })
+    .to_string())
+}
+
+/// # Safety
+/// `opts` must be a valid NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn ss_route(opts: *const c_char) -> *mut c_char {
+    let o = cstr(opts);
+    ret(guarded(|| stage_route(&o)))
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn ss_stage_free() -> *mut c_char {
     ret(guarded(|| {

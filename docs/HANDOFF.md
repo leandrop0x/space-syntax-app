@@ -90,9 +90,9 @@ xcrun simctl install <UDID> build/ios/iphonesimulator/Runner.app
 
 # ship (bump version in pubspec first: 1.0.0+N)
 flutter build ipa --release
-# SHIP GATE — never skip; count must equal EXPORTED SYMBOL COUNT (now 8):
+# SHIP GATE — never skip; count must equal EXPORTED SYMBOL COUNT (now 9):
 xcrun dyld_info -exports build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Runner \
-  | grep -cE "_ss_(run_study|free_string|stage_load|stage_clean|stage_analyze|stage_analyze_chunk|stage_normalize|stage_free)"
+  | grep -cE "_ss_(run_study|free_string|stage_load|stage_clean|stage_analyze|stage_analyze_chunk|stage_normalize|stage_free|route)"
 xcodebuild -exportArchive -archivePath build/ios/archive/Runner.xcarchive \
   -exportOptionsPlist /tmp/ExportUpload.plist -allowProvisioningUpdates
 ```
@@ -110,7 +110,7 @@ cutting/uploading a build.** (Instituted 2026-08-21.)
    silently overrides the first. Debug/sim builds run app code from an
    unstripped side-dylib, so simulators NEVER catch symbol problems → ship gate.
    **When adding an FFI fn: add to Release.xcconfig exported list AND the gate
-   count.** Current symbol count: **8** (added ss_stage_analyze_chunk).
+   count.** Current symbol count: **9** (added ss_stage_analyze_chunk, then ss_route).
 2. **Memory**: iPhone ≈3 GB budget. The O(origins×network) accumulator bug
    (fixed 3385f18) jetsam-killed phones while passing on the 48 GB Mac —
    watch for any per-origin × network-sized allocations. Rust panics are

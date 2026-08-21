@@ -540,6 +540,51 @@ mod tests {
         assert_eq!(res.summary.components_dropped, 0);
     }
 
+    /// §8.5 route tracing: the least-angle route across the 3x3 grid must
+    /// prefer going straight over turning, and cost 0 turns when it can.
+    #[test]
+    fn route_prefers_straight() {
+        let g = {
+            // reuse the analyze test grid via a tiny local build
+            use crate::graph::{Edge, Net};
+            use crate::geo::Pt;
+            let mut verts = Vec::new();
+            for j in 0..3 {
+                for i in 0..3 {
+                    verts.push(Pt { x: i as f64 * 100.0, y: j as f64 * 100.0 });
+                }
+            }
+            let mut edges = Vec::new();
+            let mut add = |a: usize, b: usize, verts: &Vec<Pt>| {
+                edges.push(Edge {
+                    a, b, poly: vec![verts[a], verts[b]], way_ids: vec![(a * 10 + b) as i64],
+                    name: None, highway: "residential".into(), oneway: false, link: false,
+                    roundabout: false, level: 0, alive: true,
+                });
+            };
+            for j in 0..3 { for i in 0..2 { add(j * 3 + i, j * 3 + i + 1, &verts); } }
+            for j in 0..2 { for i in 0..3 { add(j * 3 + i, (j + 1) * 3 + i, &verts); } }
+            let mut net = Net { verts, edges, adj: Vec::new() };
+            net.rebuild_adj();
+            segment::build(&net, &Params::default())
+        };
+        // segments 0 and 1 are the two halves of the bottom row: collinear,
+        // so the route between them is straight - zero angular cost.
+        let r = analyze::route(&g, 0, 1).expect("route exists");
+        assert_eq!(r.segs.first(), Some(&0));
+        assert_eq!(r.segs.last(), Some(&1));
+        assert!(r.turns.abs() < 1e-9, "straight run costs no turns, got {}", r.turns);
+        assert!(r.length_m > 0.0);
+        // depth from segment 0 reaches every segment and is 0 at the origin
+        let d = analyze::depth_from(&g, 0);
+        assert_eq!(d.len(), g.segs.len());
+        assert_eq!(d[0], 0.0);
+        assert!(d.iter().all(|v| v.is_finite()), "grid is fully connected");
+        // a perpendicular segment costs at least one right-angle turn
+        let perp = (0..g.segs.len()).find(|&i| d[i] >= 0.99).expect("some turn exists");
+        assert!(d[perp] >= 0.99);
+    }
+
     /// §6.7 manual corrections: a LINK joins two streets the data left apart;
     /// an UNLINK separates a crossing into a flyover; a GATE severs a street.
     #[test]

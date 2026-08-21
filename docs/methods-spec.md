@@ -233,6 +233,29 @@ of the gates-on/off comparison.
 
 Every applied rule writes one row to `cleaning_log.csv`: `rule_id, osm_way_ids, action, parameter_values, geometry_wkt_before, geometry_wkt_after`. Summary counts per rule (N roundabouts collapsed, km of twins merged, N stubs trimmed, N unlinks recorded) are stored in the manifest and shown in the app's "Network cleanup" screen. **No silent removals**: edges absorbed as self-loops during contractions (roundabout rings, median connectors, consolidation casualties) are logged as `internal_edge_dropped` under the rule that caused them, and counted (`internal_edges_dropped`, `internal_length_dropped_m`) in the manifest.
 
+## 8.5 Route tracing and angular depth (R8.5)
+
+The analysis already builds an angular shortest-path tree from every segment —
+choice counts how many of those paths run through each street. Tracing one
+makes the measure legible instead of abstract, so the engine exposes it:
+
+- **Route (two points):** the least-angle path between them, reported as
+  cumulative **turns** (1.0 = one 90° turn), metric length along the route,
+  and segment count. Ties are broken by metric distance, matching salalib's
+  within-bin ordering. depthmapX gained an equivalent module in v0.9.x
+  (`modules/segmentshortestpaths/`), which the rig can validate against.
+- **Angular depth (one point):** every segment's angular depth from the tapped
+  street — the network coloured by how much turning separates it from there.
+
+Both run on the **same segment graph the analysis used**, after cleaning,
+manual corrections and gates, so what is drawn is what was measured. A traced
+route is a *potential* least-angle path, not observed behaviour, and the UI
+must say so. Three practical uses: explaining choice to non-specialists;
+auditing the model (an absurd route means a bad link, unlink or unrepaired
+junction); and quantifying gates — the same pair traced with and without a
+gate gives "this closure adds N turns and M metres", which is the
+gated-exclusion argument in one image.
+
 ### Table 1 — Settings in plain language vs. depthmapX
 
 | App setting (plain language) | depthmapX equivalent | Notes |
