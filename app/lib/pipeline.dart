@@ -6,6 +6,7 @@
 //   4. Normalize NACH / NAIN, exports, results screen
 // Also provides the headless runner used by gate re-runs and saved studies.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -19,6 +20,7 @@ import 'mercator.dart' as merc;
 import 'device_budget.dart';
 import 'models.dart';
 import 'thumbnail.dart';
+import 'atlas_data.dart';
 import 'tiles.dart';
 import 'screens/inspector_screen.dart';
 import 'screens/results_screen.dart';
@@ -152,7 +154,6 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String finalPaylo
     } catch (_) {}
   }
   File('${dir.path}/engine_out.json').writeAsStringSync(finalPayload);
-  writeThumbnail(dir.path, finalPayload);
   metaFile.writeAsStringSync(jsonEncode({
     if (existingName != null && existingName.isNotEmpty) 'name': existingName,
     'lat': p.lat,
@@ -165,6 +166,29 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String finalPaylo
     'saved': DateTime.now().toIso8601String(),
   }));
 }
+
+/// Build the small files the library and the atlas read, off the UI thread.
+///
+/// Both are derived from the study payload, and deriving them is the expensive
+/// part — a 33,000-segment payload costs a transient 180 MB to decode. Doing it
+/// once here, in a background isolate, means the library never opens a study to
+/// draw a card and the atlas never parses the payload at export time. That
+/// parse, running beside the copy the results screen already holds, is what got
+/// the app killed mid-export.
+Future<void> buildStudySidecars(String studyDir) => Isolate.run(() {
+      final payload = File('$studyDir/engine_out.json');
+      if (!payload.existsSync()) return;
+      writeThumbnail(studyDir, payload.readAsStringSync());
+      try {
+        final meta = jsonDecode(
+            File('$studyDir/meta.json').readAsStringSync()) as Map<String, dynamic>;
+        AtlasData.load('$studyDir/engine_out.json',
+                (meta['lat'] as num).toDouble(), (meta['lon'] as num).toDouble())
+            .writeBinary(studyDir);
+      } catch (_) {
+        // no sidecar: the atlas falls back to the payload, just more expensively
+      }
+    });
 
 /// Give a study a legible name (owner request: studies should not be
 /// identified by coordinates). Stored in meta.json and preserved on re-runs.
@@ -483,6 +507,8 @@ class _PipelineScreenState extends State<PipelineScreen> {
           final res = await parseResultsBg(out, la, lo);
           finalPayload = out;
           saveStudy(widget.params, widget.gates, out, epsg: _epsg);
+          unawaited(buildStudySidecars(
+              '${widget.params.docs}/studies/${studyIdOf(la, lo)}'));
           // session deliberately NOT freed: route tracing (§8.5) needs the
           // same segment graph the analysis used. Freed in dispose().
           setState(() {
@@ -570,6 +596,8 @@ class _PipelineScreenState extends State<PipelineScreen> {
                 final out = await runFullPipeline(p, widget.extract, g,
                     onProgress: onProgress);
                 saveStudy(p, g, out);
+                unawaited(buildStudySidecars(
+                    '${p.docs}/studies/${studyIdOf(p.lat, p.lon)}'));
                 return parseResultsBg(out, p.lat, p.lon);
               },
             )));

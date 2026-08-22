@@ -1,0 +1,304 @@
+// Compact study geometry for the atlas.
+//
+// Why this exists: the atlas runs in its own isolate, which means its own heap,
+// and it was loading the study through the same StudyResults path the results
+// screen uses. Measured on a 33,000-segment study that costs 345 MB — a 56 MB
+// string, 112 MB of decoded JSON, and 177 MB of objects — while the main
+// isolate is still holding an identical copy for the map on screen. Two copies
+// plus the PDF buffer is what iOS was killing the app for.
+//
+// Almost none of that weight is geometry: 33,000 segments carry only 126,000
+// vertices between them. It is per-object overhead, and above all a 30-entry
+// value map per segment (five measures x six radii) when the atlas draws just
+// two of those measures.
+//
+// So this holds the same information in flat typed arrays, keeps only the
+// measures that get drawn, and decodes UTF-8 straight to objects without
+// materialising the string. The result is a few megabytes instead of hundreds.
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' show Offset, Rect;
+
+import 'mercator.dart' as merc;
+
+/// The measures the atlas actually prints. CH, TD and NC are in the payload
+/// and are deliberately left there.
+const atlasMeasures = ['NACH', 'NAIN'];
+
+class AtlasData {
+  /// All vertices, concatenated, in local display metres relative to the pin.
+  final Float32List xs, ys;
+
+  /// Slice of [xs]/[ys] belonging to each segment.
+  final Int32List start, count;
+
+  /// 1 when the segment is inside the study radius and carries values.
+  final Uint8List inStudy;
+
+  /// Values, indexed `seg * keys.length + keyIndex`. NaN where absent.
+  final Float32List values;
+  final List<String> keys; // e.g. NACH_R400 ... NAIN_Rn
+  final List<String> radii;
+
+  final Rect bounds; // of in-study segments, local metres
+  final double pinLat, pinLon, pinMx, pinMy;
+  final int inStudyCount;
+  final Map<String, dynamic> cleaning;
+
+  AtlasData({
+    required this.xs,
+    required this.ys,
+    required this.start,
+    required this.count,
+    required this.inStudy,
+    required this.values,
+    required this.keys,
+    required this.radii,
+    required this.bounds,
+    required this.pinLat,
+    required this.pinLon,
+    required this.pinMx,
+    required this.pinMy,
+    required this.inStudyCount,
+    required this.cleaning,
+  });
+
+  int get segmentCount => start.length;
+
+  /// lat/lon -> local display metres, matching StudyResults.mercLocal so the
+  /// atlas and the on-screen map agree.
+  Offset mercLocal(double lat, double lon) =>
+      Offset(merc.mercX(lon) - pinMx, merc.mercY(lat) - pinMy);
+
+  /// Magic + version for the sidecar. Any mismatch means "rebuild from JSON"
+  /// rather than "fail": the sidecar is a cache, never the source of truth.
+  static const _magic = 0x41544C31; // 'ATL1'
+
+  /// Prefer the compact sidecar; fall back to the study payload.
+  ///
+  /// This matters more than it looks. Parsing the payload costs a transient
+  /// 180 MB on a 33,000-segment study, in an isolate that runs while the main
+  /// one still holds the same study for the map on screen — which is what got
+  /// the app killed mid-export. Reading the sidecar costs about four.
+  static AtlasData loadFor(String studyDir, double pinLat, double pinLon) {
+    final bin = File('$studyDir/atlas.bin');
+    if (bin.existsSync()) {
+      try {
+        return _fromBinary(bin.readAsBytesSync(), pinLat, pinLon);
+      } catch (_) {
+        // stale or truncated sidecar: fall through and rebuild
+      }
+    }
+    return load('$studyDir/engine_out.json', pinLat, pinLon);
+  }
+
+  /// Write the sidecar beside the study.
+  void writeBinary(String studyDir) {
+    final b = BytesBuilder(copy: false);
+    final head = ByteData(24);
+    head.setUint32(0, _magic);
+    head.setUint32(4, segmentCount);
+    head.setUint32(8, xs.length);
+    head.setUint32(12, keys.length);
+    head.setUint32(16, inStudyCount);
+    head.setUint32(20, 0); // reserved
+    b.add(head.buffer.asUint8List());
+
+    void str(String s) {
+      final bytes = utf8.encode(s);
+      final n = ByteData(4)..setUint32(0, bytes.length);
+      b.add(n.buffer.asUint8List());
+      b.add(bytes);
+    }
+
+    str(jsonEncode({'radii': radii, 'keys': keys, 'cleaning': cleaning}));
+    b.add(xs.buffer.asUint8List(xs.offsetInBytes, xs.lengthInBytes));
+    b.add(ys.buffer.asUint8List(ys.offsetInBytes, ys.lengthInBytes));
+    b.add(start.buffer.asUint8List(start.offsetInBytes, start.lengthInBytes));
+    b.add(count.buffer.asUint8List(count.offsetInBytes, count.lengthInBytes));
+    b.add(inStudy);
+    b.add(values.buffer.asUint8List(values.offsetInBytes, values.lengthInBytes));
+
+    // write beside, then rename: a half-written sidecar must never be read
+    final tmp = File('$studyDir/atlas.bin.tmp');
+    tmp.writeAsBytesSync(b.takeBytes());
+    tmp.renameSync('$studyDir/atlas.bin');
+  }
+
+  static AtlasData _fromBinary(Uint8List bytes, double pinLat, double pinLon) {
+    final d = ByteData.sublistView(bytes);
+    if (d.getUint32(0) != _magic) throw const FormatException('not an atlas sidecar');
+    final n = d.getUint32(4), verts = d.getUint32(8);
+    final nk = d.getUint32(12), inCount = d.getUint32(16);
+    var o = 24;
+    final metaLen = d.getUint32(o);
+    o += 4;
+    final meta = jsonDecode(utf8.decode(bytes.sublist(o, o + metaLen)))
+        as Map<String, dynamic>;
+    o += metaLen;
+
+    Float32List f32(int len) {
+      final v = Float32List.sublistView(bytes, o, o + len * 4);
+      o += len * 4;
+      return v;
+    }
+
+    Int32List i32(int len) {
+      final v = Int32List.sublistView(bytes, o, o + len * 4);
+      o += len * 4;
+      return v;
+    }
+
+    final xs = f32(verts), ys = f32(verts);
+    final start = i32(n), count = i32(n);
+    final inStudy = Uint8List.sublistView(bytes, o, o + n);
+    o += n;
+    final values = f32(n * nk);
+
+    final pinMx = merc.mercX(pinLon), pinMy = merc.mercY(pinLat);
+    var minX = double.infinity, minY = double.infinity;
+    var maxX = -double.infinity, maxY = -double.infinity;
+    for (var i = 0; i < n; i++) {
+      if (inStudy[i] == 0) continue;
+      for (var j = start[i]; j < start[i] + count[i]; j++) {
+        if (xs[j] < minX) minX = xs[j];
+        if (xs[j] > maxX) maxX = xs[j];
+        if (ys[j] < minY) minY = ys[j];
+        if (ys[j] > maxY) maxY = ys[j];
+      }
+    }
+    return AtlasData(
+      xs: xs,
+      ys: ys,
+      start: start,
+      count: count,
+      inStudy: inStudy,
+      values: values,
+      keys: (meta['keys'] as List).cast<String>(),
+      radii: (meta['radii'] as List).cast<String>(),
+      bounds: minX.isFinite ? Rect.fromLTRB(minX, minY, maxX, maxY) : Rect.zero,
+      pinLat: pinLat,
+      pinLon: pinLon,
+      pinMx: pinMx,
+      pinMy: pinMy,
+      inStudyCount: inCount,
+      cleaning: (meta['cleaning'] as Map<String, dynamic>?) ?? const {},
+    );
+  }
+
+  static AtlasData load(String path, double pinLat, double pinLon) {
+    // Decode bytes straight to objects: fusing the two decoders skips building
+    // a 56 MB UTF-16 string for a 28 MB file.
+    final v = utf8.decoder
+        .fuse(json.decoder)
+        .convert(File(path).readAsBytesSync()) as Map<String, dynamic>;
+    if (v['error'] != null) throw Exception('engine: ${v['error']}');
+
+    final radii = (v['radii'] as List).cast<String>();
+    final keys = <String>[
+      for (final m in atlasMeasures)
+        for (final r in radii) '${m}_R$r',
+    ];
+    final segsIn = v['segments'] as List;
+    final n = segsIn.length;
+
+    final start = Int32List(n);
+    final count = Int32List(n);
+    final inStudy = Uint8List(n);
+    final values = Float32List(n * keys.length)..fillRange(0, n * keys.length, double.nan);
+
+    // one pass to size the vertex arrays, so they are allocated exactly once
+    var total = 0;
+    for (final f in segsIn) {
+      total += ((f as Map<String, dynamic>)['coords'] as List).length;
+    }
+    final xs = Float32List(total), ys = Float32List(total);
+
+    final pinMx = merc.mercX(pinLon), pinMy = merc.mercY(pinLat);
+    var minX = double.infinity, minY = double.infinity;
+    var maxX = -double.infinity, maxY = -double.infinity;
+    var w = 0, inCount = 0;
+
+    for (var i = 0; i < n; i++) {
+      final m = segsIn[i] as Map<String, dynamic>;
+      final props = m['props'] as Map<String, dynamic>;
+      final coords = m['coords'] as List;
+      start[i] = w;
+      count[i] = coords.length;
+      final within = props['in_study_area'] == true;
+      inStudy[i] = within ? 1 : 0;
+      if (within) inCount++;
+      for (final c in coords) {
+        final x = merc.mercX((c[0] as num).toDouble()) - pinMx;
+        final y = merc.mercY((c[1] as num).toDouble()) - pinMy;
+        xs[w] = x;
+        ys[w] = y;
+        if (within) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+        w++;
+      }
+      for (var k = 0; k < keys.length; k++) {
+        final val = props[keys[k]];
+        if (val is num) values[i * keys.length + k] = val.toDouble();
+      }
+    }
+
+    return AtlasData(
+      xs: xs,
+      ys: ys,
+      start: start,
+      count: count,
+      inStudy: inStudy,
+      values: values,
+      keys: keys,
+      radii: radii,
+      bounds: minX.isFinite
+          ? Rect.fromLTRB(minX, minY, maxX, maxY)
+          : Rect.zero,
+      pinLat: pinLat,
+      pinLon: pinLon,
+      pinMx: pinMx,
+      pinMy: pinMy,
+      inStudyCount: (v['counts']?['in_study'] as num?)?.toInt() ?? inCount,
+      cleaning: (v['cleaning'] as Map<String, dynamic>?) ?? const {},
+    );
+  }
+
+  /// Quantile class 0..4 per segment for one key, over in-study segments —
+  /// the same five-class scheme the app uses on screen.
+  Uint8List quantileClasses(String key) {
+    final k = keys.indexOf(key);
+    final out = Uint8List(segmentCount);
+    if (k < 0) return out;
+    final vals = <double>[];
+    for (var i = 0; i < segmentCount; i++) {
+      if (inStudy[i] == 0) continue;
+      final v = values[i * keys.length + k];
+      if (!v.isNaN) vals.add(v);
+    }
+    if (vals.isEmpty) return out;
+    vals.sort();
+    for (var i = 0; i < segmentCount; i++) {
+      final v = values[i * keys.length + k];
+      final x = v.isNaN ? 0.0 : v;
+      var lo = 0, hi = vals.length;
+      while (lo < hi) {
+        final mid = (lo + hi) >> 1;
+        if (vals[mid] <= x) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
+      }
+      out[i] = math.min(4, (lo * 5) ~/ (vals.length + 1));
+    }
+    return out;
+  }
+}

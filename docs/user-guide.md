@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Feature and User Guide
 
-**Build 15 (1.0.0/15).** Updated 2026-08-22.
+**Build 16 (1.0.0/16).** Updated 2026-08-23.
 
 This app runs a full space syntax analysis on your phone: it downloads the
 street network around a point, repairs it, computes angular segment analysis
@@ -20,7 +20,9 @@ imagery — with everything it did to the data written down.
 
 Long-press a study to **rename** it, send it to another device, or share just its pin.
 
-**The library** shows each study as a small map of its own network, two per row.
+**The library** shows each study as a small map of its own network over the
+satellite photo, two per row, viewing an 800 m radius around the centre of the
+analysis.
 Use the toggle at the right to switch to a compact list, and the control at the
 left to sort by date or name; both choices are remembered. A brand-new install
 skips the empty library and takes you straight to dropping your first pin.
@@ -303,9 +305,9 @@ All exports carry OpenStreetMap attribution under the Open Database License.
 - **Numbers are plausible, not yet validated.** Until the depthmapX checking
   rig runs, treat the values as internally consistent but unverified against
   the reference implementation.
-- **Builds 11–15 differ from builds 7–9** — the cleaning rules, the NAIN
+- **Builds 11–16 differ from builds 7–9** — the cleaning rules, the NAIN
   formula and the angular arithmetic all changed for the better. Re-run old
-  studies rather than comparing across builds. Builds 11 to 15 are
+  studies rather than comparing across builds. Builds 11 to 16 are
   comparable with each other.
 
 ---

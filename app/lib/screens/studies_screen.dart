@@ -3,10 +3,14 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../pipeline.dart';
 import '../models.dart';
 import '../thumbnail.dart';
+import '../tiles.dart';
+import '../mercator.dart' as merc;
+import 'dart:ui' as ui;
 import 'package:file_selector/file_selector.dart';
 import '../transfer.dart';
 import 'credits_screen.dart';
@@ -46,12 +50,18 @@ class _StudiesScreenState extends State<StudiesScreen> {
   StudySort _sort = StudySort.dateDesc;
   bool _backfilling = false;
 
+  /// One provider for the whole grid: the cards overlap heavily at this zoom,
+  /// so sharing the cache means a handful of tiles cover the entire library.
+  late final TileProvider _tiles =
+      TileProvider(esriWorldImagery, Directory('$_docs/tiles'));
+
   File get _prefsFile => File('$_docs/library_prefs.json');
 
   @override
   void initState() {
     super.initState();
     _loadPrefs();
+    _tiles.addListener(_onTiles);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final flag = File('$_docs/onboarded');
       if (!flag.existsSync()) {
@@ -70,6 +80,49 @@ class _StudiesScreenState extends State<StudiesScreen> {
         _backfillThumbs();
       }
     });
+  }
+
+  void _onTiles() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _tiles.removeListener(_onTiles);
+    super.dispose();
+  }
+
+  /// Tiles covering one card's 800 m view. Picks the coarsest zoom that still
+  /// resolves at card size, so a card needs about four tiles rather than forty.
+  List<({ui.Image image, double mx0, double myTop, double size})> _tilesFor(
+      StudyThumb t) {
+    final out = <({ui.Image image, double mx0, double myTop, double size})>[];
+    // card is ~170 px wide for a 2*half box; a 256 px tile should cover roughly
+    // half of that on screen
+    final want = (2 * t.half) / 2;
+    var zoom = (math.log(2 * merc.mercHalf / want) / math.ln2).round();
+    zoom = zoom.clamp(3, 17);
+    final size = 2 * merc.mercHalf / (1 << zoom);
+    final n = 1 << zoom;
+    final cx = t.centreMx, cy = t.centreMy;
+    final tx0 = ((cx - t.half + merc.mercHalf) / size).floor();
+    final tx1 = ((cx + t.half + merc.mercHalf) / size).floor();
+    final ty0 = ((merc.mercHalf - (cy + t.half)) / size).floor();
+    final ty1 = ((merc.mercHalf - (cy - t.half)) / size).floor();
+    for (var tx = tx0; tx <= tx1; tx++) {
+      for (var ty = ty0; ty <= ty1; ty++) {
+        if (tx < 0 || ty < 0 || tx >= n || ty >= n) continue;
+        final img = _tiles.tile(zoom, tx, ty);
+        if (img == null) continue;
+        out.add((
+          image: img,
+          mx0: tx * size - merc.mercHalf,
+          myTop: merc.mercHalf - ty * size,
+          size: size,
+        ));
+      }
+    }
+    return out;
   }
 
   void _loadPrefs() {
@@ -97,11 +150,16 @@ class _StudiesScreenState extends State<StudiesScreen> {
     _backfilling = true;
     for (final m in _studies()) {
       final dir = m['_dir'] as String;
-      if (File('$dir/thumb.json').existsSync()) continue;
+      // StudyThumb.read rejects the older normalised sketches, which carried no
+      // geography and so cannot be placed against imagery — those get rebuilt.
+      if (StudyThumb.read(dir) != null &&
+          File('$dir/atlas.bin').existsSync()) continue;
       final src = File('$dir/engine_out.json');
       if (!src.existsSync()) continue;
       try {
-        await Isolate.run(() => writeThumbnail(dir, src.readAsStringSync()));
+        // builds the thumbnail sketch and the atlas sidecar in one pass, so a
+        // later export never has to parse the payload
+        await buildStudySidecars(dir);
         if (!mounted) return;
         setState(() {});
       } catch (_) {
@@ -385,7 +443,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                   ? const Center(
                       child: Icon(Icons.location_on,
                           color: Color(0xFF3A4552), size: 22))
-                  : CustomPaint(painter: ThumbPainter(thumb)),
+                  : CustomPaint(
+                      painter: ThumbPainter(thumb, tiles: _tilesFor(thumb))),
             ),
           ),
           Padding(

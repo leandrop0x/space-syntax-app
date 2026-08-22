@@ -18,12 +18,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'mercator.dart' as merc;
-import 'models.dart';
+import 'atlas_data.dart';
 
 const _rampHex = [0xFF2E55D4, 0xFF3FB3C6, 0xFF3FB566, 0xFFC9C83B, 0xFFE23B2B];
 
@@ -79,8 +80,11 @@ Future<String> _buildSync({
   int? epsg,
   String tilesDir = '',
 }) async {
-  final res = StudyResults.parse(
-      File(enginePayloadPath).readAsStringSync(), lat, lon);
+  // Compact, atlas-only view of the study: flat typed arrays, drawn measures
+  // only, decoded without materialising the JSON as a string. See atlas_data.dart
+  // for the measurements that forced this.
+  final res = AtlasData.loadFor(
+      File(enginePayloadPath).parent.path, lat, lon);
   final doc = pw.Document(
     title: 'Space Syntax Baseline Analysis - ${studyName ?? place}',
     producer: 'SpaceSyntaxApp',
@@ -158,7 +162,7 @@ Future<String> _buildSync({
                 : 'UTM zone of the pin'),
         _coverRow('Radii', res.radii.map((r) => r == 'n' ? 'Rn' : '$r m').join(', ')),
         _coverRow('Segments',
-            '${res.segments.length} analysed, ${res.inStudyCount} reported in the study area'),
+            '${res.segmentCount} analysed, ${res.inStudyCount} reported in the study area'),
         _coverRow(
             'Network cleanup',
             '${cleaning['junctions_induced'] ?? 0} T-junctions repaired, '
@@ -315,7 +319,7 @@ pw.Widget _legend() => pw.Row(children: [
 
 /// Pull the cached satellite tiles covering the study area. They are already
 /// on disk from viewing the study, so the atlas needs no network.
-List<_Tile> _loadTiles(String tilesDir, StudyResults res, PdfDocument doc) {
+List<_Tile> _loadTiles(String tilesDir, AtlasData res, PdfDocument doc) {
   if (tilesDir.isEmpty || !Directory(tilesDir).existsSync()) return [];
   final b = res.bounds;
   if (b.width <= 0 || b.height <= 0) return [];
@@ -372,7 +376,7 @@ List<_Tile> _loadTiles(String tilesDir, StudyResults res, PdfDocument doc) {
 /// method's cleaning step is where reviewers are entitled to be sceptical.
 /// Showing both states, over the same imagery, is what lets a reader judge the
 /// cleaning instead of taking it on faith.
-void _paintNetwork(PdfGraphics g, PdfPoint size, StudyResults res,
+void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
     List<_Tile> tiles, PdfFont font, String siteLabel,
     {List<List<List<double>>>? rawLines,
     List<Map<String, dynamic>> edits = const []}) {
@@ -427,16 +431,16 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, StudyResults res,
   } else {
     g.setStrokeColor(PdfColors.grey500);
     g.setLineWidth(0.35);
-    for (final s in res.segments) {
-      if (s.inStudy) continue;
-      _poly(g, s, px, py);
+    for (var i = 0; i < res.segmentCount; i++) {
+      if (res.inStudy[i] == 1) continue;
+      _poly(g, res, i, px, py);
       g.strokePath();
     }
     g.setStrokeColor(PdfColors.blueGrey800);
     g.setLineWidth(0.55);
-    for (final s in res.segments) {
-      if (!s.inStudy) continue;
-      _poly(g, s, px, py);
+    for (var i = 0; i < res.segmentCount; i++) {
+      if (res.inStudy[i] == 0) continue;
+      _poly(g, res, i, px, py);
       g.strokePath();
     }
     // corrections, each in its own shape so the page is readable in grey scale
@@ -493,8 +497,8 @@ void _ring(PdfGraphics g, double x, double y, double r) {
   g.strokePath();
 }
 
-void _paintMap(PdfGraphics g, PdfPoint size, StudyResults res,
-    List<int> classes, List<_Tile> tiles, PdfFont font, String siteLabel) {
+void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
+    Uint8List classes, List<_Tile> tiles, PdfFont font, String siteLabel) {
   final b = res.bounds;
   if (b.width <= 0 || b.height <= 0) return;
   g.saveContext();
@@ -528,18 +532,17 @@ void _paintMap(PdfGraphics g, PdfPoint size, StudyResults res,
   // context first (pale), then classes ascending so high values sit on top
   g.setStrokeColor(PdfColors.grey500);
   g.setLineWidth(0.4);
-  for (final s in res.segments) {
-    if (s.inStudy) continue;
-    _poly(g, s, px, py);
+  for (var i = 0; i < res.segmentCount; i++) {
+    if (res.inStudy[i] == 1) continue;
+    _poly(g, res, i, px, py);
     g.strokePath();
   }
   for (var klass = 0; klass < 5; klass++) {
     g.setStrokeColor(_c(_rampHex[klass]));
     g.setLineWidth(0.6 + klass * 0.3);
-    for (var i = 0; i < res.segments.length; i++) {
-      final s = res.segments[i];
-      if (!s.inStudy || classes[i] != klass) continue;
-      _poly(g, s, px, py);
+    for (var i = 0; i < res.segmentCount; i++) {
+      if (res.inStudy[i] == 0 || classes[i] != klass) continue;
+      _poly(g, res, i, px, py);
       g.strokePath();
     }
   }
@@ -641,11 +644,12 @@ void _scaleBar(PdfGraphics g, PdfPoint size, double scale, PdfFont font) {
   g.restoreContext();
 }
 
-void _poly(PdfGraphics g, SegmentResult s, double Function(double) px,
+void _poly(PdfGraphics g, AtlasData res, int seg, double Function(double) px,
     double Function(double) py) {
-  for (var j = 0; j < s.pts.length; j++) {
-    final x = px(s.pts[j].dx);
-    final y = py(s.pts[j].dy);
+  final s = res.start[seg], n = res.count[seg];
+  for (var j = 0; j < n; j++) {
+    final x = px(res.xs[s + j]);
+    final y = py(res.ys[s + j]);
     if (j == 0) {
       g.moveTo(x, y);
     } else {

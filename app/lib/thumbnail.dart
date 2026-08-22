@@ -2,14 +2,20 @@
 //
 // A saved study is 25-100 MB of JSON. Opening every one of them to draw a
 // 160 px card would make the library unusable, so at save time we write a tiny
-// sketch beside the study: in-study segments only, reduced to a straight line
-// each, with their NACH quantile class at the widest radius. A few hundred
-// lines is enough to recognise a place, and the file is a handful of kilobytes.
+// sketch beside the study and the grid reads that.
+//
+// The sketch is a close view — an 800 m radius around the pin — rather than the
+// whole study frame. At card size a 5 km frame is an illegible smear; 800 m is
+// close enough that you recognise the place, which is the entire point of a
+// picture instead of a coordinate.
 
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+
+import 'mercator.dart' as merc;
 
 /// Ramp shared with the results map and the atlas, so a thumbnail reads as the
 /// same picture the analyst already knows.
@@ -21,9 +27,11 @@ const thumbRamp = [
   Color(0xFFE23B2B),
 ];
 
-/// Segments kept in a sketch. Enough for structure to read at card size;
-/// small enough that the whole library loads instantly.
-const _maxSegments = 900;
+/// Ground radius the card shows, in metres.
+const thumbRadiusM = 800.0;
+
+/// Segments kept in a sketch. Plenty for an 800 m view.
+const _maxSegments = 1200;
 
 /// Write `thumb.json` next to a saved study. Best-effort: a thumbnail is a
 /// convenience, so any malformed field costs the picture, never the study.
@@ -33,10 +41,10 @@ void writeThumbnail(String studyDir, String engineJson) {
     final segsIn = v['segments'] as List?;
     if (segsIn == null || segsIn.isEmpty) return;
 
-    // Widest radius carries the most legible structure at this size. Radii are
-    // labelled "400".."2000" plus "n" for the whole network; "n" wins if present.
     final radii = (v['radii'] as List?)?.cast<String>() ?? const <String>[];
     if (radii.isEmpty) return;
+    // Widest radius carries the most legible structure. "n" (whole network)
+    // wins when present.
     var radius = radii.first;
     var widest = -1.0;
     for (final r in radii) {
@@ -48,72 +56,88 @@ void writeThumbnail(String studyDir, String engineJson) {
     }
     final key = 'NACH_R$radius';
 
-    final rows = <List<double>>[]; // lon0, lat0, lon1, lat1, value
-    var minLon = double.infinity, minLat = double.infinity;
-    var maxLon = -double.infinity, maxLat = -double.infinity;
+    // Centre on the study pin. It is not in the payload, so use the centre of
+    // the in-study segments, which is what the pin sits at by construction.
+    var sLat = 0.0, sLon = 0.0;
+    var nIn = 0;
+    for (final f in segsIn) {
+      final props = (f as Map<String, dynamic>)['props'] as Map<String, dynamic>?;
+      if (props == null || props['in_study_area'] != true) continue;
+      final c = (f['coords'] as List).first as List;
+      sLon += (c[0] as num).toDouble();
+      sLat += (c[1] as num).toDouble();
+      nIn++;
+    }
+    if (nIn == 0) return;
+    final cLat = sLat / nIn, cLon = sLon / nIn;
 
+    final pinMx = merc.mercX(cLon), pinMy = merc.mercY(cLat);
+    // Web Mercator metres run larger than ground metres by 1/cos(lat), so
+    // convert the wanted ground radius into the units the geometry is in.
+    final half = thumbRadiusM / math.cos(cLat * math.pi / 180).abs();
+
+    final rows = <List<double>>[]; // x0,y0,x1,y1,value in mercator metres
+    final all = <double>[];
     for (final f in segsIn) {
       final m = f as Map<String, dynamic>;
       final props = m['props'] as Map<String, dynamic>?;
       if (props == null || props['in_study_area'] != true) continue;
-      final coords = m['coords'] as List?;
-      if (coords == null || coords.length < 2) continue;
-      final a = coords.first as List, b = coords.last as List;
-      final lon0 = (a[0] as num).toDouble(), lat0 = (a[1] as num).toDouble();
-      final lon1 = (b[0] as num).toDouble(), lat1 = (b[1] as num).toDouble();
       final val = (props[key] as num?)?.toDouble();
       if (val == null) continue;
-      rows.add([lon0, lat0, lon1, lat1, val]);
-      minLon = math.min(minLon, math.min(lon0, lon1));
-      maxLon = math.max(maxLon, math.max(lon0, lon1));
-      minLat = math.min(minLat, math.min(lat0, lat1));
-      maxLat = math.max(maxLat, math.max(lat0, lat1));
+      all.add(val);
+      final coords = m['coords'] as List;
+      if (coords.length < 2) continue;
+      final a = coords.first as List, b = coords.last as List;
+      final x0 = merc.mercX((a[0] as num).toDouble()) - pinMx;
+      final y0 = merc.mercY((a[1] as num).toDouble()) - pinMy;
+      final x1 = merc.mercX((b[0] as num).toDouble()) - pinMx;
+      final y1 = merc.mercY((b[1] as num).toDouble()) - pinMy;
+      // keep anything touching the box, so streets crossing it still draw
+      if ((x0.abs() > half && x1.abs() > half && x0.sign == x1.sign) ||
+          (y0.abs() > half && y1.abs() > half && y0.sign == y1.sign)) {
+        continue;
+      }
+      rows.add([x0, y0, x1, y1, val]);
     }
     if (rows.length < 2) return;
 
-    // Quantile classes over everything, computed before thinning, so the
-    // colours match the full-size map rather than the sample.
-    final sorted = [for (final r in rows) r[4]]..sort();
+    // Quantile classes over the whole study, not just the crop, so a card's
+    // colours mean the same thing as the full map's.
+    all.sort();
     int classOf(double x) {
-      var lo = 0, hi = sorted.length;
+      var lo = 0, hi = all.length;
       while (lo < hi) {
         final mid = (lo + hi) >> 1;
-        if (sorted[mid] <= x) {
+        if (all[mid] <= x) {
           lo = mid + 1;
         } else {
           hi = mid;
         }
       }
-      return math.min(4, (lo * 5) ~/ (sorted.length + 1));
+      return math.min(4, (lo * 5) ~/ (all.length + 1));
     }
 
-    // Thin by keeping the strongest segments: at card size the foreground
-    // structure is the only thing legible anyway, and dropping it at random
-    // would leave a grey haze.
     if (rows.length > _maxSegments) {
       rows.sort((p, q) => q[4].compareTo(p[4]));
       rows.length = _maxSegments;
     }
 
-    final spanLon = math.max(maxLon - minLon, 1e-9);
-    final spanLat = math.max(maxLat - minLat, 1e-9);
-    // Keep the aspect honest: longitude degrees shrink with latitude.
-    final midLat = (minLat + maxLat) / 2;
-    final lonScale = math.cos(midLat * math.pi / 180).abs().clamp(0.05, 1.0);
-
-    final out = <num>[];
+    // decimetres keeps the file small and is far below what a card can show
+    final out = <int>[];
     for (final r in rows) {
-      out.add((((r[0] - minLon) / spanLon) * 1000).round());
-      out.add((((maxLat - r[1]) / spanLat) * 1000).round());
-      out.add((((r[2] - minLon) / spanLon) * 1000).round());
-      out.add((((maxLat - r[3]) / spanLat) * 1000).round());
+      out.add((r[0] * 10).round());
+      out.add((r[1] * 10).round());
+      out.add((r[2] * 10).round());
+      out.add((r[3] * 10).round());
       out.add(classOf(r[4]));
     }
 
     File('$studyDir/thumb.json').writeAsStringSync(jsonEncode({
-      'v': 1,
+      'v': 2,
+      'lat': cLat,
+      'lon': cLon,
+      'half': half,
       'radius': radius,
-      'aspect': (spanLon * lonScale) / spanLat,
       'seg': out,
     }));
   } catch (_) {
@@ -153,18 +177,29 @@ void writeRawNetwork(String studyDir, String loadPayload) {
 
 /// Parsed sketch, ready to paint.
 class StudyThumb {
-  final List<num> seg; // flat: x0,y0,x1,y1,class per segment, 0..1000
-  final double aspect;
-  const StudyThumb(this.seg, this.aspect);
+  final List<int> seg; // x0,y0,x1,y1,class per segment, decimetres from centre
+  final double lat, lon, half; // centre, and half-extent in mercator metres
+  const StudyThumb(this.seg, this.lat, this.lon, this.half);
+
+  double get centreMx => merc.mercX(lon);
+  double get centreMy => merc.mercY(lat);
 
   static StudyThumb? read(String studyDir) {
     try {
       final f = File('$studyDir/thumb.json');
       if (!f.existsSync()) return null;
       final m = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
-      final seg = (m['seg'] as List).cast<num>();
+      // v1 sketches were normalised to an arbitrary box with no geography, so
+      // they cannot be placed against imagery. They are rebuilt, not read.
+      if ((m['v'] as num?)?.toInt() != 2) return null;
+      final seg = (m['seg'] as List).cast<int>();
       if (seg.length < 5) return null;
-      return StudyThumb(seg, (m['aspect'] as num?)?.toDouble() ?? 1.0);
+      return StudyThumb(
+        seg,
+        (m['lat'] as num).toDouble(),
+        (m['lon'] as num).toDouble(),
+        (m['half'] as num).toDouble(),
+      );
     } catch (_) {
       return null;
     }
@@ -173,35 +208,56 @@ class StudyThumb {
 
 class ThumbPainter extends CustomPainter {
   final StudyThumb thumb;
-  ThumbPainter(this.thumb);
+  final List<({ui.Image image, double mx0, double myTop, double size})> tiles;
+  ThumbPainter(this.thumb, {this.tiles = const []});
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Fill the card and crop the overflow, rather than letterboxing a small
-    // picture inside a large box.
-    final scale = math.max(size.width / 1000, size.height / 1000);
-    final dx = (size.width - 1000 * scale) / 2;
-    final dy = (size.height - 1000 * scale) / 2;
+    final half = thumb.half;
+    // square view, cropped to whatever shape the card is
+    final scale = math.max(size.width, size.height) / (2 * half);
+    final cx = size.width / 2, cy = size.height / 2;
+    double px(double x) => cx + x * scale;
+    double py(double y) => cy - y * scale; // mercator y is up, canvas y is down
 
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    canvas.translate(dx, dy);
-    canvas.scale(scale);
+
+    // satellite first, dimmed so the network stays the subject
+    if (tiles.isNotEmpty) {
+      final paint = Paint()
+        ..filterQuality = FilterQuality.low
+        ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.45);
+      for (final t in tiles) {
+        final x0 = px(t.mx0 - thumb.centreMx);
+        final y0 = py(t.myTop - thumb.centreMy);
+        final x1 = px(t.mx0 + t.size - thumb.centreMx);
+        final y1 = py(t.myTop - t.size - thumb.centreMy);
+        canvas.drawImageRect(
+          t.image,
+          Rect.fromLTWH(
+              0, 0, t.image.width.toDouble(), t.image.height.toDouble()),
+          Rect.fromLTRB(x0, y0, x1, y1),
+          paint,
+        );
+      }
+    }
 
     final paint = Paint()
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
 
-    // Low classes first so the foreground network sits on top.
+    // low classes first so the foreground network sits on top. Weights are in
+    // device pixels: a card is about 160 px across, so these stay hairlines.
     for (var pass = 0; pass < 5; pass++) {
       paint
-        ..color = thumbRamp[pass].withValues(alpha: pass < 2 ? 0.55 : 0.95)
-        ..strokeWidth = (3.0 + pass * 2.2) / scale;
+        ..color = thumbRamp[pass].withValues(alpha: pass < 2 ? 0.65 : 0.95)
+        ..strokeWidth = 0.4 + pass * 0.32;
       for (var i = 0; i + 4 < thumb.seg.length; i += 5) {
         if (thumb.seg[i + 4] != pass) continue;
         canvas.drawLine(
-          Offset(thumb.seg[i].toDouble(), thumb.seg[i + 1].toDouble()),
-          Offset(thumb.seg[i + 2].toDouble(), thumb.seg[i + 3].toDouble()),
+          Offset(px(thumb.seg[i] / 10), py(thumb.seg[i + 1] / 10)),
+          Offset(px(thumb.seg[i + 2] / 10), py(thumb.seg[i + 3] / 10)),
           paint,
         );
       }
@@ -210,5 +266,6 @@ class ThumbPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant ThumbPainter old) => old.thumb != thumb;
+  bool shouldRepaint(covariant ThumbPainter old) =>
+      old.thumb != thumb || old.tiles.length != tiles.length;
 }

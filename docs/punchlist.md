@@ -1,7 +1,7 @@
-# SpaceSyntaxApp — Punchlist (build 15)
+# SpaceSyntaxApp — Punchlist (build 16)
 
 **What has been done, in plain English.** Updated 2026-08-22.
-Build 15 = version 1.0.0(15), ship gate 9/9 symbols verified on the shipped binary, 23 engine tests green.
+Build 16 = version 1.0.0(16), ship gate 9/9 symbols verified on the shipped binary, 23 engine tests plus 4 app tests green.
 
 Builds 12, 13 and 14 were cut on the same day. Build 12 added the printed atlas; build 13 added
 cross-device transfer, regions, milestone saves and the route-rendering fix; build 14 adds the
@@ -69,11 +69,22 @@ library and filter work below.
 | 50 | **Full pre-built map coverage published** | All 1,027 cells covering the 14 Philippine regions are live. A GitHub release caps at 1000 files, so cells are now sharded into 5-degree latitude bands and the app works out which release holds a cell from its own coordinate — no extra requests, and room to grow. | Done |
 
 
-> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 15 are comparable to each other.
+### Field fixes from the first real day of use (build 16)
+
+| # | Item | What it means in plain English | Status |
+|---|---|---|---|
+| 51 | **Atlas export no longer runs out of memory** | Exporting was killing the app. The cause was measured, not guessed: building the atlas re-read the whole study — 28 MB of JSON costing a transient 345 MB — in a second isolate, while the results screen still held its own copy of the same study. Two copies plus the PDF was more than iOS would allow. | Done |
+| 52 | **Studies now carry a small atlas sidecar** | When a study is saved, a 3 MB companion file is written holding exactly what the atlas draws, in compact form. Exporting reads that instead of the payload, so it now costs almost no memory at all. Existing studies get one built quietly in the background. | Done |
+| 53 | **Thumbnails: thinner lines** | Strokes were being drawn 3 to 12 pixels wide on a card only 160 pixels across, which is why they looked like blobs. They are hairlines now, from 0.4 to 1.7 pixels. | Done |
+| 54 | **Thumbnails: satellite underlay** | Each card now shows the dimmed satellite photograph beneath its network, so you recognise the place and not just the pattern. | Done |
+| 55 | **Thumbnails: an 800 m view** | Cards used to squeeze the entire study frame into a thumbnail, which at 5 km is an illegible smear. They now show an 800 m radius around the centre of the analysis. Colours are still classed against the whole study, so a card means the same thing the full map does. | Done |
+
+
+> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 16 are comparable to each other.
 
 ---
 
-## Part 2 — Known limitations in build 15
+## Part 2 — Known limitations in build 16
 
 | # | Limitation | Plain English |
 |---|---|---|
