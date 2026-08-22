@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Feature and User Guide
 
-**Build 14 (1.0.0/14).** Updated 2026-08-22.
+**Build 15 (1.0.0/15).** Updated 2026-08-22.
 
 This app runs a full space syntax analysis on your phone: it downloads the
 street network around a point, repairs it, computes angular segment analysis
@@ -171,7 +171,7 @@ the network after cleaning. This is the fastest way to see what the rules did.
 | Orange box | A gate you placed — the street is severed here |
 | Green line / triangle | A link or extension you added |
 
-**The four correction tools** (right side):
+**The five correction tools** (right side):
 
 - **Extend** — tap the end of a street that stops short, and it continues *in
   its own direction* until it meets the next street, then connects. Use this
@@ -182,6 +182,13 @@ the network after cleaning. This is the fastest way to see what the rules did.
 - **Unlink** — tap a crossing that should not connect: a flyover or underpass
   the data recorded as a junction. The two through-streets are separated.
 - **Gate** — tap a street to sever it: a guardhouse, a locked exit, a barrier.
+- **Straighten** — tap a street that OpenStreetMap has drawn with a false kink
+  and it becomes the straight line between its own endpoints. This is a
+  correctness tool, not tidying. The analysis reads each street's bearing a few
+  metres in from its ends, so a kink near a junction adds turning cost to every
+  route through it, and turning cost is the whole measurement. If the street
+  genuinely curves, the tool refuses and tells you so — flattening a real bend
+  would be inventing geometry rather than repairing it.
 
 Tap an existing marker to remove that correction. Then tap **Apply &
 re-clean** — the network is rebuilt with your corrections and the analysis
@@ -255,7 +262,12 @@ manifest recording the parameters, the data source and its timestamp, the
 engine version, and every rule applied. The bundle is the point: anyone can
 check what the app did, or redo the analysis in depthmapX or QGIS.
 
-**The atlas** — a printed report, *Space Syntax Baseline Analysis*, as a PDF.
+**The atlas** — a printed report, *Space Syntax Baseline Analysis*, as a PDF. It
+opens with two pages that show your work: **Network as mapped**, the streets
+exactly as OpenStreetMap holds them, and facing it **Network after cleaning**,
+the graph the analysis actually ran on with every correction marked by shape.
+For a method whose results depend on the cleaning, those two pages are the
+argument — they let a reader judge what you did instead of taking it on trust.
 A cover, a method note, then one A4 landscape map per measure and radius: the
 NACH sequence first, then NAIN. Every map page carries a faded satellite
 underlay, a north arrow, a scale bar, the site pin with its label, a page
@@ -278,10 +290,12 @@ All exports carry OpenStreetMap attribution under the Open Database License.
 - **Large studies take minutes.** A 30,000-segment network at six radii is
   several minutes of honest computation. The progress display is real.
 - **Download a region before fieldwork.** Anywhere in the world, once, and the
-  area then works offline. Pre-built cells also cover Metro Manila, with
-  thirteen more Philippine regions built but not yet published; elsewhere
-  without a downloaded region the app falls back to live OpenStreetMap servers,
-  which are slower and sometimes unavailable.
+  area then works offline. Pre-built cells now cover all fourteen Philippine
+  regions — Metro Manila, Metro Cebu, Metro Davao, Legazpi, Naga, Puerto
+  Princesa, Dumaguete, Tuguegarao, Subic–Olongapo, Clark–Angeles and the rest —
+  so those areas set up instantly. Elsewhere, without a downloaded region, the
+  app falls back to live OpenStreetMap servers, which are slower and sometimes
+  unavailable.
 - **The projection follows your pin.** The app picks the correct UTM zone from
   where you are, so distances are always metres on the ground rather than map
   units. This has been checked worldwide; the worst round-trip error is under a
@@ -289,9 +303,9 @@ All exports carry OpenStreetMap attribution under the Open Database License.
 - **Numbers are plausible, not yet validated.** Until the depthmapX checking
   rig runs, treat the values as internally consistent but unverified against
   the reference implementation.
-- **Builds 11–13 differ from builds 7–9** — the cleaning rules, the NAIN
+- **Builds 11–15 differ from builds 7–9** — the cleaning rules, the NAIN
   formula and the angular arithmetic all changed for the better. Re-run old
-  studies rather than comparing across builds. Builds 11, 12 and 13 are
+  studies rather than comparing across builds. Builds 11 to 15 are
   comparable with each other.
 
 ---

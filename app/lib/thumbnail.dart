@@ -121,6 +121,36 @@ void writeThumbnail(String studyDir, String engineJson) {
   }
 }
 
+/// Keep the network as OpenStreetMap drew it, before any rule touched it.
+///
+/// The final payload holds only the cleaned network, so without this the raw
+/// geometry is gone once the load stage is over — and then there is no way to
+/// show a reader what the cleaning actually did. For a method whose results
+/// depend on the cleaning, that before-picture is the argument, so it is worth
+/// the few hundred kilobytes.
+void writeRawNetwork(String studyDir, String loadPayload) {
+  try {
+    final v = jsonDecode(loadPayload) as Map<String, dynamic>;
+    final lines = v['network'] as List?;
+    if (lines == null || lines.isEmpty) return;
+    // coordinates only, rounded to ~1 cm: this is a backdrop, not a dataset
+    final out = [
+      for (final ln in lines)
+        [
+          for (final c in (ln as List))
+            [
+              ((c[0] as num).toDouble() * 1e7).round() / 1e7,
+              ((c[1] as num).toDouble() * 1e7).round() / 1e7,
+            ]
+        ]
+    ];
+    File('$studyDir/raw_network.json').writeAsStringSync(
+        jsonEncode({'v': 1, 'lines': out}));
+  } catch (_) {
+    // the study is what matters; the before-picture is a bonus
+  }
+}
+
 /// Parsed sketch, ready to paint.
 class StudyThumb {
   final List<num> seg; // flat: x0,y0,x1,y1,class per segment, 0..1000

@@ -281,6 +281,82 @@ fn apply_extend(net: &mut Net, p: Pt, max_m: f64) -> Result<(f64, Pt), String> {
 }
 
 /// R-GATE: cut the nearest edge in two at the tapped point.
+/// Replace a street's interior geometry with the straight line between its
+/// endpoints (R-STRAIGHTEN).
+///
+/// Refuses when the street genuinely curves. The test is how far the interior
+/// wanders from the straight chord: a drafting kink is a small excursion on an
+/// otherwise straight line, whereas a real curve leaves the chord by a large
+/// fraction of its own length. Straightening the latter would be inventing
+/// geometry, so we decline and say why.
+///
+/// Endpoints are shared vertices, so they never move: topology is unchanged and
+/// only the shape between them is redrawn.
+fn apply_straighten(net: &mut Net, p: Pt) -> Result<(f64, f64), String> {
+    let mut best: Option<(usize, f64)> = None;
+    for (ei, e) in net.alive_edges() {
+        let (d, _, _, _) = project_to_polyline(p, &e.poly);
+        if best.map(|(_, bd)| d < bd).unwrap_or(true) {
+            best = Some((ei, d));
+        }
+    }
+    let (ei, d) = best.ok_or("no street near that point")?;
+    if d > SNAP_MAX_M {
+        return Err("no street near that point".into());
+    }
+
+    let poly = net.edges[ei].poly.clone();
+    if poly.len() <= 2 {
+        return Err("that street is already straight".into());
+    }
+    let (a, b) = (poly[0], poly[poly.len() - 1]);
+    let chord = a.dist(&b);
+    if chord < 1e-6 {
+        return Err("that street forms a loop and cannot be straightened".into());
+    }
+
+    // furthest interior departure from the straight chord
+    let chord_line = [a, b];
+    let mut max_dev: f64 = 0.0;
+    for q in &poly[1..poly.len() - 1] {
+        let (d, _, _, _) = project_to_polyline(*q, &chord_line);
+        max_dev = max_dev.max(d);
+    }
+    // A kink is a small excursion; a curve is a large one. 15% of the chord,
+    // capped at 10 m, keeps genuine bends (and every roundabout arc) safe.
+    let limit = (0.15 * chord).min(10.0);
+    if max_dev > limit {
+        return Err(format!(
+            "that street really curves ({max_dev:.0} m off the straight line) — \
+             straightening it would misreport its shape"
+        ));
+    }
+
+    // how much turning this actually removes, measured the way the analysis
+    // measures it: the departure bearing sampled a few metres in from each end
+    let before_0 = probe_bearing(&poly, false);
+    let before_1 = probe_bearing(&poly, true);
+    let straight = vec![a, b];
+    let turned = ang_diff(before_0, probe_bearing(&straight, false)).abs()
+        + ang_diff(before_1, probe_bearing(&straight, true)).abs();
+
+    // length is derived from the geometry, so replacing the polyline is enough
+    net.edges[ei].poly = straight;
+    Ok((max_dev, turned))
+}
+
+/// Bearing a few metres in from one end, mirroring segment::departure_bearing.
+fn probe_bearing(poly: &[Pt], from_far_end: bool) -> f64 {
+    let len: f64 = poly.windows(2).map(|w| w[0].dist(&w[1])).sum();
+    let probe = (len / 2.0).clamp(0.5, 15.0);
+    if from_far_end {
+        let rev: Vec<Pt> = poly.iter().rev().copied().collect();
+        bearing(rev[0], point_along(&rev, probe))
+    } else {
+        bearing(poly[0], point_along(poly, probe))
+    }
+}
+
 fn apply_gate(net: &mut Net, p: Pt) -> Result<Pt, String> {
     let mut best: Option<(usize, f64, f64)> = None; // (edge, dist, t)
     for (ei, e) in net.alive_edges() {
@@ -421,6 +497,15 @@ pub fn apply_edits(
                 }
                 Err(e) => (false, e, "R-EXTEND", "extend_failed"),
             },
+            EditKind::Straighten => match apply_straighten(net, p) {
+                Ok((dev, turned)) => {
+                    summary.straightens_applied += 1;
+                    (true,
+                        format!("kink removed ({dev:.1} m off line, {turned:.0}° of turning)"),
+                        "R-STRAIGHTEN", "street_straightened")
+                }
+                Err(e) => (false, e, "R-STRAIGHTEN", "straighten_failed"),
+            },
             EditKind::Gate => match apply_gate(net, p) {
                 Ok(_) => {
                     summary.gates_applied += 1;
@@ -438,4 +523,72 @@ pub fn apply_edits(
         out.push(AppliedEdit { kind: ed.kind, lat: ed.lat, lon: ed.lon, applied, note });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edge(poly: Vec<Pt>) -> Edge {
+        Edge {
+            a: 0,
+            b: 1,
+            poly,
+            way_ids: vec![],
+            name: None,
+            highway: "residential".into(),
+            oneway: false,
+            link: false,
+            roundabout: false,
+            level: 0,
+            alive: true,
+        }
+    }
+
+    fn net_with(poly: Vec<Pt>) -> Net {
+        let (a, b) = (poly[0], poly[poly.len() - 1]);
+        Net { verts: vec![a, b], edges: vec![edge(poly)], adj: vec![vec![0], vec![0]] }
+    }
+
+    /// A 200 m street carrying a 2 m drafting kink: straightened, endpoints kept.
+    #[test]
+    fn straighten_removes_a_drafting_kink() {
+        let mut net = net_with(vec![
+            Pt { x: 0.0, y: 0.0 },
+            Pt { x: 100.0, y: 2.0 }, // the kink
+            Pt { x: 200.0, y: 0.0 },
+        ]);
+        let (dev, turned) = apply_straighten(&mut net, Pt { x: 100.0, y: 2.0 })
+            .expect("a 2 m kink on a 200 m street should straighten");
+        assert!((dev - 2.0).abs() < 0.01, "deviation reported as {dev}");
+        assert!(turned > 0.0, "straightening should remove some turning");
+        assert_eq!(net.edges[0].poly.len(), 2, "interior vertices should be gone");
+        assert_eq!(net.edges[0].poly[0], Pt { x: 0.0, y: 0.0 }, "start must not move");
+        assert_eq!(net.edges[0].poly[1], Pt { x: 200.0, y: 0.0 }, "end must not move");
+    }
+
+    /// A genuine curve is refused rather than misreported as a straight line.
+    #[test]
+    fn straighten_refuses_a_real_curve() {
+        // quarter arc, radius 100: departs its chord by ~29 m
+        let poly: Vec<Pt> = (0..=8)
+            .map(|i| {
+                let t = i as f64 / 8.0 * std::f64::consts::FRAC_PI_2;
+                Pt { x: 100.0 * t.sin(), y: 100.0 * (1.0 - t.cos()) }
+            })
+            .collect();
+        let mut net = net_with(poly);
+        let err = apply_straighten(&mut net, Pt { x: 70.0, y: 30.0 })
+            .expect_err("a real curve must not be straightened");
+        assert!(err.contains("really curves"), "unexpected message: {err}");
+        assert!(net.edges[0].poly.len() > 2, "geometry must be left alone");
+    }
+
+    /// Nothing to do on a street that is already two points.
+    #[test]
+    fn straighten_declines_an_already_straight_street() {
+        let mut net = net_with(vec![Pt { x: 0.0, y: 0.0 }, Pt { x: 50.0, y: 0.0 }]);
+        let err = apply_straighten(&mut net, Pt { x: 25.0, y: 0.0 }).expect_err("no-op");
+        assert!(err.contains("already straight"), "unexpected message: {err}");
+    }
 }

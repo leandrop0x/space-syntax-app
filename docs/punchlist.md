@@ -1,7 +1,7 @@
-# SpaceSyntaxApp — Punchlist (build 14)
+# SpaceSyntaxApp — Punchlist (build 15)
 
 **What has been done, in plain English.** Updated 2026-08-22.
-Build 14 = version 1.0.0(14), ship gate 9/9 symbols verified on the shipped binary, all engine tests green.
+Build 15 = version 1.0.0(15), ship gate 9/9 symbols verified on the shipped binary, 23 engine tests green.
 
 Builds 12, 13 and 14 were cut on the same day. Build 12 added the printed atlas; build 13 added
 cross-device transfer, regions, milestone saves and the route-rendering fix; build 14 adds the
@@ -58,20 +58,28 @@ library and filter work below.
 | 44 | **Sorting** | Newest first, oldest first, or name A–Z. Also remembered. | Done |
 | 45 | **Foreground network filter** | Set a NACH value and keep only the streets that clear it. By default a street must clear it **at every radius**, not just the one on screen — so what survives is structure that does not depend on the scale you happened to choose. Everything below the threshold dims rather than disappearing, because you need the discarded network as context to read the shape of what is left. This is the idea the app is named after. | Done |
 
-> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 14 are comparable to each other.
+### Showing your work (issue #27)
+
+| # | Item | What it means in plain English | Status |
+|---|---|---|---|
+| 46 | **Straighten tool** | A fifth correction tool beside extend. Tap a street OpenStreetMap has drawn with a false kink and it becomes the straight line between its own endpoints. This is a correctness fix, not tidying: the analysis samples each street's bearing up to 15 m in from its ends, so a kink near a junction changes the turning cost of every route through it — which is exactly what sent your Madrigal route on that long detour. Endpoints never move, so nothing else in the network is disturbed. | Done |
+| 47 | **Real curves are refused** | If the street genuinely bends, the tool declines and says so rather than flattening it. Straightening a real curve would be inventing geometry instead of repairing it. Covered by tests. | Done |
+| 48 | **"Network as mapped" atlas page** | The atlas now opens with the street network exactly as OpenStreetMap holds it, over the satellite photo, before any rule has touched it. | Done |
+| 49 | **"Network after cleaning" atlas page** | Facing it, the graph the analysis actually ran on, with every manual correction marked by shape — extended, straightened, linked, unlinked, gated — and a count. | Done |
+| 50 | **Full pre-built map coverage published** | All 1,027 cells covering the 14 Philippine regions are live. A GitHub release caps at 1000 files, so cells are now sharded into 5-degree latitude bands and the app works out which release holds a cell from its own coordinate — no extra requests, and room to grow. | Done |
+
+
+> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 15 are comparable to each other.
 
 ---
 
-## Part 2 — Known limitations in build 14
+## Part 2 — Known limitations in build 15
 
 | # | Limitation | Plain English |
 |---|---|---|
 | L1 | **Numbers are "plausible, not validated"** | Until the depthmapX checking rig runs, values are internally consistent but unverified against the oracle. **This remains the credibility gate** — it matters more than anything else on the roadmap. |
-| L2 | **No straighten tool** (issue #27) | The cleanup editor can link, extend, unlink and gate, but cannot straighten a street that OpenStreetMap has drawn with a spurious kink. A kink adds turning cost and can push a route onto a genuinely odd detour. |
-| L3 | **No before/after transparency layers** (issue #27) | You cannot yet show a reader the raw network and the cleaned network, with every edit marked, over the satellite photo. For a method whose credibility rests on what the cleaning did, this should exist. |
-| L4 | **Corrections are not in the export bundle** | They are saved with the study, replayed on every run and audit-logged, but not yet written into the exported files, so a reviewer cannot reproduce them from the export alone. |
-| L5 | **Pre-built map cells not published** | 1,027 cells covering 14 Philippine regions are built but not uploaded, so those areas still fall back to live OpenStreetMap queries. |
-| L6 | **Gates can still be placed on the results screen** | They should live only in the cleanup stage. Both work; it is untidy. |
-| L7 | **Route tracing needs a fresh run** | Studies reopened from the library cannot trace routes yet. |
-| L8 | **No orphan checkpoint step** | The stepped analysis does not stop to show you stranded fragments for repair. |
-| L9 | **No rotunda-undo tool** | If the simplified preset over-collapses a roundabout there is no one-tap undo. Use the conservative preset. |
+| L2 | **Corrections are not in the export bundle** | They are saved with the study, replayed on every run and audit-logged, but not yet written into the exported files, so a reviewer cannot reproduce them from the export alone. |
+| L3 | **Gates can still be placed on the results screen** | They should live only in the cleanup stage. Both work; it is untidy. |
+| L4 | **Route tracing needs a fresh run** | Studies reopened from the library cannot trace routes yet. |
+| L5 | **No orphan checkpoint step** | The stepped analysis does not stop to show you stranded fragments for repair. |
+| L6 | **No rotunda-undo tool** | If the simplified preset over-collapses a roundabout there is no one-tap undo. Use the conservative preset. |

@@ -124,6 +124,8 @@ class _InspectorScreenState extends State<InspectorScreen> {
         setState(() => edits.add(NetEdit('unlink', lat, lon)));
       case 'extend':
         setState(() => edits.add(NetEdit('extend', lat, lon)));
+      case 'straighten':
+        setState(() => edits.add(NetEdit('straighten', lat, lon)));
       case 'link':
         if (pendingLink == null) {
           setState(() => pendingLink = _localAt(screenPos));
@@ -351,6 +353,7 @@ class _InspectorScreenState extends State<InspectorScreen> {
           ),
         ),
         _toolBtn('extend', Icons.trending_flat, 'extend'),
+        _toolBtn('straighten', Icons.straighten, 'straighten'),
         _toolBtn('link', Icons.add_link, 'link'),
         _toolBtn('unlink', Icons.link_off, 'unlink'),
         _toolBtn('gate', Icons.block, 'gate'),
@@ -363,6 +366,8 @@ class _InspectorScreenState extends State<InspectorScreen> {
           : 'Link - now tap where it should connect',
       'unlink' => 'Unlink - tap a crossing that should not connect',
       'extend' => 'Extend - tap a cut-off street end to carry it on to the next street',
+      'straighten' =>
+        'Straighten - tap a street drawn with a false kink (real curves are refused)',
       'gate' => 'Gate - tap a street to sever it',
       _ => '',
     };
@@ -767,6 +772,17 @@ class _InspectorPainter extends CustomPainter {
                 ..color = const Color(0xFF7BE38B)
                 ..style = PaintingStyle.stroke
                 ..strokeWidth = 2.0 / z);
+        case 'straighten':
+          // a short ruler stroke: the kink replaced by a straight line
+          final r = 5.5 / z;
+          final pen = Paint()
+            ..color = const Color(0xFF7BE38B)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0 / z
+            ..strokeCap = StrokeCap.round;
+          canvas.drawLine(Offset(p.dx - r, p.dy + r), Offset(p.dx + r, p.dy - r), pen);
+          canvas.drawLine(Offset(p.dx - r, p.dy + r), Offset(p.dx - r * 0.4, p.dy + r), pen);
+          canvas.drawLine(Offset(p.dx + r, p.dy - r), Offset(p.dx + r * 0.4, p.dy - r), pen);
         case 'unlink':
           canvas.drawCircle(
               p,

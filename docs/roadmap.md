@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Roadmap
 
-**Where we go from here.** Updated 2026-08-22, after build 14.
+**Where we go from here.** Updated 2026-08-22, after build 15.
 Each row says what it is in plain English, why it matters, and what it costs.
 
 ---
@@ -8,9 +8,9 @@ Each row says what it is in plain English, why it matters, and what it costs.
 ## Shipped since the last roadmap
 
 R8 (PDF atlas), R5 (library: rename, first-run pin screen, thumbnails, list toggle, sorting),
-R6 (foreground network filter), R10 (bundles across devices), R14 (crash resilience and resume)
-and R15's engine-side work are **done** and have moved to the punchlist. R15's remaining step is a
-single upload. What follows is what is left, re-ordered by what the last round of testing exposed.
+R6 (foreground network filter), R10 (bundles across devices), R14 (crash resilience and resume),
+R15 (all 1,027 map cells now published) and R18 (straighten tool and the before/after transparency
+pages) are **done** and have moved to the punchlist. What follows is what is left.
 
 ---
 
@@ -24,7 +24,6 @@ single upload. What follows is what is left, re-ordered by what the last round o
 
 | # | Work | Plain English | Why it matters | Effort |
 |---|---|---|---|---|
-| R18 | **Straighten tool and transparency layers** (issue #27) | Two related things. First, a straighten tool beside extend, for streets OpenStreetMap has drawn with a spurious kink — a kink is turning cost, and turning cost is what this method measures, so a bad kink can send a route on a genuine-looking detour. Second, two review layers before analysis: the raw network over satellite, then the cleaned network with every link, unlink, gate and extension marked. | The straighten tool fixes a real source of wrong answers. The layers are how you *show* a space syntax audience what the cleaning did — for a method whose credibility rests on the cleaning, that transparency is the argument. | Medium |
 | R1 | **Gate counts and best-fit radius** (issue #20) | Stand at a street corner, tap a counter as people pass, and the app tells you which radius of analysis best predicts what you counted. Follows the UCL/Space Syntax observation protocol: at least 25 gates, 2.5 minutes each in busy areas, rounds walked in alternating directions. | This is the community's *actual* workflow — the app currently does step 2 of a ten-step method, and steps 4–9 are observation and correlation. No other tool does this on a phone, and it turns the app from a calculator into a research instrument. | Large |
 | R2 | **Attraction reach from map features** (issue #22) | Beyond "where is movement potential", answer "what can you actually reach from here" — shops, schools, transit, parks within a given walking radius. | The growth edge of the field (Place Syntax / Chalmers). The input data is already inside the extracts we download, so it costs computation, not new sources. | Medium |
 
@@ -34,7 +33,6 @@ single upload. What follows is what is left, re-ordered by what the last round o
 |---|---|---|---|---|
 | R3 | **More measures from the same computation** (issue #19) | Add Integration, Connectivity and Mean Depth — all derivable from numbers we already compute. | Integration is still the single most-reported measure in the literature (~58% of studies); Connectivity ~47%. We are throwing them away. | Small |
 | R7 | **Corrections in the export bundle** (issue #12) | Write your links, extends, unlinks and gates into the exported files. | Reviewers can then see and reproduce your judgement calls from the export alone. Also builds the dataset for R12. | Small |
-| R15 | **Publish the pre-built map cells** (issues #11, #12 data) | Upload the 1,027 cells covering 14 Philippine regions (79 MB) that are already built and sitting on disk. | Instant setup across those regions instead of waiting on OpenStreetMap servers. | Small — one upload |
 | R4 | **Segment-length weighting** (issue #19) | Make results insensitive to how finely a street happens to be chopped up in the data. | A 2026 peer-reviewed study found angular *choice* is fragile at small radii precisely because of this. This is the field's own fix. | Medium |
 
 ## Tier 3 — Deliverables and interoperability

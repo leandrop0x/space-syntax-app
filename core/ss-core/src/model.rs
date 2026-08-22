@@ -59,6 +59,18 @@ pub enum EditKind {
     /// two taps) this needs one tap and adds no kink: the street simply
     /// carries on the way it was heading. After momepy's extend_lines.
     Extend,
+    /// drop the interior vertices of a street, leaving the straight line
+    /// between its endpoints.
+    ///
+    /// This is a correctness tool, not a cosmetic one. `departure_bearing`
+    /// samples up to 15 m in from each end, so a drafting kink near a junction
+    /// changes the turning cost of every route through it — and turning cost
+    /// is the whole measurement. Endpoints are shared vertices and are never
+    /// moved, so topology is untouched.
+    ///
+    /// Refused when the street genuinely curves: straightening a real curve
+    /// would misreport the geometry rather than repair it.
+    Straighten,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -192,6 +204,9 @@ pub struct CleaningSummary {
     pub unlinks_applied: usize,
     /// R-EXTEND: cut-off streets continued to the next street by the analyst.
     pub extends_applied: usize,
+    /// R-STRAIGHTEN: drafting kinks removed by the analyst.
+    #[serde(default)]
+    pub straightens_applied: usize,
     /// R5.2: dead-end endpoints welded into another way's interior as
     /// induced T-junctions (OSM missing shared nodes).
     pub junctions_induced: usize,

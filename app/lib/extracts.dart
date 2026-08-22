@@ -7,9 +7,20 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-const _base =
-    'https://github.com/leandrop0x/ss-extracts/releases/download/extracts';
+const _repo = 'https://github.com/leandrop0x/ss-extracts/releases/download';
 const _step = 0.05;
+
+/// Which release holds a given cell.
+///
+/// A GitHub release caps at 1000 assets and Philippine coverage alone is 1,027
+/// cells, so cells are sharded into 5-degree latitude bands. The band is
+/// derived from the cell's own coordinate rather than looked up, so finding the
+/// right release costs no extra requests and the scheme keeps working as
+/// coverage grows.
+String _baseFor(int latHundredths) {
+  final band = (latHundredths / 500).floor() * 5;
+  return '$_repo/extracts-b$band';
+}
 
 Future<String?> fetchStaticExtract({
   required double lat,
@@ -23,10 +34,14 @@ Future<String?> fetchStaticExtract({
   final la1 = ((lat + dLat) / _step).floor();
   final lo0 = ((lon - dLon) / _step).floor();
   final lo1 = ((lon + dLon) / _step).floor();
-  final names = <String>[
+  // name plus the latitude that decides which release the cell lives in
+  final names = <({String name, int lat})>[
     for (var la = la0; la <= la1; la++)
       for (var lo = lo0; lo <= lo1; lo++)
-        'c${(la * _step * 100).round()}_${(lo * _step * 100).round()}',
+        (
+          name: 'c${(la * _step * 100).round()}_${(lo * _step * 100).round()}',
+          lat: (la * _step * 100).round(),
+        ),
   ];
   onStatus?.call('Downloading pre-built network (${names.length} cells)…');
 
@@ -38,9 +53,10 @@ Future<String?> fetchStaticExtract({
   var done = 0;
   var nonEmpty = 0;
   try {
-    Future<bool> one(String name) async {
+    Future<bool> one(({String name, int lat}) cell) async {
       try {
-        final req = await client.getUrl(Uri.parse('$_base/$name.json.gz'));
+        final req = await client
+            .getUrl(Uri.parse('${_baseFor(cell.lat)}/${cell.name}.json.gz'));
         final resp = await req.close();
         if (resp.statusCode == 404) {
           // No file for this cell = genuinely empty area (sea, lake, out of

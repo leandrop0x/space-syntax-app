@@ -14,6 +14,7 @@
 // on screen, stroke weight rising with class so the foreground network
 // carries at print size.
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
@@ -105,7 +106,30 @@ Future<String> _buildSync({
   // belonging to THIS document - one created from a throwaway PdfDocument
   // produces a malformed font reference that some readers reject.
   final font = PdfFont.helvetica(doc.document);
-  final totalPages = 1 + res.radii.length * 2;
+  // ---- transparency pages: what the cleaning did, before any results ----
+  final studyDir = File(enginePayloadPath).parent.path;
+  List<List<List<double>>>? rawLines;
+  try {
+    final f = File('$studyDir/raw_network.json');
+    if (f.existsSync()) {
+      final m = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+      rawLines = [
+        for (final ln in (m['lines'] as List))
+          [for (final c in (ln as List)) [(c[0] as num).toDouble(), (c[1] as num).toDouble()]]
+      ];
+    }
+  } catch (_) {}
+  var edits = <Map<String, dynamic>>[];
+  try {
+    final f = File('$studyDir/edits.json');
+    if (f.existsSync()) {
+      edits = (jsonDecode(f.readAsStringSync()) as List).cast<Map<String, dynamic>>();
+    }
+  } catch (_) {}
+
+  // cover + as-mapped (when we kept it) + after-cleaning + one per measure/radius
+  final totalPages =
+      2 + (rawLines != null ? 1 : 0) + res.radii.length * 2;
   var pageNo = 1;
 
   // ---- cover ----
@@ -153,6 +177,56 @@ Future<String> _buildSync({
       ],
     ),
   ));
+
+  void transparencyPage(String title, String note, bool raw) {
+    final myPage = pageNo++;
+    doc.addPage(pw.Page(
+      pageTheme: _theme(const pw.EdgeInsets.fromLTRB(24, 20, 24, 14)),
+      build: (ctx) => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+            pw.Text(title,
+                style: pw.TextStyle(fontSize: 17, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(width: 10),
+            pw.Text(subject,
+                style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700)),
+          ]),
+          pw.SizedBox(height: 5),
+          pw.Expanded(
+            child: pw.Container(
+              decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: PdfColors.grey400, width: 0.5)),
+              child: pw.CustomPaint(
+                painter: (PdfGraphics g, PdfPoint size) => _paintNetwork(
+                    g, size, res, tiles, font, siteLabel,
+                    rawLines: raw ? rawLines : null,
+                    edits: raw ? const [] : edits),
+                child: pw.SizedBox.expand(),
+              ),
+            ),
+          ),
+          pw.SizedBox(height: 4),
+          _footer('$note $attribution', myPage, totalPages),
+        ],
+      ),
+    ));
+  }
+
+  if (rawLines != null) {
+    transparencyPage(
+        'Network as mapped',
+        'The street network exactly as OpenStreetMap holds it, before any '
+            'cleaning rule was applied. Compare with the next page.',
+        true);
+  }
+  transparencyPage(
+      'Network after cleaning',
+      'The graph the analysis actually ran on. Markers show every manual '
+          'correction: triangle = extended, diagonal = straightened, circle with '
+          'line = link, open circle = unlink, square = gate. '
+          '${edits.isEmpty ? "No manual corrections were made." : "${edits.length} manual correction(s)."}',
+      false);
 
   // ---- map pages: all NACH radii, then all NAIN (owner ruling) ----
   for (final measure in ['NACH', 'NAIN']) {
@@ -289,6 +363,134 @@ List<_Tile> _loadTiles(String tilesDir, StudyResults res, PdfDocument doc) {
     if (out.length >= 4) return out;
   }
   return [];
+}
+
+/// The before/after pages: the network as OpenStreetMap drew it, then the
+/// network the analysis actually ran on, with every correction marked.
+///
+/// A space syntax result is only as trustworthy as the graph under it, and this
+/// method's cleaning step is where reviewers are entitled to be sceptical.
+/// Showing both states, over the same imagery, is what lets a reader judge the
+/// cleaning instead of taking it on faith.
+void _paintNetwork(PdfGraphics g, PdfPoint size, StudyResults res,
+    List<_Tile> tiles, PdfFont font, String siteLabel,
+    {List<List<List<double>>>? rawLines,
+    List<Map<String, dynamic>> edits = const []}) {
+  final b = res.bounds;
+  if (b.width <= 0 || b.height <= 0) return;
+  g.saveContext();
+  g.drawRect(0, 0, size.x, size.y);
+  g.clipPath();
+  g.setFillColor(PdfColors.white);
+  g.drawRect(0, 0, size.x, size.y);
+  g.fillPath();
+
+  final scale = 0.96 *
+      (size.x / b.width < size.y / b.height ? size.x / b.width : size.y / b.height);
+  final ox = (size.x - b.width * scale) / 2;
+  final oy = (size.y - b.height * scale) / 2;
+  double px(double x) => (x - b.left) * scale + ox;
+  double py(double y) => (y - b.top) * scale + oy;
+
+  if (tiles.isNotEmpty) {
+    g.saveContext();
+    g.setGraphicState(const PdfGraphicState(opacity: 0.32));
+    for (final t in tiles) {
+      final x0 = px(t.mx0 - res.pinMx);
+      final y1 = py(t.myTop - res.pinMy);
+      final x1 = px(t.mx0 + t.size - res.pinMx);
+      final y0 = py(t.myTop - t.size - res.pinMy);
+      g.drawImage(t.image, x0, y0, x1 - x0, y1 - y0);
+    }
+    g.restoreContext();
+  }
+
+  if (rawLines != null) {
+    // as mapped: one weight, no measure colouring — this page is about
+    // geometry, not results
+    g.setStrokeColor(PdfColors.blueGrey700);
+    g.setLineWidth(0.5);
+    for (final ln in rawLines) {
+      if (ln.length < 2) continue;
+      var started = false;
+      for (final c in ln) {
+        final p = res.mercLocal(c[1], c[0]);
+        if (!started) {
+          g.moveTo(px(p.dx), py(p.dy));
+          started = true;
+        } else {
+          g.lineTo(px(p.dx), py(p.dy));
+        }
+      }
+      g.strokePath();
+    }
+  } else {
+    g.setStrokeColor(PdfColors.grey500);
+    g.setLineWidth(0.35);
+    for (final s in res.segments) {
+      if (s.inStudy) continue;
+      _poly(g, s, px, py);
+      g.strokePath();
+    }
+    g.setStrokeColor(PdfColors.blueGrey800);
+    g.setLineWidth(0.55);
+    for (final s in res.segments) {
+      if (!s.inStudy) continue;
+      _poly(g, s, px, py);
+      g.strokePath();
+    }
+    // corrections, each in its own shape so the page is readable in grey scale
+    for (final e in edits) {
+      final lat = (e['lat'] as num?)?.toDouble(), lon = (e['lon'] as num?)?.toDouble();
+      if (lat == null || lon == null) continue;
+      final p = res.mercLocal(lat, lon);
+      final (x, y) = (px(p.dx), py(p.dy));
+      final kind = (e['kind'] ?? '').toString();
+      g.setLineWidth(1.0);
+      switch (kind) {
+        case 'link':
+          g.setStrokeColor(PdfColors.green800);
+          final lat2 = (e['lat2'] as num?)?.toDouble();
+          final lon2 = (e['lon2'] as num?)?.toDouble();
+          if (lat2 != null && lon2 != null) {
+            final q = res.mercLocal(lat2, lon2);
+            g.moveTo(x, y);
+            g.lineTo(px(q.dx), py(q.dy));
+            g.strokePath();
+          }
+          _ring(g, x, y, 2.2);
+        case 'extend':
+          g.setStrokeColor(PdfColors.green800);
+          g.moveTo(x - 3, y - 3);
+          g.lineTo(x + 3, y);
+          g.lineTo(x - 3, y + 3);
+          g.closePath();
+          g.strokePath();
+        case 'straighten':
+          g.setStrokeColor(PdfColors.green800);
+          g.moveTo(x - 3, y + 3);
+          g.lineTo(x + 3, y - 3);
+          g.strokePath();
+        case 'unlink':
+          g.setStrokeColor(PdfColors.blue700);
+          _ring(g, x, y, 3.0);
+        case 'gate':
+          g.setStrokeColor(PdfColors.orange800);
+          g.drawRect(x - 2.5, y - 2.5, 5, 5);
+          g.strokePath();
+      }
+    }
+  }
+
+  _sitePin(g, px(0), py(0), font, siteLabel);
+  _northArrow(g, size, font);
+  _scaleBar(g, size, scale, font);
+  g.restoreContext();
+}
+
+void _ring(PdfGraphics g, double x, double y, double r) {
+  g.drawEllipse(x, y, r, r);
+  g.strokePath();
 }
 
 void _paintMap(PdfGraphics g, PdfPoint size, StudyResults res,

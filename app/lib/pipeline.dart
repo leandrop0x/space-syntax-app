@@ -362,6 +362,12 @@ class _PipelineScreenState extends State<PipelineScreen> {
           _check(out);
           final pv = await _parsePreviewBg(out, la, lo);
           rawPreview = pv;
+          // keep the as-mapped network for the atlas's before/after pages: it
+          // only exists at this stage and is not in the final payload
+          final studyDir =
+              '${widget.params.docs}/studies/${studyIdOf(la, lo)}';
+          Directory(studyDir).createSync(recursive: true);
+          writeRawNetwork(studyDir, out);
           final hdr = jsonDecode(out) as Map<String, dynamic>;
           final epsg = (hdr['epsg'] as num?)?.toInt();
           _epsg = epsg;
