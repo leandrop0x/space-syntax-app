@@ -6,15 +6,19 @@
 	<string>export</string>
 	<key>generateAppStoreInformation</key>
 	<false/>
-	<!-- false: the build number comes from pubspec.yaml and nowhere else.
-	     With this true, Xcode rewrites it at export time, so the number you
-	     built is not the number that ships. -->
 	<key>manageAppVersionAndBuildNumber</key>
 	<false/>
 	<key>method</key>
 	<string>app-store-connect</string>
+	<key>provisioningProfiles</key>
+	<dict>
+		<key>dev.leandrop0x.foreground</key>
+		<string>SpaceSyntaxApp App Store 2026-08-22</string>
+	</dict>
+	<key>signingCertificate</key>
+	<string>Apple Distribution</string>
 	<key>signingStyle</key>
-	<string>automatic</string>
+	<string>manual</string>
 	<key>stripSwiftSymbols</key>
 	<true/>
 	<key>teamID</key>
