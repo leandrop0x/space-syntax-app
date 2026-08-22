@@ -1104,6 +1104,29 @@ class _NetworkPainter extends CustomPainter {
       canvas.drawPath(path, glow);
       canvas.drawPath(path, core);
     }
+    // the analyst's own pin, so the site is always locatable on the map
+    {
+      final p = fit.toCanvas(Offset.zero); // local (0,0) is the pin
+      final r = 5.0 / z;
+      canvas.drawCircle(p + Offset(0, -3.2 * r), r * 1.5,
+          Paint()..color = const Color(0xFFFFFFFF));
+      canvas.drawCircle(p + Offset(0, -3.2 * r), r * 1.1,
+          Paint()..color = const Color(0xFF0C1015));
+      canvas.drawCircle(p + Offset(0, -3.2 * r), r * 0.38,
+          Paint()..color = const Color(0xFFFFFFFF));
+      final stem = Path()
+        ..moveTo(p.dx, p.dy)
+        ..lineTo(p.dx - r * 0.8, p.dy - 2.6 * r)
+        ..lineTo(p.dx + r * 0.8, p.dy - 2.6 * r)
+        ..close();
+      canvas.drawPath(stem, Paint()..color = const Color(0xFFFFFFFF));
+      canvas.drawPath(
+          stem,
+          Paint()
+            ..color = const Color(0xFF0C1015)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2 / z);
+    }
     for (final g in res.gates) {
       final p = fit.toCanvas(g.pt);
       final r = 7 / z;

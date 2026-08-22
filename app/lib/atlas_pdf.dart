@@ -97,6 +97,9 @@ Future<String> _buildSync({
       'Map data (c) OpenStreetMap contributors, ODbL 1.0. Satellite imagery: '
       'Esri, Maxar, Earthstar Geographics. Generated $now by SpaceSyntaxApp.';
 
+  // the site label that sits beside the pin on every map page
+  final siteLabel =
+      (studyName == null || studyName.isEmpty) ? 'Study pin' : studyName;
   final tiles = _loadTiles(tilesDir, res, doc.document);
   // map furniture (north arrow, scale bar) draws raw text, so it needs a font
   // belonging to THIS document - one created from a throwaway PdfDocument
@@ -178,8 +181,8 @@ Future<String> _buildSync({
                   decoration: pw.BoxDecoration(
                       border: pw.Border.all(color: PdfColors.grey400, width: 0.5)),
                   child: pw.CustomPaint(
-                    painter: (PdfGraphics g, PdfPoint size) =>
-                        _paintMap(g, size, res, classes, tiles, font),
+                    painter: (PdfGraphics g, PdfPoint size) => _paintMap(
+                        g, size, res, classes, tiles, font, siteLabel),
                     child: pw.SizedBox.expand(),
                   ),
                 ),
@@ -242,33 +245,41 @@ List<_Tile> _loadTiles(String tilesDir, StudyResults res, PdfDocument doc) {
   if (tilesDir.isEmpty || !Directory(tilesDir).existsSync()) return [];
   final b = res.bounds;
   if (b.width <= 0 || b.height <= 0) return [];
+  // The atlas must work offline, so it uses whatever the tile cache already
+  // holds from viewing the study. Start at the zoom that would look best in
+  // print and walk down until a level is actually present on disk.
   final mPerPx = b.width / 1400.0;
-  var zi = (math.log(2 * merc.mercHalf / 256.0 / mPerPx) / math.ln2).round();
-  zi = zi.clamp(3, 19);
-  final t = 2 * merc.mercHalf / (1 << zi);
-  final n = 1 << zi;
-  final tx0 = ((res.pinMx + b.left + merc.mercHalf) / t).floor();
-  final tx1 = ((res.pinMx + b.right + merc.mercHalf) / t).floor();
-  final ty0 = ((merc.mercHalf - (res.pinMy + b.bottom)) / t).floor();
-  final ty1 = ((merc.mercHalf - (res.pinMy + b.top)) / t).floor();
-  final out = <_Tile>[];
-  for (var tx = tx0; tx <= tx1; tx++) {
-    for (var ty = ty0; ty <= ty1; ty++) {
-      if (tx < 0 || ty < 0 || tx >= n || ty >= n) continue;
-      final f = File('$tilesDir/$zi-$tx-$ty.jpg');
-      if (!f.existsSync()) continue;
-      try {
-        out.add(_Tile(PdfImage.file(doc, bytes: f.readAsBytesSync()),
-            tx * t - merc.mercHalf, merc.mercHalf - ty * t, t));
-      } catch (_) {}
-      if (out.length >= 400) return out; // sanity cap
+  final ideal = (math.log(2 * merc.mercHalf / 256.0 / mPerPx) / math.ln2)
+      .round()
+      .clamp(3, 19);
+  for (var zi = ideal; zi >= 8; zi--) {
+    final t = 2 * merc.mercHalf / (1 << zi);
+    final n = 1 << zi;
+    final tx0 = ((res.pinMx + b.left + merc.mercHalf) / t).floor();
+    final tx1 = ((res.pinMx + b.right + merc.mercHalf) / t).floor();
+    final ty0 = ((merc.mercHalf - (res.pinMy + b.bottom)) / t).floor();
+    final ty1 = ((merc.mercHalf - (res.pinMy + b.top)) / t).floor();
+    final out = <_Tile>[];
+    for (var tx = tx0; tx <= tx1; tx++) {
+      for (var ty = ty0; ty <= ty1; ty++) {
+        if (tx < 0 || ty < 0 || tx >= n || ty >= n) continue;
+        final f = File('$tilesDir/$zi-$tx-$ty.jpg');
+        if (!f.existsSync()) continue;
+        try {
+          out.add(_Tile(PdfImage.file(doc, bytes: f.readAsBytesSync()),
+              tx * t - merc.mercHalf, merc.mercHalf - ty * t, t));
+        } catch (_) {}
+        if (out.length >= 400) return out; // sanity cap
+      }
     }
+    // accept this level only if it genuinely covers the area
+    if (out.length >= 4) return out;
   }
-  return out;
+  return [];
 }
 
 void _paintMap(PdfGraphics g, PdfPoint size, StudyResults res,
-    List<int> classes, List<_Tile> tiles, PdfFont font) {
+    List<int> classes, List<_Tile> tiles, PdfFont font, String siteLabel) {
   final b = res.bounds;
   if (b.width <= 0 || b.height <= 0) return;
   g.saveContext();
@@ -318,8 +329,47 @@ void _paintMap(PdfGraphics g, PdfPoint size, StudyResults res,
     }
   }
 
+  // the study pin sits at local (0,0) by construction
+  _sitePin(g, px(0.0), py(0.0), font, siteLabel);
   _northArrow(g, size, font);
   _scaleBar(g, size, scale, font);
+  g.restoreContext();
+}
+
+/// The pin the analyst dropped: a black marker with a white halo so it reads
+/// over both the colour ramp and the satellite underlay, labelled with the
+/// site name (owner request 2026-08-22).
+void _sitePin(PdfGraphics g, double x, double y, PdfFont font, String label) {
+  g.saveContext();
+  // teardrop: a disc over a tapering point, drawn white-then-black so it
+  // survives any background
+  for (final pass in [0, 1]) {
+    final outline = pass == 0;
+    g.setFillColor(outline ? PdfColors.white : PdfColors.black);
+    final r = outline ? 6.4 : 4.6;
+    final tip = outline ? 15.0 : 12.0;
+    g.drawEllipse(x, y + tip - r, r, r);
+    g.fillPath();
+    g.moveTo(x, y);
+    g.lineTo(x - r * 0.72, y + tip - r * 0.9);
+    g.lineTo(x + r * 0.72, y + tip - r * 0.9);
+    g.fillPath();
+  }
+  // white dot in the centre so the marker reads as a pin, not a blob
+  g.setFillColor(PdfColors.white);
+  g.drawEllipse(x, y + 10.4, 1.7, 1.7);
+  g.fillPath();
+  // label on a white plate, to the right of the pin
+  final w = label.length * 4.6 + 8;
+  g.setFillColor(PdfColors.white);
+  g.drawRect(x + 8, y + 5, w, 12);
+  g.fillPath();
+  g.setStrokeColor(PdfColors.black);
+  g.setLineWidth(0.4);
+  g.drawRect(x + 8, y + 5, w, 12);
+  g.strokePath();
+  g.setColor(PdfColors.black);
+  g.drawString(font, 8, label, x + 12, y + 8.4);
   g.restoreContext();
 }
 
