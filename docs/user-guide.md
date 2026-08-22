@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Feature and User Guide
 
-**Build 13 (1.0.0/13).** Updated 2026-08-22.
+**Build 14 (1.0.0/14).** Updated 2026-08-22.
 
 This app runs a full space syntax analysis on your phone: it downloads the
 street network around a point, repairs it, computes angular segment analysis
@@ -18,7 +18,12 @@ imagery — with everything it did to the data written down.
 5. Switch between **NACH** and **NAIN**, tap a radius, tap any street for its numbers.
 6. Tap the **share** button for either the **data bundle** or the **printed atlas**.
 
-Long-press a study in the list to **rename** it, send it to another device, or share just its pin.
+Long-press a study to **rename** it, send it to another device, or share just its pin.
+
+**The library** shows each study as a small map of its own network, two per row.
+Use the toggle at the right to switch to a compact list, and the control at the
+left to sort by date or name; both choices are remembered. A brand-new install
+skips the empty library and takes you straight to dropping your first pin.
 
 ---
 
@@ -118,6 +123,24 @@ insight usually is.
 **Tap any street** for its name, length, and its value at every radius, plus
 its percentile. **The label button** toggles street names. **The satellite
 slider** fades imagery in beneath.
+
+### The foreground network
+
+The filter button (funnel icon on the phone; the panel below the satellite
+slider on iPad) keeps only the streets at or above a NACH value you choose, and
+dims the rest.
+
+The setting that matters is **Every radius** versus **This radius**. *Every
+radius* is the default and the more useful one: a street has to clear your
+threshold at **all** the radii in the study, so what survives is structure that
+holds at every scale rather than an artefact of the radius you happened to be
+looking at. That persistent structure is the foreground network — the idea the
+app is named after.
+
+Streets below the threshold dim rather than vanish, deliberately: you need the
+discarded network as background to read the shape of what is left. Start high
+and slide down — the question is what survives a demanding threshold, and the
+count beneath the slider tells you how many streets still qualify.
 
 > **A caution worth keeping.** Published studies typically find correlations of
 > around 0.5 between these measures and observed movement — the famous higher

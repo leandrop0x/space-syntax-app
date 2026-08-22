@@ -18,6 +18,7 @@ import 'engine.dart' as engine;
 import 'mercator.dart' as merc;
 import 'device_budget.dart';
 import 'models.dart';
+import 'thumbnail.dart';
 import 'tiles.dart';
 import 'screens/inspector_screen.dart';
 import 'screens/results_screen.dart';
@@ -151,6 +152,7 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String finalPaylo
     } catch (_) {}
   }
   File('${dir.path}/engine_out.json').writeAsStringSync(finalPayload);
+  writeThumbnail(dir.path, finalPayload);
   metaFile.writeAsStringSync(jsonEncode({
     if (existingName != null && existingName.isNotEmpty) 'name': existingName,
     'lat': p.lat,

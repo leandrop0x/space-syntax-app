@@ -2,9 +2,11 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'package:flutter/material.dart';
 import '../pipeline.dart';
 import '../models.dart';
+import '../thumbnail.dart';
 import 'package:file_selector/file_selector.dart';
 import '../transfer.dart';
 import 'credits_screen.dart';
@@ -25,20 +27,94 @@ class StudiesScreen extends StatefulWidget {
   State<StudiesScreen> createState() => _StudiesScreenState();
 }
 
+/// How the library is ordered. Date first because that is what you usually
+/// want mid-project; name once a project has enough studies to have a scheme.
+enum StudySort { dateDesc, dateAsc, nameAsc }
+
+extension on StudySort {
+  String get label => switch (this) {
+        StudySort.dateDesc => 'Newest first',
+        StudySort.dateAsc => 'Oldest first',
+        StudySort.nameAsc => 'Name A-Z',
+      };
+}
+
 class _StudiesScreenState extends State<StudiesScreen> {
   String get _docs => '${Directory.systemTemp.parent.path}/Documents';
+
+  bool _grid = true;
+  StudySort _sort = StudySort.dateDesc;
+  bool _backfilling = false;
+
+  File get _prefsFile => File('$_docs/library_prefs.json');
 
   @override
   void initState() {
     super.initState();
+    _loadPrefs();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final flag = File('$_docs/onboarded');
       if (!flag.existsSync()) {
+        // First run: explain, then go straight to dropping a pin. Landing on an
+        // empty library gives a new user nothing to do.
         Navigator.of(context)
             .push(MaterialPageRoute(builder: (_) => const OnboardingScreen()))
-            .then((_) => flag.writeAsStringSync('1'));
+            .then((_) {
+          flag.writeAsStringSync('1');
+          if (!mounted) return;
+          Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const PinScreen()))
+              .then((_) => setState(() {}));
+        });
+      } else {
+        _backfillThumbs();
       }
     });
+  }
+
+  void _loadPrefs() {
+    try {
+      if (!_prefsFile.existsSync()) return;
+      final m = jsonDecode(_prefsFile.readAsStringSync()) as Map<String, dynamic>;
+      _grid = m['grid'] != false;
+      final i = (m['sort'] as num?)?.toInt() ?? 0;
+      if (i >= 0 && i < StudySort.values.length) _sort = StudySort.values[i];
+    } catch (_) {}
+  }
+
+  void _savePrefs() {
+    try {
+      _prefsFile.writeAsStringSync(
+          jsonEncode({'grid': _grid, 'sort': _sort.index}));
+    } catch (_) {}
+  }
+
+  /// Studies saved before thumbnails existed have no sketch. Build them once,
+  /// off the UI thread and one at a time — the source files are large and this
+  /// is cosmetic work that must never compete with real analysis.
+  Future<void> _backfillThumbs() async {
+    if (_backfilling) return;
+    _backfilling = true;
+    for (final m in _studies()) {
+      final dir = m['_dir'] as String;
+      if (File('$dir/thumb.json').existsSync()) continue;
+      final src = File('$dir/engine_out.json');
+      if (!src.existsSync()) continue;
+      try {
+        await Isolate.run(() => writeThumbnail(dir, src.readAsStringSync()));
+        if (!mounted) return;
+        setState(() {});
+      } catch (_) {
+        // leave this one without a picture and carry on
+      }
+    }
+    _backfilling = false;
+  }
+
+  String _titleOf(Map<String, dynamic> m) {
+    final name = (m['name'] as String?)?.trim();
+    if (name != null && name.isNotEmpty) return name;
+    return '${(m['lat'] as num).toStringAsFixed(4)}, ${(m['lon'] as num).toStringAsFixed(4)}';
   }
 
   List<Map<String, dynamic>> _studies() {
@@ -55,8 +131,42 @@ class _StudiesScreenState extends State<StudiesScreen> {
         } catch (_) {}
       }
     }
-    out.sort((a, b) => (b['saved'] ?? '').toString().compareTo((a['saved'] ?? '').toString()));
+    switch (_sort) {
+      case StudySort.dateDesc:
+        out.sort((a, b) =>
+            (b['saved'] ?? '').toString().compareTo((a['saved'] ?? '').toString()));
+      case StudySort.dateAsc:
+        out.sort((a, b) =>
+            (a['saved'] ?? '').toString().compareTo((b['saved'] ?? '').toString()));
+      case StudySort.nameAsc:
+        out.sort((a, b) =>
+            _titleOf(a).toLowerCase().compareTo(_titleOf(b).toLowerCase()));
+    }
     return out;
+  }
+
+  Future<void> _pickSort() async {
+    final choice = await showModalBottomSheet<StudySort>(
+      context: context,
+      backgroundColor: _surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 8),
+          for (final s in StudySort.values)
+            ListTile(
+              leading: Icon(s == _sort ? Icons.check : null, color: _text, size: 20),
+              title: Text(s.label, style: const TextStyle(color: _text, fontSize: 15)),
+              onTap: () => Navigator.pop(ctx, s),
+            ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (choice == null) return;
+    setState(() => _sort = choice);
+    _savePrefs();
   }
 
   /// Long-press menu: name it, send it to another device, or both.
@@ -225,6 +335,83 @@ class _StudiesScreenState extends State<StudiesScreen> {
             )));
   }
 
+  Widget _viewToggle(IconData icon, bool gridValue, String tip) {
+    final on = _grid == gridValue;
+    return Tooltip(
+      message: tip,
+      child: InkWell(
+        onTap: () {
+          setState(() => _grid = gridValue);
+          _savePrefs();
+        },
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          width: 36,
+          height: 32,
+          decoration: BoxDecoration(
+            color: on ? const Color(0xFF232C36) : _surface,
+            border: Border.all(color: on ? const Color(0xFF3A4552) : _border),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(icon, size: 16, color: on ? _text : _dim),
+        ),
+      ),
+    );
+  }
+
+  /// One study as a little map. The picture is the point: a grid of coordinates
+  /// tells you nothing, a grid of networks is recognisable at a glance.
+  Widget _gridCard(Map<String, dynamic> m) {
+    final saved = (m['saved'] ?? '').toString().split('T').first;
+    final name = (m['name'] as String?)?.trim();
+    final named = name != null && name.isNotEmpty;
+    final thumb = StudyThumb.read(m['_dir'] as String);
+    return InkWell(
+      onTap: () => _open(m),
+      onLongPress: () => _studyMenu(m),
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: _surface,
+          border: Border.all(color: _border),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(
+            child: Container(
+              color: const Color(0xFF0C1015),
+              child: thumb == null
+                  ? const Center(
+                      child: Icon(Icons.location_on,
+                          color: Color(0xFF3A4552), size: 22))
+                  : CustomPaint(painter: ThumbPainter(thumb)),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(_titleOf(m),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: named ? FontWeight.w600 : FontWeight.normal,
+                      fontFamily: named ? null : 'monospace',
+                      color: _text)),
+              const SizedBox(height: 2),
+              Text(
+                  '${((m['study_m'] as num?) ?? 2000) ~/ 1000} km - $saved',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11, color: _dim)),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final studies = _studies();
@@ -293,6 +480,35 @@ class _StudiesScreenState extends State<StudiesScreen> {
                 ]),
                 Text('${studies.length} saved - on this device - hold a study for options',
                     style: const TextStyle(fontSize: 13, color: _dim)),
+                if (studies.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    InkWell(
+                      onTap: _pickSort,
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: _surface,
+                          border: Border.all(color: _border),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          const Icon(Icons.swap_vert, size: 15, color: _dim),
+                          const SizedBox(width: 6),
+                          Text(_sort.label,
+                              style: const TextStyle(fontSize: 12.5, color: _text)),
+                        ]),
+                      ),
+                    ),
+                    const Spacer(),
+                    _viewToggle(
+                        Icons.grid_view_rounded, true, 'Thumbnails'),
+                    const SizedBox(width: 6),
+                    _viewToggle(
+                        Icons.view_list_rounded, false, 'List'),
+                  ]),
+                ],
                 const SizedBox(height: 16),
                 Expanded(
                   child: studies.isEmpty
@@ -300,6 +516,18 @@ class _StudiesScreenState extends State<StudiesScreen> {
                           child: Text('No studies yet.\nDrop your first pin below.',
                               textAlign: TextAlign.center,
                               style: TextStyle(color: _dim, fontSize: 14, height: 1.6)))
+                      : _grid
+                      ? GridView.builder(
+                          itemCount: studies.length,
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 10,
+                            mainAxisSpacing: 10,
+                            childAspectRatio: 0.82,
+                          ),
+                          itemBuilder: (_, i) => _gridCard(studies[i]),
+                        )
                       : ListView.separated(
                           itemCount: studies.length,
                           separatorBuilder: (_, __) => const SizedBox(height: 10),

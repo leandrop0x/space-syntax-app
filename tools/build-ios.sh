@@ -35,8 +35,13 @@ fi
 echo "  OK: $SRC_COUNT/$SRC_COUNT"
 
 echo
-echo "=== 4/5  Flutter release IPA ==="
+echo "=== 4/5  Flutter release archive ==="
 cd "$ROOT/app"
+WANT=$(grep '^version:' pubspec.yaml | sed 's/.*+//')
+# A failed export leaves the previous run's IPA in place, and a glob will
+# happily find it. Clear the directory so a stale file cannot masquerade as
+# this build -- that is how a build-8 binary was nearly shipped as build 13.
+rm -rf build/ios/ipa
 ~/dev/flutter/bin/flutter build ipa --release 2>&1 | tail -25
 
 echo
@@ -55,6 +60,31 @@ if [ "$N" != "$SRC_COUNT" ]; then
   exit 1
 fi
 echo "  OK: $N/$SRC_COUNT  -- gate passed"
+
 echo
-echo "Archive: $ROOT/app/build/ios/archive/Runner.xcarchive"
-ls -d "$ROOT/app/build/ios/ipa/"*.ipa 2>/dev/null && echo "IPA ready."
+echo "=== 6/6  Version gate: what shipped must be what pubspec says ==="
+APP_PLIST="$ROOT/app/build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Info.plist"
+GOT=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PLIST" 2>/dev/null)
+echo "  pubspec: $WANT   archive: $GOT"
+if [ "$WANT" != "$GOT" ]; then
+  echo "  FAIL: the archive carries a different build number than pubspec.yaml."
+  exit 1
+fi
+IPA=$(ls -t "$ROOT/app/build/ios/ipa/"*.ipa 2>/dev/null | head -1)
+if [ -n "$IPA" ]; then
+  TMP=$(mktemp -d)
+  unzip -o -q "$IPA" -d "$TMP"
+  IPA_V=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$TMP"/Payload/*.app/Info.plist 2>/dev/null)
+  rm -rf "$TMP"
+  echo "  ipa: $IPA_V"
+  if [ "$IPA_V" != "$WANT" ]; then
+    echo "  FAIL: the IPA is not this build. Export it from the archive again."
+    exit 1
+  fi
+  echo "  OK: archive and IPA both report $WANT"
+  echo
+  echo "IPA ready: $IPA"
+else
+  echo "  NOTE: no IPA exported (signing). Archive is good:"
+  echo "  $ROOT/app/build/ios/archive/Runner.xcarchive"
+fi

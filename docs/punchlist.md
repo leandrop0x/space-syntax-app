@@ -1,10 +1,11 @@
-# SpaceSyntaxApp — Punchlist (build 13)
+# SpaceSyntaxApp — Punchlist (build 14)
 
 **What has been done, in plain English.** Updated 2026-08-22.
-Build 13 = version 1.0.0(13), ship gate 9/9 symbols verified on the shipped binary, all engine tests green.
+Build 14 = version 1.0.0(14), ship gate 9/9 symbols verified on the shipped binary, all engine tests green.
 
-Builds 12 and 13 were cut on the same day. Build 12 added the printed atlas; build 13 adds
-everything from "cross-device" onwards below, plus the route-rendering fix.
+Builds 12, 13 and 14 were cut on the same day. Build 12 added the printed atlas; build 13 added
+cross-device transfer, regions, milestone saves and the route-rendering fix; build 14 adds the
+library and filter work below.
 
 ---
 
@@ -47,23 +48,30 @@ everything from "cross-device" onwards below, plus the route-rendering fix.
 | 39 | **Route rendering fixed** | Traced routes were drawing "slashing" lines that were not in the network. The cause was real: each street's geometry was being joined in stored order, ignoring which end the route actually entered from. The engine now reports the entry end and the route is assembled in travel order. | Done |
 | 40 | **Metric route shown beside the angular one** | The simplest route (least turning) and the shortest route (least distance) are drawn together. When they diverge sharply, that divergence is the finding — it is not a bug. | Done |
 
-> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 13 are comparable to each other.
+### The library, and the network the app is named after
+
+| # | Item | What it means in plain English | Status |
+|---|---|---|---|
+| 41 | **First run goes straight to dropping a pin** | A new install explains itself and then opens the pin screen. Landing on an empty study list gave a new user nothing to do. | Done |
+| 42 | **Study thumbnails** | The library shows each study as a little map of its own network, two per row, coloured the same way as the full results. A grid of coordinates tells you nothing; a grid of networks you recognise at a glance. Studies saved before this build have their thumbnails built quietly in the background. | Done |
+| 43 | **List or thumbnail view** | A toggle between the picture grid and the compact list, remembered between sessions. | Done |
+| 44 | **Sorting** | Newest first, oldest first, or name A–Z. Also remembered. | Done |
+| 45 | **Foreground network filter** | Set a NACH value and keep only the streets that clear it. By default a street must clear it **at every radius**, not just the one on screen — so what survives is structure that does not depend on the scale you happened to choose. Everything below the threshold dims rather than disappearing, because you need the discarded network as context to read the shape of what is left. This is the idea the app is named after. | Done |
+
+> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 14 are comparable to each other.
 
 ---
 
-## Part 2 — Known limitations in build 13
+## Part 2 — Known limitations in build 14
 
 | # | Limitation | Plain English |
 |---|---|---|
 | L1 | **Numbers are "plausible, not validated"** | Until the depthmapX checking rig runs, values are internally consistent but unverified against the oracle. **This remains the credibility gate** — it matters more than anything else on the roadmap. |
 | L2 | **No straighten tool** (issue #27) | The cleanup editor can link, extend, unlink and gate, but cannot straighten a street that OpenStreetMap has drawn with a spurious kink. A kink adds turning cost and can push a route onto a genuinely odd detour. |
 | L3 | **No before/after transparency layers** (issue #27) | You cannot yet show a reader the raw network and the cleaned network, with every edit marked, over the satellite photo. For a method whose credibility rests on what the cleaning did, this should exist. |
-| L4 | **First run does not go straight to the pin screen** | Asked for, not built. The app still opens on an empty study list. The onboarding screen exists but is not wired in. |
-| L5 | **No thumbnails, list toggle or sorting** | Asked for, not built. Studies are a plain list, unsorted. |
-| L6 | **No NACH threshold filter** | Highlighting everything above e.g. 1.35 across all radii — the "foreground network" idea the app is named after — is not built. |
-| L7 | **Corrections are not in the export bundle** | They are saved with the study, replayed on every run and audit-logged, but not yet written into the exported files, so a reviewer cannot reproduce them from the export alone. |
-| L8 | **Pre-built map cells not published** | 1,027 cells covering 14 Philippine regions are built but not uploaded, so those areas still fall back to live OpenStreetMap queries. |
-| L9 | **Gates can still be placed on the results screen** | They should live only in the cleanup stage. Both work; it is untidy. |
-| L10 | **Route tracing needs a fresh run** | Studies reopened from the library cannot trace routes yet. |
-| L11 | **No orphan checkpoint step** | The stepped analysis does not stop to show you stranded fragments for repair. |
-| L12 | **No rotunda-undo tool** | If the simplified preset over-collapses a roundabout there is no one-tap undo. Use the conservative preset. |
+| L4 | **Corrections are not in the export bundle** | They are saved with the study, replayed on every run and audit-logged, but not yet written into the exported files, so a reviewer cannot reproduce them from the export alone. |
+| L5 | **Pre-built map cells not published** | 1,027 cells covering 14 Philippine regions are built but not uploaded, so those areas still fall back to live OpenStreetMap queries. |
+| L6 | **Gates can still be placed on the results screen** | They should live only in the cleanup stage. Both work; it is untidy. |
+| L7 | **Route tracing needs a fresh run** | Studies reopened from the library cannot trace routes yet. |
+| L8 | **No orphan checkpoint step** | The stepped analysis does not stop to show you stranded fragments for repair. |
+| L9 | **No rotunda-undo tool** | If the simplified preset over-collapses a roundabout there is no one-tap undo. Use the conservative preset. |

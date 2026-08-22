@@ -1,16 +1,16 @@
 # SpaceSyntaxApp — Roadmap
 
-**Where we go from here.** Updated 2026-08-22, after build 13.
+**Where we go from here.** Updated 2026-08-22, after build 14.
 Each row says what it is in plain English, why it matters, and what it costs.
 
 ---
 
 ## Shipped since the last roadmap
 
-R8 (PDF atlas), R5 (study rename, in part), R10 (bundles across devices), R14 (crash resilience
-and resume) and R15's engine-side work are **done** and have moved to the punchlist. R15's remaining
-step is a single upload. What follows is what is left, re-ordered by what the last round of testing
-actually exposed.
+R8 (PDF atlas), R5 (library: rename, first-run pin screen, thumbnails, list toggle, sorting),
+R6 (foreground network filter), R10 (bundles across devices), R14 (crash resilience and resume)
+and R15's engine-side work are **done** and have moved to the punchlist. R15's remaining step is a
+single upload. What follows is what is left, re-ordered by what the last round of testing exposed.
 
 ---
 
@@ -33,8 +33,6 @@ actually exposed.
 | # | Work | Plain English | Why it matters | Effort |
 |---|---|---|---|---|
 | R3 | **More measures from the same computation** (issue #19) | Add Integration, Connectivity and Mean Depth — all derivable from numbers we already compute. | Integration is still the single most-reported measure in the literature (~58% of studies); Connectivity ~47%. We are throwing them away. | Small |
-| R5b | **Library polish: first-run, thumbnails, sorting** (issues #13, #17) | Go straight to the pin screen on a fresh install; show studies as a grid of little maps, two per row, with a list toggle; sort by name or date. Asked for, still outstanding. | Daily usability, and the first thing a new user meets. | Small |
-| R6 | **NACH threshold filter** (issue #13) | Highlight every segment above a chosen NACH value across all radii — e.g. 1.35 and above — to reveal the persistent structure. | This is literally the "foreground network" idea, and it suits the app's name. | Small |
 | R7 | **Corrections in the export bundle** (issue #12) | Write your links, extends, unlinks and gates into the exported files. | Reviewers can then see and reproduce your judgement calls from the export alone. Also builds the dataset for R12. | Small |
 | R15 | **Publish the pre-built map cells** (issues #11, #12 data) | Upload the 1,027 cells covering 14 Philippine regions (79 MB) that are already built and sitting on disk. | Instant setup across those regions instead of waiting on OpenStreetMap servers. | Small — one upload |
 | R4 | **Segment-length weighting** (issue #19) | Make results insensitive to how finely a street happens to be chopped up in the data. | A 2026 peer-reviewed study found angular *choice* is fragile at small radii precisely because of this. This is the field's own fix. | Medium |

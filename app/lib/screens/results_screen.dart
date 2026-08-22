@@ -63,6 +63,48 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
   String get key => '${measure}_R$radius';
 
+  /// Foreground-network filter (issue #13). Off by default.
+  ///
+  /// The idea the app is named after: the streets that stay structurally
+  /// important no matter what scale you look at. `persistent` is what makes it
+  /// mean that — a segment must clear the threshold at *every* radius, not just
+  /// the one on screen, so what survives is scale-independent rather than an
+  /// artefact of the radius you happened to pick.
+  double? threshold;
+  bool persistent = true;
+
+  /// Which segments clear the threshold, parallel to `res.segments`.
+  List<bool>? _thresholdMask() {
+    final t = threshold;
+    if (t == null) return null;
+    final keys = persistent
+        ? [for (final r in res.radii) '${measure}_R$r']
+        : <String>[key];
+    return [
+      for (final s in res.segments)
+        s.inStudy &&
+            keys.every((k) {
+              final v = s.values[k];
+              return v != null && v >= t;
+            })
+    ];
+  }
+
+  /// Range of the current measure across in-study segments, so the slider
+  /// spans what this study actually contains rather than a guessed scale.
+  (double, double) _measureRange() {
+    var lo = double.infinity, hi = -double.infinity;
+    for (final s in res.segments) {
+      if (!s.inStudy) continue;
+      final v = s.values[key];
+      if (v == null) continue;
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    if (lo > hi) return (0, 1.6);
+    return (lo, hi);
+  }
+
   String recomputeProgress = '';
   /// null = inspect; 'route' = two-tap least-angle route; 'depth' = one-tap
   /// angular depth from a street (§8.5)
@@ -133,8 +175,96 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
   // ---------- shared map ----------
 
+  /// The foreground network: keep only what clears a chosen value, and see
+  /// what structure is left. Off by default — it is a lens, not a default view.
+  Widget _foregroundFilter({StateSetter? sheetSet}) {
+    final (lo, hi) = _measureRange();
+    final on = threshold != null;
+    final mask = _thresholdMask();
+    final kept = mask == null ? 0 : mask.where((b) => b).length;
+    // On the phone this panel lives in a sheet, which is its own route: the
+    // map behind and the sheet in front both have to be told about a change.
+    void set(VoidCallback f) {
+      setState(f);
+      sheetSet?.call(() {});
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF161B22),
+        border: Border.all(color: on ? const Color(0xFF3A4552) : const Color(0xFF232A33)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Text('Foreground network',
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: on ? _text : _dim)),
+          ),
+          SizedBox(
+            height: 26,
+            child: Switch(
+              value: on,
+              activeThumbColor: const Color(0xFFE23B2B),
+              onChanged: (v) => set(() {
+                // start near the top of the range: the interesting question is
+                // what survives a demanding threshold, not a permissive one
+                threshold = v ? lo + (hi - lo) * 0.75 : null;
+              }),
+            ),
+          ),
+        ]),
+        if (on) ...[
+          Text('$measure at or above ${threshold!.toStringAsFixed(2)}',
+              style: const TextStyle(
+                  fontSize: 11.5, fontFamily: 'monospace', color: _text)),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 2,
+              activeTrackColor: const Color(0xFFE23B2B),
+              inactiveTrackColor: const Color(0xFF2A323C),
+              thumbColor: const Color(0xFFE23B2B),
+              overlayShape: SliderComponentShape.noOverlay,
+            ),
+            child: Slider(
+              value: threshold!.clamp(lo, hi),
+              min: lo,
+              max: hi,
+              onChanged: (v) => set(() => threshold = v),
+            ),
+          ),
+          Row(children: [
+            Expanded(
+              child: Text(
+                  persistent
+                      ? '$kept segments clear it at every radius'
+                      : '$kept segments clear it at R$radius',
+                  style: const TextStyle(fontSize: 11, color: _dim)),
+            ),
+          ]),
+          const SizedBox(height: 6),
+          Row(children: [
+            _chip('Every radius', persistent, () => set(() => persistent = true)),
+            const SizedBox(width: 6),
+            _chip('This radius', !persistent, () => set(() => persistent = false)),
+          ]),
+          const SizedBox(height: 6),
+          Text(
+              persistent
+                  ? 'Streets that stay important at every scale - the structure that does not depend on where you draw the boundary.'
+                  : 'Streets important at this radius only.',
+              style: const TextStyle(fontSize: 10.5, color: _dim, height: 1.35)),
+        ],
+      ]),
+    );
+  }
+
   Widget _map() {
     final classes = res.quantileClasses(key);
+    final mask = _thresholdMask();
     return LayoutBuilder(builder: (context, c) {
       _mapSize = Size(c.maxWidth, c.maxHeight);
       return GestureDetector(
@@ -146,7 +276,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
           child: CustomPaint(
             size: _mapSize,
             painter: _NetworkPainter(res, classes, selected, showNames,
-                _transform, _tiles, satOpacity, routePts, depthVals, metricPts),
+                _transform, _tiles, satOpacity, routePts, depthVals, metricPts,
+                mask),
           ),
         ),
       );
@@ -298,6 +429,11 @@ class _ResultsScreenState extends State<ResultsScreen> {
               _circleButton(showNames ? Icons.label : Icons.label_off,
                   () => setState(() => showNames = !showNames)),
               const SizedBox(width: 8),
+              _circleButton(
+                  threshold == null ? Icons.filter_alt_outlined : Icons.filter_alt,
+                  _showFilterSheet,
+                  active: threshold != null),
+              const SizedBox(width: 8),
               _gateButton(),
               const SizedBox(width: 8),
               _shareButton(),
@@ -405,6 +541,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
               ]),
               const SizedBox(height: 10),
               _satSlider(width: 170),
+              const SizedBox(height: 12),
+              _foregroundFilter(),
               const SizedBox(height: 12),
               if (selected != null) _detailCard(selected!),
               const Spacer(),
@@ -718,19 +856,39 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
   // ---------- shared widgets ----------
 
-  Widget _circleButton(IconData icon, VoidCallback onTap) => InkWell(
+  Widget _circleButton(IconData icon, VoidCallback onTap, {bool active = false}) =>
+      InkWell(
         onTap: onTap,
         child: Container(
           width: 44,
           height: 44,
           decoration: BoxDecoration(
             color: _surface.withValues(alpha: 0.92),
-            border: Border.all(color: _border),
+            border: Border.all(color: active ? const Color(0xFFE23B2B) : _border),
             borderRadius: BorderRadius.circular(22),
           ),
-          child: Icon(icon, size: 18, color: const Color(0xFFB8C2CE)),
+          child: Icon(icon,
+              size: 18,
+              color: active ? const Color(0xFFE23B2B) : const Color(0xFFB8C2CE)),
         ),
       );
+
+  /// Phone layout has no sidebar, so the filter panel gets a sheet of its own.
+  void _showFilterSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: _foregroundFilter(sheetSet: setSheet),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _segmented() => Container(
         height: 44,
@@ -973,10 +1131,11 @@ class _NetworkPainter extends CustomPainter {
   final List<Offset>? routePts; // traced least-angle route (§8.5)
   final List<double?>? depthVals; // angular depth per segment, or null
   final List<Offset>? metricPts; // shortest-distance route, for comparison
+  final List<bool>? highlight; // foreground-network filter (§ threshold)
   // repaints on pinch (constant screen widths) and on tile arrival
   _NetworkPainter(this.res, this.classes, this.selected, this.showNames, this.transform,
       this.tiles, this.satOpacity,
-      [this.routePts, this.depthVals, this.metricPts])
+      [this.routePts, this.depthVals, this.metricPts, this.highlight])
       : super(repaint: Listenable.merge([transform, tiles]));
 
   static _Fit fitFor(StudyResults res, Size size) {
@@ -1070,9 +1229,19 @@ class _NetworkPainter extends CustomPainter {
         ..strokeWidth = (1.0 + klass * 0.45) / z
         ..strokeCap = StrokeCap.round
         ..style = PaintingStyle.stroke;
+      // With the filter on, everything below the threshold stays visible but
+      // recedes: you need the discarded network as context to see the shape of
+      // what survived, so this dims rather than hides.
+      final dim = Paint()
+        ..color = const Color(0xFF39424E).withValues(alpha: 0.5)
+        ..strokeWidth = 0.7 / z
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
       for (var i = 0; i < res.segments.length; i++) {
         final s = res.segments[i];
-        if (!s.inStudy || classes[i] != klass) continue;
+        if (!s.inStudy) continue;
+        final passes = highlight?[i] ?? true;
+        if (passes ? classes[i] != klass : klass != 0) continue;
         final path = Path();
         for (var j = 0; j < s.pts.length; j++) {
           final p = fit.toCanvas(s.pts[j]);
@@ -1082,7 +1251,7 @@ class _NetworkPainter extends CustomPainter {
             path.lineTo(p.dx, p.dy);
           }
         }
-        canvas.drawPath(path, paint);
+        canvas.drawPath(path, passes ? paint : dim);
       }
     }
     if (selected != null) {
