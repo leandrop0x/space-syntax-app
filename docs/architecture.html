@@ -1,0 +1,431 @@
+<title>Space Syntax App Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
+
+<style>
+  :root {
+    --ground: #F1F4F6;
+    --panel: #FFFFFF;
+    --ink: #101820;
+    --muted: #5D6B78;
+    --rule: #D2DAE1;
+    --accent: #1F7A96;
+    --accent-soft: #E3EFF3;
+    /* the app's own NACH ramp, used only where it means something */
+    --s1: #2E55D4;
+    --s2: #2E9BAE;
+    --s3: #3E9C57;
+    --s4: #B08A18;
+    --s5: #C7382A;
+    --display: "Space Grotesk", "Helvetica Neue", sans-serif;
+    --body: "IBM Plex Sans", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0C1015;
+      --panel: #141A21;
+      --ink: #E8EEF4;
+      --muted: #8B95A3;
+      --rule: #232C36;
+      --accent: #4FB6D2;
+      --accent-soft: #16303A;
+      --s1: #5B79E8;
+      --s2: #3FB3C6;
+      --s3: #4FBF6E;
+      --s4: #D6CE55;
+      --s5: #E8564A;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #0C1015;
+    --panel: #141A21;
+    --ink: #E8EEF4;
+    --muted: #8B95A3;
+    --rule: #232C36;
+    --accent: #4FB6D2;
+    --accent-soft: #16303A;
+    --s1: #5B79E8;
+    --s2: #3FB3C6;
+    --s3: #4FBF6E;
+    --s4: #D6CE55;
+    --s5: #E8564A;
+  }
+
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 16px;
+    line-height: 1.6;
+    margin: 0;
+    padding: 0 24px 96px;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+
+  header { padding: 64px 0 40px; border-bottom: 1px solid var(--rule); }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 14px;
+  }
+  h1 {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: clamp(34px, 5vw, 52px);
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    margin: 0 0 16px;
+    text-wrap: balance;
+  }
+  .lede { font-size: 18px; color: var(--muted); max-width: 62ch; margin: 0; }
+
+  h2 {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 24px;
+    letter-spacing: -0.01em;
+    margin: 56px 0 6px;
+    text-wrap: balance;
+  }
+  h2 + .sub { color: var(--muted); margin: 0 0 22px; max-width: 66ch; }
+  p { max-width: 68ch; }
+
+  figure {
+    margin: 28px 0 0;
+    padding: 22px;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    overflow-x: auto;
+  }
+  figure svg { display: block; width: 100%; height: auto; min-width: 720px; }
+  figcaption {
+    font-size: 13.5px;
+    color: var(--muted);
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--rule);
+    max-width: 74ch;
+  }
+
+  .cols { display: grid; gap: 22px; grid-template-columns: 1fr; margin-top: 24px; }
+  @media (min-width: 820px) { .cols { grid-template-columns: 1fr 1fr; } }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    padding: 20px 22px;
+  }
+  .card h3 {
+    font-family: var(--display);
+    font-size: 16px;
+    margin: 0 0 8px;
+    letter-spacing: -0.005em;
+  }
+  .card p { margin: 0; font-size: 14.5px; color: var(--muted); }
+  .card code, .inline { font-family: var(--mono); font-size: 13px; color: var(--ink); }
+
+  table { border-collapse: collapse; width: 100%; margin-top: 20px; font-size: 14.5px; }
+  th, td {
+    text-align: left;
+    padding: 9px 14px 9px 0;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  td.mod { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+  td.num { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+
+  .rail { margin-top: 22px; border-left: 2px solid var(--rule); padding-left: 20px; }
+  .rail p { margin: 0 0 14px; }
+  .rail p:last-child { margin-bottom: 0; }
+  .rail strong { font-weight: 500; color: var(--ink); }
+
+  footer {
+    margin-top: 72px;
+    padding-top: 20px;
+    border-top: 1px solid var(--rule);
+    font-size: 13px;
+    color: var(--muted);
+  }
+</style>
+
+<div class="wrap">
+
+<header>
+  <p class="eyebrow">SpaceSyntaxApp · Rust engine · Flutter iOS</p>
+  <h1>Space Syntax App Architecture</h1>
+  <p class="lede">A shared Rust engine does the mathematics; a Flutter shell does everything a phone is good at. Between them sits a deliberately narrow C boundary — nine functions, JSON in and JSON out — that is checked on every release.</p>
+</header>
+
+<h2>The whole system</h2>
+<p class="sub">Data enters from the left in a fixed priority order, passes through the app shell, crosses the FFI boundary into the engine, and returns as results the app stores and draws. depthmapX sits outside the app entirely: it is the numerical referee, not a dependency.</p>
+
+<figure>
+<svg viewBox="0 0 1040 700" role="img" aria-label="Layered architecture: data sources feed the Flutter app, which calls a nine-function Rust engine across a C ABI; results are written to device storage, and depthmapX validates the engine through the command-line driver.">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/>
+    </marker>
+    <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--accent)"/>
+    </marker>
+  </defs>
+
+  <!-- ============ data sources ============ -->
+  <text x="20" y="42" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.4" fill="var(--muted)">DATA SOURCES</text>
+  <text x="20" y="58" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)">tried in this order</text>
+
+  <g font-family="IBM Plex Sans, sans-serif" font-size="12.5" fill="currentColor">
+    <rect x="20" y="72" width="164" height="38" rx="3" fill="none" stroke="currentColor" stroke-width="1"/>
+    <text x="32" y="96">1 · Downloaded region</text>
+    <rect x="20" y="118" width="164" height="38" rx="3" fill="none" stroke="currentColor" stroke-width="1"/>
+    <text x="32" y="142">2 · Local cache</text>
+    <rect x="20" y="164" width="164" height="38" rx="3" fill="none" stroke="currentColor" stroke-width="1"/>
+    <text x="32" y="188">3 · Pre-built cells</text>
+    <rect x="20" y="210" width="164" height="38" rx="3" fill="none" stroke="currentColor" stroke-width="1"/>
+    <text x="32" y="234">4 · Overpass ×4</text>
+    <rect x="20" y="264" width="164" height="38" rx="3" fill="none" stroke="var(--accent)" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="32" y="288" fill="var(--accent)">Esri basemap tiles</text>
+  </g>
+
+  <g stroke="currentColor" stroke-width="1.1" fill="none" marker-end="url(#ar)">
+    <path d="M 184 91 L 214 91 L 214 150 L 236 150"/>
+    <path d="M 184 137 L 236 137"/>
+    <path d="M 184 183 L 214 183 L 214 150 L 236 150"/>
+    <path d="M 184 229 L 214 229 L 214 150 L 236 150"/>
+  </g>
+  <path d="M 184 283 L 220 283 L 220 232 L 236 232" stroke="var(--accent)" stroke-width="1.1" fill="none" stroke-dasharray="3 3" marker-end="url(#ar2)"/>
+
+  <!-- ============ app layer ============ -->
+  <rect x="236" y="60" width="596" height="196" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/>
+  <text x="252" y="84" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="14" fill="currentColor">iOS app · Flutter / Dart</text>
+  <text x="252" y="100" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="var(--muted)">~6,500 lines</text>
+
+  <text x="252" y="126" font-family="IBM Plex Mono, monospace" font-size="10" letter-spacing="1.2" fill="var(--muted)">SCREENS</text>
+  <g font-family="IBM Plex Mono, monospace" font-size="10.5" fill="currentColor">
+    <rect x="252" y="134" width="82" height="26" rx="2" fill="var(--accent-soft)" stroke="none"/><text x="262" y="151">studies</text>
+    <rect x="342" y="134" width="72" height="26" rx="2" fill="var(--accent-soft)"/><text x="352" y="151">pin</text>
+    <rect x="422" y="134" width="86" height="26" rx="2" fill="var(--accent-soft)"/><text x="432" y="151">pipeline</text>
+    <rect x="516" y="134" width="78" height="26" rx="2" fill="var(--accent-soft)"/><text x="526" y="151">editor</text>
+    <rect x="602" y="134" width="82" height="26" rx="2" fill="var(--accent-soft)"/><text x="612" y="151">results</text>
+    <rect x="692" y="134" width="82" height="26" rx="2" fill="var(--accent-soft)"/><text x="702" y="151">regions</text>
+  </g>
+
+  <text x="252" y="184" font-family="IBM Plex Mono, monospace" font-size="10" letter-spacing="1.2" fill="var(--muted)">SERVICES</text>
+  <g font-family="IBM Plex Mono, monospace" font-size="10.5" fill="currentColor">
+    <rect x="252" y="192" width="82" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="262" y="209">engine</text>
+    <rect x="342" y="192" width="72" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="352" y="209">tiles</text>
+    <rect x="422" y="192" width="86" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="432" y="209">regions</text>
+    <rect x="516" y="192" width="78" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="526" y="209">atlas</text>
+    <rect x="602" y="192" width="82" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="612" y="209">transfer</text>
+    <rect x="692" y="192" width="82" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="702" y="209">budget</text>
+  </g>
+  <text x="252" y="238" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)">All heavy JSON parsing runs in background isolates — the UI thread never blocks.</text>
+
+  <!-- ============ storage ============ -->
+  <text x="860" y="42" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.4" fill="var(--muted)">DEVICE STORAGE</text>
+  <g font-family="IBM Plex Mono, monospace" font-size="11" fill="currentColor">
+    <rect x="860" y="72" width="160" height="38" rx="3" fill="none" stroke="currentColor"/><text x="872" y="96">studies/</text>
+    <rect x="860" y="118" width="160" height="38" rx="3" fill="none" stroke="currentColor"/><text x="872" y="142">regions/</text>
+    <rect x="860" y="164" width="160" height="38" rx="3" fill="none" stroke="currentColor"/><text x="872" y="188">tiles/</text>
+    <rect x="860" y="210" width="160" height="38" rx="3" fill="none" stroke="currentColor"/><text x="872" y="234">export_latest/</text>
+  </g>
+  <path d="M 832 158 L 856 158" stroke="currentColor" stroke-width="1.1" fill="none" marker-end="url(#ar)"/>
+  <path d="M 856 176 L 832 176" stroke="currentColor" stroke-width="1.1" fill="none" marker-end="url(#ar)"/>
+  <text x="838" y="266" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="var(--muted)">results, corrections,</text>
+  <text x="838" y="280" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="var(--muted)">checkpoints, imagery</text>
+
+  <!-- ============ FFI boundary ============ -->
+  <path d="M 534 256 L 534 292" stroke="var(--accent)" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
+  <path d="M 500 292 L 500 256" stroke="var(--accent)" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
+  <text x="548" y="278" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--accent)">JSON in / JSON out</text>
+
+  <rect x="236" y="296" width="596" height="62" rx="4" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4"/>
+  <text x="252" y="318" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="13" fill="var(--accent)">C ABI · ss-ffi</text>
+  <text x="252" y="336" font-family="IBM Plex Mono, monospace" font-size="10" fill="currentColor">stage_load · stage_clean · stage_analyze · stage_analyze_chunk</text>
+  <text x="252" y="350" font-family="IBM Plex Mono, monospace" font-size="10" fill="currentColor">stage_normalize · stage_free · route · run_study · free_string</text>
+  <text x="816" y="318" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="var(--accent)">9 symbols · ship gate</text>
+  <text x="816" y="334" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="10" fill="var(--muted)">panics trapped, never</text>
+  <text x="816" y="347" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="10" fill="var(--muted)">crash the process</text>
+
+  <!-- ============ engine ============ -->
+  <path d="M 534 358 L 534 392" stroke="var(--accent)" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
+  <path d="M 500 392 L 500 358" stroke="var(--accent)" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
+
+  <rect x="236" y="396" width="596" height="176" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/>
+  <text x="252" y="420" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="14" fill="currentColor">Engine · Rust ss-core</text>
+  <text x="252" y="436" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="var(--muted)">~5,000 lines · 20 tests · no platform code</text>
+
+  <g font-family="IBM Plex Mono, monospace" font-size="10.5" fill="currentColor">
+    <rect x="252" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="262" y="468">osm</text>
+    <rect x="366" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="376" y="468">graph</text>
+    <rect x="480" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="490" y="468">clean</text>
+    <rect x="594" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="604" y="468">edits</text>
+    <rect x="708" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="718" y="468">segment</text>
+
+    <rect x="252" y="486" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="262" y="504">analyze</text>
+    <rect x="366" y="486" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="376" y="504">geo</text>
+    <rect x="480" y="486" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="490" y="504">export</text>
+    <rect x="594" y="486" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="604" y="504">model</text>
+  </g>
+  <text x="252" y="540" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)">Tulip-1024 angular traversal · chunked by origin · per-thread accumulators</text>
+  <text x="252" y="556" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)">All measurement in UTM; the map's own projection is display only.</text>
+
+  <!-- ============ oracle ============ -->
+  <path d="M 380 572 L 380 606" stroke="currentColor" stroke-width="1.1" fill="none" stroke-dasharray="4 4" marker-end="url(#ar)"/>
+  <text x="394" y="594" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="var(--muted)">same engine, driven from a desktop</text>
+
+  <rect x="236" y="610" width="286" height="64" rx="4" fill="none" stroke="currentColor" stroke-dasharray="4 4"/>
+  <text x="252" y="632" font-family="Space Grotesk, sans-serif" font-weight="500" font-size="13" fill="currentColor">ss-cli</text>
+  <text x="252" y="650" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)">desktop driver · validation harness</text>
+  <text x="252" y="665" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)">calibration flags, batch runs</text>
+
+  <path d="M 522 642 L 560 642" stroke="currentColor" stroke-width="1.1" fill="none" stroke-dasharray="4 4" marker-end="url(#ar)"/>
+  <text x="536" y="632" font-family="IBM Plex Sans, sans-serif" font-size="10" fill="var(--muted)">compare</text>
+
+  <rect x="564" y="610" width="268" height="64" rx="4" fill="none" stroke="var(--s5)" stroke-dasharray="4 4"/>
+  <text x="580" y="632" font-family="Space Grotesk, sans-serif" font-weight="500" font-size="13" fill="var(--s5)">depthmapX v0.9.1</text>
+  <text x="580" y="650" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)">external oracle — pinned</text>
+  <text x="580" y="665" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)">validates NC / TD / CH</text>
+</svg>
+<figcaption>The engine has no platform code and no I/O of its own: it receives a network and configuration as JSON and returns measures as JSON, which is what lets the identical code run on a phone and on a desktop under the validation harness. Nothing crosses the boundary except strings.</figcaption>
+</figure>
+
+<h2>How a study actually runs</h2>
+<p class="sub">Four visible stages, each re-runnable on its own. The analysis stage is the long one, so it is broken into chunks of origins that report progress, save milestones, and can resume after the operating system kills the app.</p>
+
+<figure>
+<svg viewBox="0 0 1040 300" role="img" aria-label="Pipeline: acquire, load, cleanup with replayed corrections, chunked analysis with checkpoints and resume, normalisation, then results and exports.">
+  <defs>
+    <marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/>
+    </marker>
+  </defs>
+
+  <g font-family="Space Grotesk, sans-serif" font-weight="500" font-size="13">
+    <rect x="16" y="70" width="150" height="58" rx="3" fill="none" stroke="currentColor"/>
+    <text x="30" y="96" fill="currentColor">Acquire</text>
+    <text x="30" y="114" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="var(--muted)">2 × largest radius</text>
+
+    <rect x="196" y="70" width="150" height="58" rx="3" fill="none" stroke="var(--s1)" stroke-width="1.8"/>
+    <text x="210" y="96" fill="var(--s1)">1 · Load</text>
+    <text x="210" y="114" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="var(--muted)">shared-node graph</text>
+
+    <rect x="376" y="70" width="150" height="58" rx="3" fill="none" stroke="var(--s2)" stroke-width="1.8"/>
+    <text x="390" y="96" fill="var(--s2)">2 · Cleanup</text>
+    <text x="390" y="114" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="var(--muted)">+ your corrections</text>
+
+    <rect x="556" y="70" width="150" height="58" rx="3" fill="none" stroke="var(--s4)" stroke-width="1.8"/>
+    <text x="570" y="96" fill="var(--s4)">3 · Analysis</text>
+    <text x="570" y="114" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="var(--muted)">chunked by origin</text>
+
+    <rect x="736" y="70" width="150" height="58" rx="3" fill="none" stroke="var(--s5)" stroke-width="1.8"/>
+    <text x="750" y="96" fill="var(--s5)">4 · Normalise</text>
+    <text x="750" y="114" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="var(--muted)">NACH · NAIN</text>
+
+    <rect x="916" y="70" width="108" height="58" rx="3" fill="none" stroke="currentColor"/>
+    <text x="930" y="96" fill="currentColor">Results</text>
+    <text x="930" y="114" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="var(--muted)">maps, atlas</text>
+  </g>
+
+  <g stroke="currentColor" stroke-width="1.2" fill="none" marker-end="url(#ar3)">
+    <path d="M 166 99 L 192 99"/>
+    <path d="M 346 99 L 372 99"/>
+    <path d="M 526 99 L 552 99"/>
+    <path d="M 706 99 L 732 99"/>
+    <path d="M 886 99 L 912 99"/>
+  </g>
+
+  <!-- corrections replay -->
+  <path d="M 451 70 L 451 40 L 271 40 L 271 70" stroke="var(--s2)" stroke-width="1.2" fill="none" marker-end="url(#ar3)" color="var(--s2)"/>
+  <text x="290" y="32" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--s2)">every correction replayed on each run — the model stays reproducible</text>
+
+  <!-- checkpoint / resume -->
+  <path d="M 631 128 L 631 176" stroke="var(--s4)" stroke-width="1.2" fill="none" marker-end="url(#ar3)" color="var(--s4)"/>
+  <rect x="536" y="180" width="190" height="52" rx="3" fill="none" stroke="var(--s4)" stroke-dasharray="4 3"/>
+  <text x="550" y="202" font-family="IBM Plex Mono, monospace" font-size="11" fill="var(--s4)">analysis.ckpt</text>
+  <text x="550" y="220" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="var(--muted)">saved every 6 chunks</text>
+
+  <path d="M 536 194 L 502 194 L 502 144 L 578 144 L 578 130" stroke="var(--s4)" stroke-width="1.2" fill="none" stroke-dasharray="4 3" marker-end="url(#ar3)" color="var(--s4)"/>
+  <text x="496" y="172" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--s4)" text-anchor="end">resume</text>
+
+  <text x="536" y="262" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)">sub-steps: segment map · angular traversal · finalise choice</text>
+</svg>
+<figcaption>Stages are separate so a change to the network does not force a re-analysis. If iOS kills the app during the long stage, the checkpoint is what the next run picks up from, rather than starting over. The size of a study is estimated against the device's real memory headroom before anything is downloaded.</figcaption>
+</figure>
+
+<h2>Where the code lives</h2>
+<p class="sub">Roughly 11,500 lines in two languages, split so that everything a reviewer needs to check is in the half that has no platform dependencies.</p>
+
+<table>
+  <thead>
+    <tr><th>Module</th><th>Lines</th><th>Responsibility</th></tr>
+  </thead>
+  <tbody>
+    <tr><td class="mod">ss-core/clean</td><td class="num">747</td><td>Duplicate removal, induced T-junctions, endpoint healing, and the opt-in simplification rules</td></tr>
+    <tr><td class="mod">ss-core/analyze</td><td class="num">564</td><td>Tulip-1024 traversal, choice and depth accumulation, route tracing, angular depth</td></tr>
+    <tr><td class="mod">ss-core/edits</td><td class="num">441</td><td>Manual corrections: link, extend, unlink, gate — applied in two ordered phases</td></tr>
+    <tr><td class="mod">ss-core/geo</td><td class="num">379</td><td>UTM projection chosen per study, verified worldwide to sub-millimetre round trip</td></tr>
+    <tr><td class="mod">ss-core/graph</td><td class="num">338</td><td>Shared-node topology; grade separation preserved, never planarised</td></tr>
+    <tr><td class="mod">ss-ffi</td><td class="num">736</td><td>Session state, JSON marshalling, panic trapping, checkpoint read and write</td></tr>
+    <tr><td class="mod">app/results_screen</td><td class="num">1,212</td><td>The map: measures, radii, gates, routes, depth, sharing</td></tr>
+    <tr><td class="mod">app/pipeline</td><td class="num">998</td><td>Stage orchestration, progress, milestone saves, headless re-runs</td></tr>
+    <tr><td class="mod">app/inspector_screen</td><td class="num">811</td><td>The cleanup editor and its correction tools</td></tr>
+    <tr><td class="mod">app/atlas_pdf</td><td class="num">453</td><td>Vector atlas: one map per measure and radius, built off the UI thread</td></tr>
+  </tbody>
+</table>
+
+<h2>Decisions that hold the shape</h2>
+
+<div class="cols">
+  <div class="card">
+    <h3>The engine knows nothing about phones</h3>
+    <p>No file system, no network, no UI. It takes JSON and returns JSON. That is why the same binary logic can be driven from a desktop harness and compared against depthmapX line by line.</p>
+  </div>
+  <div class="card">
+    <h3>Nine symbols, checked every release</h3>
+    <p>Apple's linker exports nothing from an executable by default, and simulators never catch it because they run an unstripped side library. Every build counts the exported symbols before upload; this has already caught one broken release.</p>
+  </div>
+  <div class="card">
+    <h3>Two projections, never confused</h3>
+    <p>Measurement happens in the study's own UTM zone; the map on screen uses Web Mercator so it lines up with imagery. Mixing them would silently distort every distance.</p>
+  </div>
+  <div class="card">
+    <h3>Corrections are data, not edits</h3>
+    <p>A link or a gate is stored as an object and replayed on every run, so a study is reproducible and every human judgement appears in the audit log rather than baked invisibly into the geometry.</p>
+  </div>
+  <div class="card">
+    <h3>Memory is budgeted before it is spent</h3>
+    <p>The app asks iOS how much it may still allocate, estimates the study from segments and radii, and tells you the risk. You decide whether to proceed — milestone saves make an interrupted run recoverable.</p>
+  </div>
+  <div class="card">
+    <h3>The oracle stays outside</h3>
+    <p>depthmapX is pinned at v0.9.1 and validates the raw measures. It is never linked in — it is GPL, and more importantly the app must be able to be wrong in a way that the referee can detect.</p>
+  </div>
+</div>
+
+<h2>What the boundary costs</h2>
+<div class="rail">
+  <p><strong>Everything is a string.</strong> A 30,000-segment result crosses as roughly 26 MB of JSON, parsed in a background isolate. It is not the fastest possible design, but it keeps the engine free of platform types and the app free of memory-management rules.</p>
+  <p><strong>Session state lives in the engine.</strong> The staged pipeline keeps its network, segment map and partial accumulators inside Rust between calls, so the app holds only what it draws. The session is freed when the pipeline screen closes.</p>
+  <p><strong>Adding a function is a release-gate change.</strong> A new FFI entry point has to be added to the linker's export list and to the symbol count, or the build ships and fails on a real device while passing every simulator test.</p>
+</div>
+
+<footer>
+  SpaceSyntaxApp · Rust engine + Flutter iOS · analysis validated against depthmapX v0.9.1 · street data © OpenStreetMap contributors, ODbL
+</footer>
+
+</div>

@@ -1,50 +1,69 @@
-# SpaceSyntaxApp — Punchlist (build 11)
+# SpaceSyntaxApp — Punchlist (build 13)
 
-**What has been done, in plain English.** Written 2026-08-22.
-Build 11 = version 1.0.0(11), ship gate 9/9 symbols, all 19 engine tests green.
+**What has been done, in plain English.** Updated 2026-08-22.
+Build 13 = version 1.0.0(13), ship gate 9/9 symbols verified on the shipped binary, all engine tests green.
+
+Builds 12 and 13 were cut on the same day. Build 12 added the printed atlas; build 13 adds
+everything from "cross-device" onwards below, plus the route-rendering fix.
 
 ---
 
-## Part 1 — What build 11 fixes and adds
+## Part 1 — New since build 11
+
+### The printed atlas (issue #8 — was the biggest gap)
 
 | # | Item | What it means in plain English | Status |
 |---|---|---|---|
-| 1 | **Conservative cleanup (new default)** | The app now only breaks streets at intersections, repairs genuine gaps, and removes duplicate lines. It no longer trims, collapses roundabouts, or deletes slip roads unless you ask. What OpenStreetMap drew is what you analyse. | Done |
-| 2 | **T-junction repair** | OpenStreetMap often draws a side street stopping 5–15 m short of the road it joins, with no connecting point, because wide roads are drawn as a single centre line. The app now detects these and connects them — but only when the street clearly points at the junction, so a cul-de-sac behind a wall is never wrongly welded to the road outside. 131 repaired in the Alabang test area. | Done |
-| 3 | **Fewer broken ends than the raw data** | In the Filinvest test frame: raw OpenStreetMap has 109 dead ends, the old cleaner produced 204, the new one produces 104. The cleaner now repairs more than it removes. | Done |
-| 4 | **Twin-carriageway merging switched off** | This was the rule that chopped your networks. Both sides of a divided avenue are now kept as drawn, which matches what the QGIS Space Syntax Toolkit actually ships. A proper corridor-based merge is planned. | Done |
-| 5 | **Loop-eating bug fixed** | The engine had been silently deleting closed loops and roundabout rings whenever it merged junctions — 15 km of street disappeared in one test run. | Done |
-| 6 | **Cleanup editor** | You can now correct the graph by hand: **link** two points, **extend** a cut-off street along its own direction until it meets the next one, **unlink** a crossing that is really a flyover, and **gate** a street. | Done |
-| 7 | **Corrections are permanent and auditable** | Every correction is saved with the study, replayed automatically on every re-run, and written into the audit log. Your judgement is recorded, not hidden — which is what makes the results defensible to other researchers. | Done |
-| 8 | **Original vs Cleaned toggle** | One button flicks the map between the network as mapped and the network after cleaning, in the same view, so you can see exactly what changed. | Done |
-| 9 | **Review before cleaning** | The Inspect button is available straight after Load, so you can examine the raw network before any rule touches it. | Done |
-| 10 | **Map markers and legend** | Junctions show as dots, dead ends as diamonds, your unlinks as circles, your gates as boxes, your links and extensions as coloured connectors — with a legend. | Done |
-| 11 | **Satellite underlay and street labels** | Both the cleanup views and the small pipeline preview can show satellite imagery underneath, and street names can be toggled on. | Done |
-| 12 | **Route tracing (new)** | Tap two streets and the app draws the *simplest* route between them — the one with least turning — and tells you the cost: turns, kilometres, number of segments. | Done |
-| 13 | **Angular depth (new)** | Tap one street and the whole network colours by how far every other street is from it *in turning*. The clearest demonstration of what this analysis actually measures. | Done |
-| 14 | **Live progress during analysis** | The long stage now shows "13,192 / 30,192 origins – 44%" with a progress bar, and the map colours in as it computes. | Done |
-| 15 | **Gate recompute no longer looks frozen** | It was never frozen; it was silently recomputing everything. It now shows progress. | Done |
-| 16 | **Export no longer crashes** | The export bundle was being compressed on the screen's thread, so iOS killed the app for being unresponsive. It now happens in the background. | Done |
-| 17 | **Screen stays awake during analysis** | iOS suspends and then kills apps that go to the background mid-computation. This was probably your most common mystery crash. | Done |
-| 18 | **Opening a saved study no longer freezes** | Large studies are 25–100 MB of data; reading it now happens off the screen's thread. | Done |
-| 19 | **Honest cleanup report** | Every removal is now counted and logged, including 33 km that used to vanish without trace. | Done |
-| 20 | **Credits screen** | "Standing on shoulders": the research this app is built on, the software it learns from (with depthmapX's full author lineage), and the data it uses. | Done |
-| 21 | **NAIN formula corrected** | Now `NC^1.2 / (TD+2)`, matching the QGIS toolkit and Space Syntax's own training material, per your ruling. | Done |
-| 22 | **Tulip and choice corrected to match depthmapX exactly** | Found by reading depthmapX's source: the angular bin arithmetic and the no-halving convention for choice. | Done |
-| 23 | **Oracle version pinned** | depthmapX resumed development after five dormant years and its 2026 releases changed results. We now validate against v0.9.1 by name, verified at source. | Done |
+| 24 | **PDF atlas export** | A proper printed report: cover, method note, then one A4 landscape map per measure and radius — the NACH sequence first, then NAIN. This is how findings actually reach clients, officials and reviewers. | Done |
+| 25 | **Faded satellite underlay on every map** | The street network is drawn over a dimmed satellite photograph, so a reader who does not know the area can still see where they are. | Done |
+| 26 | **North arrow and scale bar** | On every map page, so the sheets stand on their own once printed and separated. | Done |
+| 27 | **Site pin with label** | The location you pinned is marked with a white pin and its name, so the reader can see what the study is centred on. | Done |
+| 28 | **Imagery always fills the frame** | Earlier drafts left grey margins where the cached tiles ran out. The atlas now takes whatever zoom level the cache actually holds and crops to fill. | Done |
+| 29 | **Coordinates kept as data when a study is named** | Naming a study no longer loses its position. The name is the title; the coordinates and the EPSG code appear in the data block. | Done |
+| 30 | **Page numbers and consistent attribution footers** | Every page carries the same OpenStreetMap and imagery attribution, and its number. | Done |
 
-> **Important:** because of items 1, 2, 21 and 22, numbers in build 11 are **not directly comparable** with studies you ran on builds 7–9. Re-run rather than compare.
+### Doing real work on a phone without losing it
+
+| # | Item | What it means in plain English | Status |
+|---|---|---|---|
+| 31 | **Milestone saves during analysis** | The long stage now writes a checkpoint as it goes. Work is no longer all-or-nothing. | Done |
+| 32 | **Resume after a crash** | If iOS kills the app at 62%, the next run offers to resume from the last milestone instead of starting over. Verified by killing the app mid-run on purpose. | Done |
+| 33 | **Analysis sub-steps** | The long stage now names what it is doing — building the segment map, running the angular traversal, finalising choice — instead of showing one opaque bar. | Done |
+| 34 | **Size pre-flight with informed consent** | Before downloading anything, the app asks iOS how much memory it may actually use, estimates the study from its segment count and radii, and tells you the risk in plain words. It does not stop you. You decide, and the milestone saves make a big run survivable. | Done |
+| 35 | **Study rename** | Studies are named, not labelled with GPS coordinates. | Done |
+
+### Working anywhere, on more than one device
+
+| # | Item | What it means in plain English | Status |
+|---|---|---|---|
+| 36 | **Map regions, worldwide** (issue #25) | Download an area once — anywhere on earth, 5 to 60 km across — and work offline from it afterwards. The app is no longer effectively Philippines-only. | Done |
+| 37 | **Cross-device transfer** (issue #26) | Send a study, or just a pin, to another device. Fieldwork on the phone, writing up on the iPad. | Done |
+| 38 | **Projection adapts to wherever you are** | The app picks the correct UTM zone from your pin's longitude and hemisphere. Verified worldwide against an independent geodesic calculation: worst-case round-trip error 0.78 mm. Measurement is always in metres on the ground, never in map units. | Done |
+
+### Correctness
+
+| # | Item | What it means in plain English | Status |
+|---|---|---|---|
+| 39 | **Route rendering fixed** | Traced routes were drawing "slashing" lines that were not in the network. The cause was real: each street's geometry was being joined in stored order, ignoring which end the route actually entered from. The engine now reports the entry end and the route is assembled in travel order. | Done |
+| 40 | **Metric route shown beside the angular one** | The simplest route (least turning) and the shortest route (least distance) are drawn together. When they diverge sharply, that divergence is the finding — it is not a bug. | Done |
+
+> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 13 are comparable to each other.
 
 ---
 
-## Part 2 — Known limitations in build 11
+## Part 2 — Known limitations in build 13
 
 | # | Limitation | Plain English |
 |---|---|---|
-| L1 | Gates can still be placed on the results screen | They should live only in the cleanup stage now. Both work; it is untidy. |
-| L2 | Route tracing needs a fresh run | Tracing works when you reach results through the pipeline. Studies reopened from the library cannot trace yet. |
-| L3 | No PDF atlas yet | The export bundle (CSV, GeoJSON, cleaning log, manifest) works; the printed atlas does not exist yet. |
-| L4 | No rotunda-undo tool | If the simplified preset over-collapses a roundabout, there is no one-tap undo. Use the conservative preset. |
-| L5 | No orphan checkpoint step | The stepped analysis does not yet stop to show you stranded fragments for repair. |
-| L6 | Corrections are not in the export bundle | They are saved with the study and audit-logged, but not yet written into the exported files. |
-| L7 | Numbers are "plausible, not validated" | Until your staff's depthmapX checking rig runs, the values are internally consistent but unverified against the oracle. This is the credibility gate. |
+| L1 | **Numbers are "plausible, not validated"** | Until the depthmapX checking rig runs, values are internally consistent but unverified against the oracle. **This remains the credibility gate** — it matters more than anything else on the roadmap. |
+| L2 | **No straighten tool** (issue #27) | The cleanup editor can link, extend, unlink and gate, but cannot straighten a street that OpenStreetMap has drawn with a spurious kink. A kink adds turning cost and can push a route onto a genuinely odd detour. |
+| L3 | **No before/after transparency layers** (issue #27) | You cannot yet show a reader the raw network and the cleaned network, with every edit marked, over the satellite photo. For a method whose credibility rests on what the cleaning did, this should exist. |
+| L4 | **First run does not go straight to the pin screen** | Asked for, not built. The app still opens on an empty study list. The onboarding screen exists but is not wired in. |
+| L5 | **No thumbnails, list toggle or sorting** | Asked for, not built. Studies are a plain list, unsorted. |
+| L6 | **No NACH threshold filter** | Highlighting everything above e.g. 1.35 across all radii — the "foreground network" idea the app is named after — is not built. |
+| L7 | **Corrections are not in the export bundle** | They are saved with the study, replayed on every run and audit-logged, but not yet written into the exported files, so a reviewer cannot reproduce them from the export alone. |
+| L8 | **Pre-built map cells not published** | 1,027 cells covering 14 Philippine regions are built but not uploaded, so those areas still fall back to live OpenStreetMap queries. |
+| L9 | **Gates can still be placed on the results screen** | They should live only in the cleanup stage. Both work; it is untidy. |
+| L10 | **Route tracing needs a fresh run** | Studies reopened from the library cannot trace routes yet. |
+| L11 | **No orphan checkpoint step** | The stepped analysis does not stop to show you stranded fragments for repair. |
+| L12 | **No rotunda-undo tool** | If the simplified preset over-collapses a roundabout there is no one-tap undo. Use the conservative preset. |

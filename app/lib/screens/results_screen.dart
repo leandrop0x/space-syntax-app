@@ -510,6 +510,44 @@ class _ResultsScreenState extends State<ResultsScreen> {
         name = (m['name'] as String?)?.trim();
         epsg = (m['epsg'] as num?)?.toInt();
       } catch (_) {}
+      // Fill the frame: top up any imagery the screen never fetched, so the
+      // exported map is not part-covered. The atlas still works offline -
+      // whatever cannot be fetched is simply drawn from what is cached.
+      final b = res.bounds;
+      // The atlas page is wider than most study areas, so covering only the
+      // bounds leaves white bands at the sides. Work out what the page will
+      // actually SHOW - the bounds grown to the map frame's aspect, plus the
+      // fit margin - and fetch that. The painter clips, so any excess is
+      // simply cropped (owner ruling 2026-08-22: fill the frame, then crop).
+      const frameAspect = 746.0 / 500.0; // A4 landscape map area, points
+      var vw = b.width, vh = b.height;
+      if (vw / vh < frameAspect) {
+        vw = vh * frameAspect;
+      } else {
+        vh = vw / frameAspect;
+      }
+      vw /= 0.96; // the painter fits at 96%
+      vh /= 0.96;
+      final cx = res.pinMx + b.center.dx;
+      final cy = res.pinMy + b.center.dy;
+      // the atlas draws at this zoom; keep in step with atlas_pdf's chooser
+      final mPerPx = b.width / 1400.0;
+      final zoom = (math.log(2 * merc.mercHalf / 256.0 / mPerPx) / math.ln2)
+          .round()
+          .clamp(3, esriWorldImagery.maxZoom);
+      try {
+        await ensureTilesForArea(
+          source: esriWorldImagery,
+          cacheDir: Directory('$docs/tiles'),
+          minMx: cx - vw / 2,
+          minMy: cy - vh / 2,
+          maxMx: cx + vw / 2,
+          maxMy: cy + vh / 2,
+          zoom: zoom,
+        );
+      } catch (_) {
+        // offline: fall through and use the cache
+      }
       await buildAtlasPdf(
         enginePayloadPath: payload,
         lat: res.pinLat,

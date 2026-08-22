@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Feature and User Guide
 
-**Build 11 (1.0.0/11).** Written 2026-08-22.
+**Build 13 (1.0.0/13).** Updated 2026-08-22.
 
 This app runs a full space syntax analysis on your phone: it downloads the
 street network around a point, repairs it, computes angular segment analysis
@@ -16,7 +16,9 @@ imagery — with everything it did to the data written down.
 3. Watch the four stages run. Tap **Inspect / edit** at any point to look at the network.
 4. When it finishes, tap **Open results**.
 5. Switch between **NACH** and **NAIN**, tap a radius, tap any street for its numbers.
-6. Tap the **share** button to export the study bundle.
+6. Tap the **share** button for either the **data bundle** or the **printed atlas**.
+
+Long-press a study in the list to **rename** it, send it to another device, or share just its pin.
 
 ---
 
@@ -41,9 +43,33 @@ in the Alabang area roughly a quarter of the network is tagged private. Off
 gives you the public network; on gives you the network as if all gates were
 open. Running both and comparing is a legitimate study in itself.
 
+**Before it downloads anything**, the app sizes the study against this device.
+It asks iOS how much memory it may actually use, estimates what your segment
+count and radii will need, and tells you plainly if the study is tight or too
+big. It does not stop you — you know your work better than the estimate does.
+If you proceed, the milestone saves below make a large run survivable.
+
 ---
 
-## 3. The four stages
+## 3. Working anywhere, and on more than one device
+
+**Map regions.** Under **Regions**, pick anywhere in the world, choose an area
+between 5 and 60 km across, and download it once. Everything inside it then
+works offline and instantly, without waiting on OpenStreetMap servers. This is
+the right first move before fieldwork in an area with poor signal.
+
+**Moving work between devices.** Long-press any study:
+
+- **Rename** — give it a real name. The coordinates are kept as data, so
+  naming a study never loses its position.
+- **Send to another device** — the whole study, results included. Survey on the
+  phone, write up on the iPad.
+- **Share just the pin** — the location and its settings, without the data, so
+  someone else can run the same study themselves.
+
+---
+
+## 4. The four stages
 
 The app deliberately shows you its work as four separate steps.
 
@@ -52,11 +78,17 @@ how many kilometres, and *where the data came from and when*.
 
 **2. Network cleanup** — repairs the data. The card summarises what it did:
 T-junctions repaired, ends healed, duplicates removed, your gates applied. Tap
-the map's **Inspect / edit** button to see and correct the result (section 5).
+the map's **Inspect / edit** button to see and correct the result (section 6).
 
 **3. Segment analysis** — the long one. It computes, for every street, how many
 simplest routes pass through it and how far everything else is in turning. It
-shows progress as origins completed, and the map colours in live as it goes.
+shows progress as origins completed, names the sub-step it is on — building the
+segment map, running the angular traversal, finalising choice — and the map
+colours in live as it goes.
+
+It also **saves milestones as it works**. If iOS kills the app partway (which it
+will, on a big study), reopening offers to resume from the last milestone rather
+than starting again.
 
 **4. Normalisation** — turns the raw numbers into NACH and NAIN, which are
 comparable between cities and between radii, and writes the export bundle.
@@ -66,7 +98,7 @@ what is needed.
 
 ---
 
-## 4. Reading the results
+## 5. Reading the results
 
 **NACH** (normalised angular choice) — *through-movement potential*. High NACH
 means many of the simplest routes across the area pass along this street. These
@@ -94,7 +126,7 @@ slider** fades imagery in beneath.
 
 ---
 
-## 5. The cleanup editor
+## 6. The cleanup editor
 
 Tap **Inspect / edit** on the pipeline preview. This is where you check and
 correct the network before trusting any numbers.
@@ -139,7 +171,7 @@ defensible: another researcher can see exactly what you changed and why.
 
 ---
 
-## 6. Routes and depth
+## 7. Routes and depth
 
 Two tools on the results screen (the branching-arrow and dotted-circle buttons):
 
@@ -153,6 +185,13 @@ Three ways to use it:
 - **Explaining your maps.** A red street is red because thousands of these
   routes funnel along it. Drawing one makes that concrete for a client,
   a barangay, or a student.
+- **Comparing simplest against shortest.** The app draws the shortest route in
+  metres alongside the simplest one. Where the two run together, the structure
+  and the geometry agree. Where they diverge sharply, that divergence is itself
+  the finding — it usually means turning cost is doing something the map does
+  not show. If a divergence looks wrong rather than interesting, check the
+  network in the editor: a street drawn with a spurious kink adds turning cost
+  and can send the simplest route on a real-looking detour.
 - **Checking the model.** Trace a route through an area you know. If it does
   something absurd — crosses where there is no crossing, ignores an obvious
   street — you have found a data error to fix in the editor.
@@ -169,7 +208,7 @@ the clearest demonstration of what the analysis measures.
 
 ---
 
-## 7. Gates and exclusion studies
+## 8. Gates and exclusion studies
 
 Gates model real-world exclusion that map tags miss: guardhouses,
 resident-only exits, walls. Place them in the editor, or in gate mode on the
@@ -184,37 +223,57 @@ measurement of what gating does to the accessibility of a district.
 
 ---
 
-## 8. Exporting
+## 9. Exporting
 
-The **share** button writes a bundle: results as CSV and GeoJSON, the full
-cleaning log, and a manifest recording the parameters, the data source and its
-timestamp, the engine version, and every rule applied.
+The **share** button offers two things.
 
-The bundle is the point. Anyone can check what the app did, or redo the
-analysis in depthmapX or QGIS. All exports carry OpenStreetMap attribution
-under the Open Database License.
+**The data bundle** — results as CSV and GeoJSON, the full cleaning log, and a
+manifest recording the parameters, the data source and its timestamp, the
+engine version, and every rule applied. The bundle is the point: anyone can
+check what the app did, or redo the analysis in depthmapX or QGIS.
+
+**The atlas** — a printed report, *Space Syntax Baseline Analysis*, as a PDF.
+A cover, a method note, then one A4 landscape map per measure and radius: the
+NACH sequence first, then NAIN. Every map page carries a faded satellite
+underlay, a north arrow, a scale bar, the site pin with its label, a page
+number, and the same attribution footer. Where the study is named, its
+coordinates and EPSG code appear in the data block rather than being lost.
+
+This is the artefact that goes to a client, a barangay, or a reviewer. The
+bundle is for people who will check your work; the atlas is for people who will
+read it.
+
+All exports carry OpenStreetMap attribution under the Open Database License.
 
 ---
 
-## 9. Practical notes
+## 10. Practical notes
 
 - **Keep the screen on** during long analyses. The app holds it awake, but do
-  not switch away for long — iOS may still reclaim the memory.
+  not switch away for long — iOS may still reclaim the memory. If it does, the
+  milestone saves mean you resume rather than restart.
 - **Large studies take minutes.** A 30,000-segment network at six radii is
   several minutes of honest computation. The progress display is real.
-- **Pre-built map data** covers Metro Manila and, once published, thirteen more
-  Philippine regions; elsewhere the app falls back to live OpenStreetMap
-  servers, which are slower and sometimes unavailable.
+- **Download a region before fieldwork.** Anywhere in the world, once, and the
+  area then works offline. Pre-built cells also cover Metro Manila, with
+  thirteen more Philippine regions built but not yet published; elsewhere
+  without a downloaded region the app falls back to live OpenStreetMap servers,
+  which are slower and sometimes unavailable.
+- **The projection follows your pin.** The app picks the correct UTM zone from
+  where you are, so distances are always metres on the ground rather than map
+  units. This has been checked worldwide; the worst round-trip error is under a
+  millimetre.
 - **Numbers are plausible, not yet validated.** Until the depthmapX checking
   rig runs, treat the values as internally consistent but unverified against
   the reference implementation.
-- **Build 11 numbers differ from builds 7–9** — the cleaning rules, the NAIN
+- **Builds 11–13 differ from builds 7–9** — the cleaning rules, the NAIN
   formula and the angular arithmetic all changed for the better. Re-run old
-  studies rather than comparing across builds.
+  studies rather than comparing across builds. Builds 11, 12 and 13 are
+  comparable with each other.
 
 ---
 
-## 10. Where the methods come from
+## 11. Where the methods come from
 
 The **credits screen** (book icon on Studies) lists the research, software and
 data this app stands on. The full methods contract is `docs/methods-spec.md`,

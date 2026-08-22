@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Render methods-spec.md to a formatted PDF (reportlab platypus)."""
+"""Render a markdown doc to a formatted PDF (reportlab platypus).
+
+    md2pdf.py                                  # methods-spec.md, as before
+    md2pdf.py punchlist.md "PUNCHLIST" "build 13"
+"""
 import re
+import sys
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.lib.colors import HexColor
@@ -10,8 +15,10 @@ from reportlab.platypus import (BaseDocTemplate, Frame, PageTemplate, Paragraph,
                                 Spacer, Table, TableStyle, Preformatted, HRFlowable,
                                 KeepTogether)
 
-SRC = "methods-spec.md"
-OUT = "methods-spec.pdf"
+SRC = sys.argv[1] if len(sys.argv) > 1 else "methods-spec.md"
+OUT = SRC.rsplit(".", 1)[0] + ".pdf"
+HDR_L = sys.argv[2] if len(sys.argv) > 2 else "SPACE SYNTAX ENGINE — METHODS SPECIFICATION v0.1"
+HDR_R = sys.argv[3] if len(sys.argv) > 3 else "2026-08-20 · draft for review"
 
 INK = HexColor("#1A2029")
 DIM = HexColor("#5A6572")
@@ -151,8 +158,8 @@ def on_page(canvas, doc):
     canvas.saveState()
     canvas.setFont("Helvetica", 7.5)
     canvas.setFillColor(DIM)
-    canvas.drawString(20 * mm, 285 * mm, "SPACE SYNTAX ENGINE — METHODS SPECIFICATION v0.1")
-    canvas.drawRightString(190 * mm, 285 * mm, "2026-08-20 · draft for review")
+    canvas.drawString(20 * mm, 285 * mm, sanitize(HDR_L))
+    canvas.drawRightString(190 * mm, 285 * mm, sanitize(HDR_R))
     canvas.setStrokeColor(RULE); canvas.setLineWidth(0.4)
     canvas.line(20 * mm, 283.5 * mm, 190 * mm, 283.5 * mm)
     canvas.drawCentredString(105 * mm, 12 * mm, f"{doc.page}")
@@ -161,7 +168,7 @@ def on_page(canvas, doc):
 docT = BaseDocTemplate(OUT, pagesize=A4,
                        leftMargin=20 * mm, rightMargin=20 * mm,
                        topMargin=22 * mm, bottomMargin=20 * mm,
-                       title="Space Syntax Engine Methods Specification v0.1",
+                       title=sanitize(HDR_L),
                        author="")
 frame = Frame(20 * mm, 20 * mm, 170 * mm, 257 * mm, id="main")
 docT.addPageTemplates([PageTemplate(id="p", frames=[frame], onPage=on_page)])

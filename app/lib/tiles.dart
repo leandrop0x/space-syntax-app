@@ -5,6 +5,7 @@
 
 import 'dart:collection';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -89,4 +90,68 @@ class TileProvider extends ChangeNotifier {
       _pending.remove(k);
     }
   }
+}
+
+/// Fill in any tiles the atlas needs but the screen never happened to fetch,
+/// so an exported map always covers its whole frame (owner request
+/// 2026-08-22). Tiles land in the same cache the viewer uses, so this also
+/// warms the screen. Missing tiles are simply skipped when offline - the
+/// atlas then draws what it has rather than failing.
+Future<int> ensureTilesForArea({
+  required TileSource source,
+  required Directory cacheDir,
+  required double minMx,
+  required double minMy,
+  required double maxMx,
+  required double maxMy,
+  required int zoom,
+  void Function(int done, int total)? onProgress,
+}) async {
+  const mercHalf = 20037508.342789244;
+  cacheDir.createSync(recursive: true);
+  final t = 2 * mercHalf / (1 << zoom);
+  final n = 1 << zoom;
+  final tx0 = ((minMx + mercHalf) / t).floor();
+  final tx1 = ((maxMx + mercHalf) / t).floor();
+  final ty0 = ((mercHalf - maxMy) / t).floor();
+  final ty1 = ((mercHalf - minMy) / t).floor();
+  final wanted = <List<int>>[];
+  for (var x = tx0; x <= tx1; x++) {
+    for (var y = ty0; y <= ty1; y++) {
+      if (x < 0 || y < 0 || x >= n || y >= n) continue;
+      if (File('${cacheDir.path}/$zoom-$x-$y.jpg').existsSync()) continue;
+      wanted.add([x, y]);
+    }
+  }
+  if (wanted.isEmpty) return 0;
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+  var got = 0;
+  try {
+    // modest parallelism: this is a courtesy request to a free tile service
+    for (var i = 0; i < wanted.length; i += 4) {
+      final chunk = wanted.sublist(i, math.min(i + 4, wanted.length));
+      await Future.wait(chunk.map((c) async {
+        try {
+          final req = await client.getUrl(Uri.parse(source.url(zoom, c[0], c[1])));
+          req.headers.set('User-Agent', 'SpaceSyntaxApp/1.0 (research tool)');
+          final resp = await req.close();
+          if (resp.statusCode != 200) {
+            await resp.drain<void>();
+            return;
+          }
+          final bytes = <int>[];
+          await for (final b in resp) {
+            bytes.addAll(b);
+          }
+          File('${cacheDir.path}/$zoom-${c[0]}-${c[1]}.jpg')
+              .writeAsBytesSync(bytes);
+          got++;
+        } catch (_) {}
+      }));
+      onProgress?.call(math.min(i + 4, wanted.length), wanted.length);
+    }
+  } finally {
+    client.close();
+  }
+  return got;
 }

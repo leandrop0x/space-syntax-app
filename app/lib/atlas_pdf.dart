@@ -252,13 +252,26 @@ List<_Tile> _loadTiles(String tilesDir, StudyResults res, PdfDocument doc) {
   final ideal = (math.log(2 * merc.mercHalf / 256.0 / mPerPx) / math.ln2)
       .round()
       .clamp(3, 19);
+  // Look across the whole visible frame, not just the study bounds: the page
+  // is wider than most study areas and the painter clips the excess.
+  const frameAspect = 746.0 / 500.0;
+  var vw = b.width, vh = b.height;
+  if (vw / vh < frameAspect) {
+    vw = vh * frameAspect;
+  } else {
+    vh = vw / frameAspect;
+  }
+  vw /= 0.96;
+  vh /= 0.96;
+  final cx = res.pinMx + b.center.dx;
+  final cy = res.pinMy + b.center.dy;
   for (var zi = ideal; zi >= 8; zi--) {
     final t = 2 * merc.mercHalf / (1 << zi);
     final n = 1 << zi;
-    final tx0 = ((res.pinMx + b.left + merc.mercHalf) / t).floor();
-    final tx1 = ((res.pinMx + b.right + merc.mercHalf) / t).floor();
-    final ty0 = ((merc.mercHalf - (res.pinMy + b.bottom)) / t).floor();
-    final ty1 = ((merc.mercHalf - (res.pinMy + b.top)) / t).floor();
+    final tx0 = ((cx - vw / 2 + merc.mercHalf) / t).floor();
+    final tx1 = ((cx + vw / 2 + merc.mercHalf) / t).floor();
+    final ty0 = ((merc.mercHalf - (cy + vh / 2)) / t).floor();
+    final ty1 = ((merc.mercHalf - (cy - vh / 2)) / t).floor();
     final out = <_Tile>[];
     for (var tx = tx0; tx <= tx1; tx++) {
       for (var ty = ty0; ty <= ty1; ty++) {
