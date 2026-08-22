@@ -1,0 +1,188 @@
+// Moving work between devices (issue #26).
+//
+// Two sizes of thing travel:
+//   * a PIN — coordinates, radii, settings, name. Tiny; the fastest way to
+//     continue a location on another device (AirDrop, Messages, Files).
+//   * a STUDY BUNDLE — the full computed result plus its corrections, gates
+//     and audit log. Large, but it means a study computed on one device can
+//     be read on another without recomputing.
+//
+// No account, no server: the files are the transport, which also makes this
+// the way to hand a study to a colleague or a reviewer.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive_io.dart';
+import 'package:share_plus/share_plus.dart';
+
+import 'pipeline.dart' show studyIdOf;
+
+/// A shareable pin: everything needed to set up the same study elsewhere.
+class SharedPin {
+  final double lat, lon;
+  final List<double> radii;
+  final bool includePrivate;
+  final String? name;
+  const SharedPin({
+    required this.lat,
+    required this.lon,
+    required this.radii,
+    required this.includePrivate,
+    this.name,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'kind': 'space-syntax-pin',
+        'version': 1,
+        'lat': lat,
+        'lon': lon,
+        'radii': radii,
+        'include_private': includePrivate,
+        if (name != null && name!.isNotEmpty) 'name': name,
+      };
+
+  static SharedPin? tryParse(String text) {
+    try {
+      final m = jsonDecode(text) as Map<String, dynamic>;
+      if (m['kind'] != 'space-syntax-pin') return null;
+      return SharedPin(
+        lat: (m['lat'] as num).toDouble(),
+        lon: (m['lon'] as num).toDouble(),
+        radii: ((m['radii'] as List?) ?? [])
+            .map((r) => (r as num).toDouble())
+            .toList(),
+        includePrivate: m['include_private'] == true,
+        name: m['name'] as String?,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Write a pin file and hand it to the share sheet.
+Future<void> sharePin(String docs, SharedPin pin) async {
+  final safe = (pin.name ?? '${pin.lat.toStringAsFixed(4)}_${pin.lon.toStringAsFixed(4)}')
+      .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+  final path = '$docs/pin_$safe.sspin';
+  File(path).writeAsStringSync(const JsonEncoder.withIndent('  ').convert(pin.toJson()));
+  await Share.shareXFiles(
+    [XFile(path, mimeType: 'application/json')],
+    subject: 'Space syntax pin${pin.name != null ? ' - ${pin.name}' : ''}',
+    text: 'Open in SpaceSyntaxApp to run the same study on another device.',
+  );
+}
+
+/// Everything a study needs to live on another device, in one zip.
+Future<String> writeStudyTransfer({
+  required String docs,
+  required String studyId,
+  required String outPath,
+}) async {
+  final dir = Directory('$docs/studies/$studyId');
+  if (!dir.existsSync()) {
+    throw Exception('That study is not on this device.');
+  }
+  final old = File(outPath);
+  if (old.existsSync()) old.deleteSync();
+  final enc = ZipFileEncoder();
+  enc.create(outPath);
+  // marker so the importer can tell a transfer from a plain export bundle
+  final marker = File('$docs/.transfer_manifest.json');
+  marker.writeAsStringSync(jsonEncode({
+    'kind': 'space-syntax-study',
+    'version': 1,
+    'study_id': studyId,
+    'exported': DateTime.now().toIso8601String(),
+  }));
+  await enc.addFile(marker, 'transfer.json');
+  for (final f in dir.listSync().whereType<File>()) {
+    // the checkpoint is device- and run-specific; never travels
+    if (f.path.endsWith('.ckpt')) continue;
+    await enc.addFile(f, f.uri.pathSegments.last);
+  }
+  enc.close();
+  marker.deleteSync();
+  return outPath;
+}
+
+Future<void> shareStudy(String docs, String studyId, String? name) async {
+  final safe = (name ?? studyId).replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+  final out = '$docs/study_transfer_$safe.zip';
+  await writeStudyTransfer(docs: docs, studyId: studyId, outPath: out);
+  await Share.shareXFiles(
+    [XFile(out, mimeType: 'application/zip')],
+    subject: 'Space syntax study${name != null ? ' - $name' : ''}',
+    text: 'Open in SpaceSyntaxApp on another device to read this study '
+        'without recomputing it. Data (c) OpenStreetMap contributors, ODbL.',
+  );
+}
+
+/// What an incoming file turned out to be.
+enum ImportKind { pin, study, unknown }
+
+class ImportResult {
+  final ImportKind kind;
+  final String message;
+  final SharedPin? pin;
+  final String? studyId;
+  const ImportResult(this.kind, this.message, {this.pin, this.studyId});
+}
+
+/// Take a file the user opened (Files, AirDrop, Mail) into the library.
+Future<ImportResult> importFile(String docs, String path) async {
+  final f = File(path);
+  if (!f.existsSync()) {
+    return const ImportResult(ImportKind.unknown, 'That file could not be read.');
+  }
+  // a pin is small JSON
+  if (path.toLowerCase().endsWith('.sspin') || path.toLowerCase().endsWith('.json')) {
+    final pin = SharedPin.tryParse(f.readAsStringSync());
+    if (pin != null) {
+      return ImportResult(ImportKind.pin, 'Pin ready', pin: pin);
+    }
+  }
+  // otherwise try it as a study transfer zip
+  try {
+    final bytes = f.readAsBytesSync();
+    final archive = ZipDecoder().decodeBytes(bytes);
+    final hasMeta = archive.files.any((e) => e.name.endsWith('meta.json'));
+    final hasEngine = archive.files.any((e) => e.name.endsWith('engine_out.json'));
+    if (!hasMeta || !hasEngine) {
+      return const ImportResult(ImportKind.unknown,
+          'That zip is not a study transfer - it needs meta.json and engine_out.json.');
+    }
+    // read the pin out of meta.json to derive the study id
+    final metaEntry =
+        archive.files.firstWhere((e) => e.name.endsWith('meta.json'));
+    final meta = jsonDecode(utf8.decode(metaEntry.content as List<int>))
+        as Map<String, dynamic>;
+    final lat = (meta['lat'] as num).toDouble();
+    final lon = (meta['lon'] as num).toDouble();
+    final id = studyIdOf(lat, lon);
+    final dest = Directory('$docs/studies/$id')..createSync(recursive: true);
+    for (final e in archive.files) {
+      if (!e.isFile) continue;
+      final name = e.name.split('/').last;
+      if (name == 'transfer.json' || name.isEmpty) continue;
+      File('${dest.path}/$name').writeAsBytesSync(e.content as List<int>);
+    }
+    final label = (meta['name'] as String?) ?? id;
+    return ImportResult(ImportKind.study, 'Imported "$label"', studyId: id);
+  } catch (e) {
+    return ImportResult(ImportKind.unknown, 'Could not read that file: $e');
+  }
+}
+
+/// Corrections travel inside the study folder, so nothing extra is needed —
+/// this exists so the importer can report what came with it.
+int countEdits(String docs, String studyId) {
+  final f = File('$docs/studies/$studyId/edits.json');
+  if (!f.existsSync()) return 0;
+  try {
+    return (jsonDecode(f.readAsStringSync()) as List).length;
+  } catch (_) {
+    return 0;
+  }
+}

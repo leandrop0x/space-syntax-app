@@ -21,7 +21,17 @@ const _text = Color(0xFFEDF1F6);
 const _dim = Color(0xFF8B95A3);
 
 class PinScreen extends StatefulWidget {
-  const PinScreen({super.key});
+  /// Optional starting values, e.g. from a pin shared by another device.
+  final double? initialLat, initialLon;
+  final List<double>? initialRadii;
+  final bool? initialIncludePrivate;
+  const PinScreen({
+    super.key,
+    this.initialLat,
+    this.initialLon,
+    this.initialRadii,
+    this.initialIncludePrivate,
+  });
   @override
   State<PinScreen> createState() => _PinScreenState();
 }
@@ -43,6 +53,17 @@ class _PinScreenState extends State<PinScreen> {
     DeviceBudget.read().then((b) {
       if (mounted) setState(() => _budget = b);
     });
+    // adopt a shared pin, if we were opened with one
+    if (widget.initialLat != null) latCtl.text = widget.initialLat!.toStringAsFixed(4);
+    if (widget.initialLon != null) lonCtl.text = widget.initialLon!.toStringAsFixed(4);
+    if (widget.initialRadii != null && widget.initialRadii!.isNotEmpty) {
+      radiiSel
+        ..clear()
+        ..addAll(widget.initialRadii!.where(allRadii.contains));
+    }
+    if (widget.initialIncludePrivate != null) {
+      includePrivate = widget.initialIncludePrivate!;
+    }
     final container = Directory.systemTemp.parent.path;
     final flag = File('$container/Documents/ss_autorun').existsSync();
     // ignore: avoid_print
@@ -114,11 +135,13 @@ class _PinScreenState extends State<PinScreen> {
                     onPressed: () => Navigator.pop(ctx, false),
                     child: const Text('Change settings',
                         style: TextStyle(color: Color(0xFFEDF1F6)))),
-                if (est.verdict == Verdict.tight)
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text('Run anyway',
-                          style: TextStyle(color: Color(0xFF8B95A3)))),
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: Text(
+                        est.verdict == Verdict.tooBig
+                            ? 'Run anyway'
+                            : 'Run',
+                        style: const TextStyle(color: Color(0xFF8B95A3)))),
               ],
             ),
           ) ??

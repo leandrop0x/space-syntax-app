@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import '../pipeline.dart';
 import '../models.dart';
+import 'package:file_selector/file_selector.dart';
+import '../transfer.dart';
 import 'credits_screen.dart';
 import 'onboarding_screen.dart';
 import 'pin_screen.dart';
@@ -54,6 +56,109 @@ class _StudiesScreenState extends State<StudiesScreen> {
     }
     out.sort((a, b) => (b['saved'] ?? '').toString().compareTo((a['saved'] ?? '').toString()));
     return out;
+  }
+
+  /// Long-press menu: name it, send it to another device, or both.
+  Future<void> _studyMenu(Map<String, dynamic> m) async {
+    final name = (m['name'] as String?)?.trim();
+    final id = studyIdOf((m['lat'] as num).toDouble(), (m['lon'] as num).toDouble());
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: _surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 8),
+          ListTile(
+            leading: const Icon(Icons.drive_file_rename_outline, color: _text),
+            title: const Text('Rename', style: TextStyle(color: _text, fontSize: 15)),
+            onTap: () {
+              Navigator.pop(ctx);
+              _rename(m);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.ios_share, color: _text),
+            title: const Text('Send to another device',
+                style: TextStyle(color: _text, fontSize: 15)),
+            subtitle: const Text('Full study - opens without recomputing',
+                style: TextStyle(color: _dim, fontSize: 12)),
+            onTap: () async {
+              Navigator.pop(ctx);
+              try {
+                await shareStudy(_docs, id, name);
+              } catch (e) {
+                _snack('$e');
+              }
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.push_pin_outlined, color: _text),
+            title: const Text('Share just the pin',
+                style: TextStyle(color: _text, fontSize: 15)),
+            subtitle: const Text('Tiny file - set up the same study elsewhere',
+                style: TextStyle(color: _dim, fontSize: 12)),
+            onTap: () async {
+              Navigator.pop(ctx);
+              try {
+                await sharePin(
+                    _docs,
+                    SharedPin(
+                      lat: (m['lat'] as num).toDouble(),
+                      lon: (m['lon'] as num).toDouble(),
+                      radii: ((m['radii'] as List?) ?? [])
+                          .map((r) => (r as num).toDouble())
+                          .toList(),
+                      includePrivate: m['include_private'] == true,
+                      name: name,
+                    ));
+              } catch (e) {
+                _snack('$e');
+              }
+            },
+          ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+  }
+
+  void _snack(String msg) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
+  /// Bring in a study or pin someone sent (or that you sent yourself).
+  Future<void> _import() async {
+    try {
+      final file = await openFile(acceptedTypeGroups: const [
+        XTypeGroup(label: 'Study or pin', extensions: ['zip', 'sspin', 'json']),
+      ]);
+      if (file == null) return;
+      final res = await importFile(_docs, file.path);
+      if (!mounted) return;
+      switch (res.kind) {
+        case ImportKind.study:
+          setState(() {});
+          _snack('${res.message} - ${countEdits(_docs, res.studyId!)} corrections came with it');
+        case ImportKind.pin:
+          final p = res.pin!;
+          Navigator.of(context)
+              .push(MaterialPageRoute(
+                  builder: (_) => PinScreen(
+                      initialLat: p.lat,
+                      initialLon: p.lon,
+                      initialRadii: p.radii,
+                      initialIncludePrivate: p.includePrivate)))
+              .then((_) => setState(() {}));
+        case ImportKind.unknown:
+          _snack(res.message);
+      }
+    } catch (e) {
+      _snack('$e');
+    }
   }
 
   Future<void> _rename(Map<String, dynamic> m) async {
@@ -137,6 +242,21 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
                   const Spacer(),
                   InkWell(
+                    onTap: _import,
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: BoxDecoration(
+                        color: _surface,
+                        border: Border.all(color: _border),
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                      child: const Icon(Icons.file_download_outlined,
+                          size: 18, color: Color(0xFFB8C2CE)),
+                    ),
+                  ),
+                  InkWell(
                     onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const CreditsScreen())),
                     child: Container(
@@ -152,7 +272,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
                     ),
                   ),
                 ]),
-                Text('${studies.length} saved - on this device - hold a study to rename',
+                Text('${studies.length} saved - on this device - hold a study for options',
                     style: const TextStyle(fontSize: 13, color: _dim)),
                 const SizedBox(height: 16),
                 Expanded(
@@ -171,7 +291,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
                             final name = (m['name'] as String?)?.trim();
                             return InkWell(
                               onTap: () => _open(m),
-                              onLongPress: () => _rename(m),
+                              onLongPress: () => _studyMenu(m),
                               child: Container(
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(

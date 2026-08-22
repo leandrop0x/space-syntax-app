@@ -128,11 +128,12 @@ SizeEstimate assessStudy({
       availableBytes: avail,
       minutes: minutes,
       verdict: Verdict.tooBig,
-      headline: 'Too large for this device',
-      detail: '$size $needs. Reduce the largest radius, select fewer radii, '
-          'or run this study on a device with more memory. Progress is saved '
-          'as it goes, but a run this size will very likely be stopped by iOS '
-          'before it finishes.',
+      headline: 'High crash risk on this device',
+      detail: '$size $needs, so iOS will probably stop the run before it '
+          'finishes — likely more than once. Progress is saved as it goes and '
+          'you can resume, so you may still get there; each attempt takes '
+          'about ${minutes.round()} minutes. Fewer radii (dropping Rn helps '
+          'most) or a smaller largest radius would make it comfortable.',
     );
   }
   if (ratio >= 0.55 || minutes >= 12) {

@@ -391,12 +391,9 @@ class _PipelineScreenState extends State<PipelineScreen> {
             note[1] = parts.join(' - ');
           });
         case 2:
-          // Device guardrail: refuse to start a traversal this device cannot
-          // hold. The user can still shrink the study and re-run Load.
-          final gate = _exactEstimate;
-          if (gate != null && gate.verdict == Verdict.tooBig) {
-            throw Exception('${gate.headline} - ${gate.detail}');
-          }
+          // The size verdict is shown, not enforced: the analyst decides
+          // (owner ruling 2026-08-22). Milestone saves make an interrupted
+          // run recoverable rather than lost.
           // Chunked run: NC per origin is final as soon as its chunk lands
           // (colored at the smallest radius); choice needs every origin, so
           // the full measures seal only when the last chunk completes.
