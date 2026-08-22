@@ -24,10 +24,23 @@ pub struct UtmZone {
 }
 
 impl UtmZone {
-    /// Zone containing a lon/lat (spec §2: chosen from the pin, used for the whole study).
+    /// Zone containing a lon/lat (spec §2: chosen from the pin, used for the
+    /// whole study). Longitude picks the zone, latitude the hemisphere, so
+    /// the projection adapts to wherever the analyst is working.
     pub fn for_pin(lat: f64, lon: f64) -> UtmZone {
-        let zone = (((lon + 180.0) / 6.0).floor() as i32 % 60 + 1) as u8;
+        // normalise longitude first: a region picker can hand us 181 or -181
+        let lon = ((lon + 180.0).rem_euclid(360.0)) - 180.0;
+        let zone = ((lon + 180.0) / 6.0).floor().clamp(0.0, 59.0) as u8 + 1;
         UtmZone { zone, north: lat >= 0.0 }
+    }
+
+    /// UTM is only defined between 80 S and 84 N. Above that the series
+    /// degrades badly and the polar stereographic systems (UPS) take over.
+    /// No street network of interest lies beyond these limits — the
+    /// northernmost settlement is about 82.5 N — but a study there must say
+    /// so rather than return quietly wrong distances.
+    pub fn is_within_utm_limits(lat: f64) -> bool {
+        (-80.0..=84.0).contains(&lat)
     }
 
     pub fn epsg(&self) -> u32 {
@@ -215,5 +228,152 @@ mod tests {
         assert!((bearing(o, Pt { x: 0.0, y: 1.0 }) - 0.0).abs() < 1e-9);
         assert!((bearing(o, Pt { x: 1.0, y: 0.0 }) - 90.0).abs() < 1e-9);
         assert!((ang_diff(350.0, 10.0) - 20.0).abs() < 1e-9);
+    }
+}
+
+#[cfg(test)]
+mod global_tests {
+    use super::*;
+
+    /// Great-circle distance is not good enough to judge a projection, so use
+    /// the ellipsoidal (Vincenty inverse) distance as truth.
+    fn vincenty_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+        let a = A;
+        let f = F;
+        let b = a * (1.0 - f);
+        let (phi1, phi2) = (lat1.to_radians(), lat2.to_radians());
+        let l = (lon2 - lon1).to_radians();
+        let u1 = ((1.0 - f) * phi1.tan()).atan();
+        let u2 = ((1.0 - f) * phi2.tan()).atan();
+        let (sin_u1, cos_u1) = (u1.sin(), u1.cos());
+        let (sin_u2, cos_u2) = (u2.sin(), u2.cos());
+        let mut lam = l;
+        let (mut sin_sig, mut cos_sig, mut sig, mut cos_sq_alpha, mut cos2_sig_m) =
+            (0.0, 0.0, 0.0, 0.0, 0.0);
+        for _ in 0..200 {
+            let (sin_lam, cos_lam) = (lam.sin(), lam.cos());
+            sin_sig = ((cos_u2 * sin_lam).powi(2)
+                + (cos_u1 * sin_u2 - sin_u1 * cos_u2 * cos_lam).powi(2))
+            .sqrt();
+            if sin_sig == 0.0 {
+                return 0.0;
+            }
+            cos_sig = sin_u1 * sin_u2 + cos_u1 * cos_u2 * cos_lam;
+            sig = sin_sig.atan2(cos_sig);
+            let sin_alpha = cos_u1 * cos_u2 * sin_lam / sin_sig;
+            cos_sq_alpha = 1.0 - sin_alpha * sin_alpha;
+            cos2_sig_m = if cos_sq_alpha == 0.0 {
+                0.0
+            } else {
+                cos_sig - 2.0 * sin_u1 * sin_u2 / cos_sq_alpha
+            };
+            let c = f / 16.0 * cos_sq_alpha * (4.0 + f * (4.0 - 3.0 * cos_sq_alpha));
+            let lam_prev = lam;
+            lam = l + (1.0 - c)
+                * f
+                * sin_alpha
+                * (sig
+                    + c * sin_sig
+                        * (cos2_sig_m + c * cos_sig * (-1.0 + 2.0 * cos2_sig_m * cos2_sig_m)));
+            if (lam - lam_prev).abs() < 1e-12 {
+                break;
+            }
+        }
+        let u_sq = cos_sq_alpha * (a * a - b * b) / (b * b);
+        let aa = 1.0 + u_sq / 16384.0 * (4096.0 + u_sq * (-768.0 + u_sq * (320.0 - 175.0 * u_sq)));
+        let bb = u_sq / 1024.0 * (256.0 + u_sq * (-128.0 + u_sq * (74.0 - 47.0 * u_sq)));
+        let d_sig = bb
+            * sin_sig
+            * (cos2_sig_m
+                + bb / 4.0
+                    * (cos_sig * (-1.0 + 2.0 * cos2_sig_m * cos2_sig_m)
+                        - bb / 6.0
+                            * cos2_sig_m
+                            * (-3.0 + 4.0 * sin_sig * sin_sig)
+                            * (-3.0 + 4.0 * cos2_sig_m * cos2_sig_m)));
+        b * aa * (sig - d_sig)
+    }
+
+    /// The projection must be usable anywhere, not just in the Philippines:
+    /// correct zone and hemisphere, exact round-trip, and metric error small
+    /// enough that a 2 km analysis radius is never mis-measured.
+    #[test]
+    fn projection_is_correct_worldwide() {
+        // (name, lat, lon, expected EPSG)
+        let places = [
+            ("Manila", 14.5995, 120.9842, 32651u32),
+            ("Sydney", -33.8688, 151.2093, 32756),
+            ("Reykjavik", 64.1466, -21.9426, 32627),
+            ("Quito", -0.1807, -78.4678, 32717),
+            ("Nairobi", -1.2921, 36.8219, 32737),
+            ("New York", 40.7128, -74.0060, 32618),
+            ("Santiago", -33.4489, -70.6693, 32719),
+            ("Auckland", -36.8485, 174.7633, 32760),
+            ("Tromso", 69.6492, 18.9553, 32634),
+            ("Ushuaia", -54.8019, -68.3030, 32719),
+        ];
+        for (name, lat, lon, epsg) in places {
+            let z = UtmZone::for_pin(lat, lon);
+            assert_eq!(z.epsg(), epsg, "{name}: wrong zone/hemisphere");
+            // round trip
+            let p = z.project(lat, lon);
+            let (la, lo) = z.unproject(p);
+            let dlat_m = (la - lat).abs() * 110_600.0;
+            let dlon_m = (lo - lon).abs() * 111_320.0 * lat.to_radians().cos();
+            assert!(dlat_m < 0.001 && dlon_m < 0.001,
+                "{name}: round trip drifted {dlat_m} m / {dlon_m} m");
+            // metric fidelity over a 2 km analysis radius, east and north
+            for (dlat, dlon) in [(0.018, 0.0), (0.0, 0.018)] {
+                let (lat2, lon2) = (lat + dlat, lon + dlon);
+                let projected = p.dist(&z.project(lat2, lon2));
+                let truth = vincenty_m(lat, lon, lat2, lon2);
+                let err = (projected - truth).abs() / truth;
+                assert!(err < 0.002,
+                    "{name}: {:.3}% distance error over {:.0} m", err * 100.0, truth);
+            }
+        }
+    }
+
+    /// How wrong does a study get as it sits further from its zone's central
+    /// meridian? This is the number that decides whether "use the pin's zone
+    /// for the whole study" is safe worldwide.
+    #[test]
+    fn scale_error_grows_predictably_from_the_central_meridian() {
+        let z = UtmZone::for_pin(14.6, 123.0); // zone 51, CM at 123 E
+        for dlon in [0.0, 1.0, 2.0, 3.0, 4.0] {
+            let lon = 123.0 + dlon;
+            let p = z.project(14.6, lon);
+            let truth = vincenty_m(14.6, lon, 14.6, lon + 0.018);
+            let projected = p.dist(&z.project(14.6, lon + 0.018));
+            let err_pct = (projected - truth) / truth * 100.0;
+            let km_from_cm = dlon * 111.32 * 14.6f64.to_radians().cos();
+            // Textbook UTM: -0.04% on the central meridian (k0 = 0.9996),
+            // crossing zero near 180 km, and about +0.09% at the zone edge
+            // (~323 km here). A study picks the zone of ITS OWN pin and
+            // spans at most 2 x Rmax, so it can never sit more than a few km
+            // beyond its pin - the worst realistic case is ~0.1%, i.e. 1 m
+            // per km, an order of magnitude below OSM's own positional
+            // accuracy. Beyond the zone (the 431 km row) the error keeps
+            // growing, which is exactly why the zone is chosen per study.
+            let expected_bound = if km_from_cm <= 330.0 { 0.1 } else { 0.25 };
+            assert!(err_pct.abs() < expected_bound,
+                "{err_pct}% at {km_from_cm} km from the central meridian");
+        }
+    }
+
+    /// Worst case for UTM: a study sitting at the very edge of a zone, where
+    /// the scale factor is largest. This is what a worldwide app must not get
+    /// wrong silently.
+    #[test]
+    fn zone_edge_error_is_bounded() {
+        // zone 51 runs 120-126 E, central meridian 123; its edge is 120 E
+        let (lat, lon) = (14.6, 120.05);
+        let z = UtmZone::for_pin(lat, lon);
+        let p = z.project(lat, lon);
+        let truth = vincenty_m(lat, lon, lat, lon + 0.018);
+        let projected = p.dist(&z.project(lat, lon + 0.018));
+        let err = (projected - truth).abs() / truth;
+        // UTM's own scale error at a zone edge is about 0.04%
+        assert!(err < 0.001, "zone-edge error {:.4}%", err * 100.0);
     }
 }

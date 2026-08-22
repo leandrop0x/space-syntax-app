@@ -358,11 +358,18 @@ class _PipelineScreenState extends State<PipelineScreen> {
           final pv = await _parsePreviewBg(out, la, lo);
           rawPreview = pv;
           final hdr = jsonDecode(out) as Map<String, dynamic>;
+          final epsg = (hdr['epsg'] as num?)?.toInt();
+          final utmOk = hdr['utm_ok'] != false;
           setState(() {
             preview = pv;
             previewIsCleaned = false;
+            // the projection is chosen from the pin, so it changes with
+            // location - show which one measured this study
             note[0] =
-                '${pv.counts['edges']} raw links - ${pv.counts['network_km']} km - ${hdr['source'] ?? '?'} @ ${(hdr['timestamp'] ?? '').toString().split('T').first}';
+                '${pv.counts['edges']} raw links - ${pv.counts['network_km']} km - '
+                '${hdr['source'] ?? '?'} @ ${(hdr['timestamp'] ?? '').toString().split('T').first}'
+                '${epsg != null ? ' - measured in EPSG:$epsg' : ''}'
+                '${utmOk ? '' : ' - WARNING: beyond UTM limits, distances unreliable'}';
           });
         case 1:
           final out = await engine.stageClean();

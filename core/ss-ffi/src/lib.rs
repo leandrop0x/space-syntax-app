@@ -170,6 +170,7 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
         "timestamp": extract.timestamp,
         "variant": if cfg.params.variant == GraphVariant::Pedestrian { "pedestrian" } else { "vehicular" },
         "epsg": build.epsg,
+        "utm_ok": UtmZone::is_within_utm_limits(cfg.pin_lat),
         "network": lines,
         "network_props": lprops,
     })
