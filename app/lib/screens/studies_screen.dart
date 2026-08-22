@@ -56,6 +56,39 @@ class _StudiesScreenState extends State<StudiesScreen> {
     return out;
   }
 
+  Future<void> _rename(Map<String, dynamic> m) async {
+    final ctl = TextEditingController(text: (m['name'] as String?) ?? '');
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text('Name this study',
+            style: TextStyle(color: _text, fontSize: 17)),
+        content: TextField(
+          controller: ctl,
+          autofocus: true,
+          style: const TextStyle(color: _text),
+          decoration: const InputDecoration(
+            hintText: 'e.g. BGC - gates open',
+            hintStyle: TextStyle(color: _dim),
+          ),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel', style: TextStyle(color: _dim))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, ctl.text),
+              child: const Text('Save', style: TextStyle(color: _text))),
+        ],
+      ),
+    );
+    if (name == null) return;
+    renameStudy(_docs, studyIdOf((m['lat'] as num).toDouble(), (m['lon'] as num).toDouble()), name);
+    setState(() {});
+  }
+
   Future<void> _open(Map<String, dynamic> m) async {
     final lat = (m['lat'] as num).toDouble(), lon = (m['lon'] as num).toDouble();
     // read + decode off the UI thread: big studies are 25-100 MB of JSON
@@ -119,7 +152,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
                     ),
                   ),
                 ]),
-                Text('${studies.length} saved - on this device',
+                Text('${studies.length} saved - on this device - hold a study to rename',
                     style: const TextStyle(fontSize: 13, color: _dim)),
                 const SizedBox(height: 16),
                 Expanded(
@@ -135,8 +168,10 @@ class _StudiesScreenState extends State<StudiesScreen> {
                             final m = studies[i];
                             final saved =
                                 (m['saved'] ?? '').toString().split('T').first;
+                            final name = (m['name'] as String?)?.trim();
                             return InkWell(
                               onTap: () => _open(m),
+                              onLongPress: () => _rename(m),
                               child: Container(
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
@@ -153,10 +188,17 @@ class _StudiesScreenState extends State<StudiesScreen> {
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                              '${(m['lat'] as num).toStringAsFixed(4)}, ${(m['lon'] as num).toStringAsFixed(4)}',
-                                              style: const TextStyle(
+                                              name != null && name.isNotEmpty
+                                                  ? name
+                                                  : '${(m['lat'] as num).toStringAsFixed(4)}, ${(m['lon'] as num).toStringAsFixed(4)}',
+                                              style: TextStyle(
                                                   fontSize: 15,
-                                                  fontFamily: 'monospace',
+                                                  fontWeight: name != null && name.isNotEmpty
+                                                      ? FontWeight.w600
+                                                      : FontWeight.normal,
+                                                  fontFamily: name != null && name.isNotEmpty
+                                                      ? null
+                                                      : 'monospace',
                                                   color: _text)),
                                           const SizedBox(height: 3),
                                           Text(

@@ -138,8 +138,19 @@ Future<String> runFullPipeline(
 void saveStudy(StudyParams p, List<Map<String, double>> gates, String finalPayload) {
   final id = '${p.lat.toStringAsFixed(4)}_${p.lon.toStringAsFixed(4)}';
   final dir = Directory('${p.docs}/studies/$id')..createSync(recursive: true);
+  // keep any name the analyst gave this study across re-runs
+  String? existingName;
+  final metaFile = File('${dir.path}/meta.json');
+  if (metaFile.existsSync()) {
+    try {
+      existingName =
+          (jsonDecode(metaFile.readAsStringSync()) as Map<String, dynamic>)['name']
+              as String?;
+    } catch (_) {}
+  }
   File('${dir.path}/engine_out.json').writeAsStringSync(finalPayload);
-  File('${dir.path}/meta.json').writeAsStringSync(jsonEncode({
+  metaFile.writeAsStringSync(jsonEncode({
+    if (existingName != null && existingName.isNotEmpty) 'name': existingName,
     'lat': p.lat,
     'lon': p.lon,
     'study_m': p.studyM,
@@ -148,6 +159,22 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String finalPaylo
     'gates': gates.length,
     'saved': DateTime.now().toIso8601String(),
   }));
+}
+
+/// Give a study a legible name (owner request: studies should not be
+/// identified by coordinates). Stored in meta.json and preserved on re-runs.
+void renameStudy(String docs, String studyId, String name) {
+  final f = File('$docs/studies/$studyId/meta.json');
+  if (!f.existsSync()) return;
+  try {
+    final m = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+    if (name.trim().isEmpty) {
+      m.remove('name');
+    } else {
+      m['name'] = name.trim();
+    }
+    f.writeAsStringSync(jsonEncode(m));
+  } catch (_) {}
 }
 
 class _NetPreview {
@@ -244,6 +271,11 @@ class _PipelineScreenState extends State<PipelineScreen> {
   int anDone = 0, anTotal = 0;
   /// raw (as-loaded) network kept for the editor's original/cleaned toggle
   _NetPreview? rawPreview;
+  /// stage-3 sub-step label (segment map / traversal / finalising)
+  String subStep = '';
+  /// milestone save state
+  bool resumedRun = false;
+  DateTime? lastSave;
   /// satellite underlay for the preview panel (owner request: network and
   /// cleanup views need imagery underneath)
   bool previewSat = false;
@@ -270,6 +302,42 @@ class _PipelineScreenState extends State<PipelineScreen> {
       }
     }
   }
+
+  String get _checkpointPath =>
+      '${widget.params.docs}/studies/${studyIdOf(widget.params.lat, widget.params.lon)}/analysis.ckpt';
+
+  static String _ago(DateTime t) {
+    final s = DateTime.now().difference(t).inSeconds;
+    return s < 60 ? '${s}s ago' : '${(s / 60).floor()}m ago';
+  }
+
+  /// A milestone save from an interrupted run, if one is waiting.
+  bool get _hasCheckpoint => File(_checkpointPath).existsSync();
+
+  /// Memory pre-flight (owner's iPad died on a 10 km radius over BGC).
+  /// Cost scales with segments x radii; the payload the app must then parse
+  /// scales with segments too. Warn before the OS does the deciding.
+  String? get _sizeWarning {
+    final edges = (preview?.counts['edges'] as num?)?.toInt() ?? 0;
+    if (edges == 0) return null;
+    final radii = widget.params.radii.length + 1; // + Rn
+    final minutes = (edges * radii) / 45000.0; // measured: ~6 min at 30k x 6
+    if (edges >= 120000) {
+      return 'Very large study: ${_k(edges)} streets x $radii radii. Expect '
+          '${minutes.round()}+ minutes and a real risk the device runs out of '
+          'memory. Progress is saved as it goes, so an interrupted run can be '
+          'resumed - but consider a smaller radius or fewer radii.';
+    }
+    if (edges >= 60000) {
+      return 'Large study: ${_k(edges)} streets x $radii radii, roughly '
+          '${minutes.round()} minutes. Keep the app open; progress is saved '
+          'along the way.';
+    }
+    return null;
+  }
+
+  static String _k(int n) =>
+      n >= 1000 ? '${(n / 1000).toStringAsFixed(n >= 10000 ? 0 : 1)}k' : '$n';
 
   Future<void> _runStage(int i) async {
     // hold the screen awake: iOS suspends (and then kills) backgrounded apps
@@ -331,14 +399,28 @@ class _PipelineScreenState extends State<PipelineScreen> {
           anDone = 0;
           anTotal = 0;
           var complete = false;
+          final ckpt = _checkpointPath;
           while (!complete) {
             final count = anTotal == 0 ? 400 : math.max(400, anTotal ~/ 60);
-            final out = await engine.stageAnalyzeChunk(jsonEncode({'count': count}));
+            final out = await engine.stageAnalyzeChunk(jsonEncode({
+              'count': count,
+              'checkpoint_path': ckpt,
+              'checkpoint_every': 6,
+            }));
             _check(out);
             final v = jsonDecode(out) as Map<String, dynamic>;
             anDone = (v['done'] as num).toInt();
             anTotal = (v['total'] as num).toInt();
             complete = v['complete'] == true;
+            if (v['resumed'] == true) resumedRun = true;
+            if (v['checkpointed'] == true) lastSave = DateTime.now();
+            final ph = (v['phase'] ?? '') as String;
+            subStep = switch (ph) {
+              'segment_map' => '3a - building the segment map',
+              'traversing' => '3b - angular traversal from every street',
+              'finalising' => '3c - finalising choice and depth',
+              _ => subStep,
+            };
             final pv = v['nc_preview'] as List? ?? [];
             if (pv.isNotEmpty) {
               ncLive ??= List<double?>.filled(anTotal, null);
@@ -359,8 +441,11 @@ class _PipelineScreenState extends State<PipelineScreen> {
             if (!mounted) return;
             setState(() {
               if (!complete) {
+                final saved = lastSave == null
+                    ? ''
+                    : ' - saved ${_ago(lastSave!)}';
                 note[2] =
-                    '$anDone / $anTotal origins - ${(100 * anDone / math.max(1, anTotal)).toStringAsFixed(0)}%';
+                    '$anDone / $anTotal origins - ${(100 * anDone / math.max(1, anTotal)).toStringAsFixed(0)}%$saved';
               }
             });
           }
@@ -515,6 +600,54 @@ class _PipelineScreenState extends State<PipelineScreen> {
                   ),
                 ]),
                 const SizedBox(height: 12),
+                if (_hasCheckpoint && st[2] != _St.done)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    decoration: BoxDecoration(
+                      color: const Color(0x1A7BE38B),
+                      border: Border.all(color: const Color(0xFF7BE38B)),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(children: [
+                      const Icon(Icons.restore, size: 17, color: Color(0xFF7BE38B)),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                            'An interrupted analysis was saved. Run stage 3 again '
+                            'and it continues from where it stopped.',
+                            style: TextStyle(fontSize: 12, color: _text)),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          final f = File(_checkpointPath);
+                          if (f.existsSync()) f.deleteSync();
+                          setState(() {});
+                        },
+                        child: const Text('Discard',
+                            style: TextStyle(fontSize: 12, color: _dim)),
+                      ),
+                    ]),
+                  ),
+                if (_sizeWarning != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    decoration: BoxDecoration(
+                      color: const Color(0x1AE8A28A),
+                      border: Border.all(color: const Color(0xFFE8A28A)),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(children: [
+                      const Icon(Icons.warning_amber_rounded,
+                          size: 17, color: Color(0xFFE8A28A)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(_sizeWarning!,
+                            style: const TextStyle(fontSize: 12, color: _text)),
+                      ),
+                    ]),
+                  ),
                 Expanded(
                   child: Container(
                     width: double.infinity,
@@ -677,6 +810,12 @@ class _PipelineScreenState extends State<PipelineScreen> {
                     fontSize: 11.5,
                     color: note[i].isEmpty ? _dim : const Color(0xFF9AA5B2),
                     fontFamily: note[i].isEmpty ? null : 'monospace')),
+            if (i == 2 && subStep.isNotEmpty && s != _St.idle) ...[
+              const SizedBox(height: 3),
+              Text(subStep,
+                  style: const TextStyle(
+                      fontSize: 11, fontStyle: FontStyle.italic, color: Color(0xFF7BE38B))),
+            ],
             if (i == 2 && s == _St.running && anTotal > 0) ...[
               const SizedBox(height: 6),
               ClipRRect(

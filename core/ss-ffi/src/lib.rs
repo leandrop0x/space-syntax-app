@@ -43,6 +43,7 @@ fn install_panic_hook() {
 struct Session {
     cfg: StudyConfig,
     analyzed: usize,
+    chunks_since_ckpt: usize,
     partial: Option<ss_core::analyze::Acc>,
     zone: UtmZone,
     build: BuildStats,
@@ -176,6 +177,7 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
     *SESSION.lock().unwrap() = Some(Session {
         cfg,
         analyzed: 0,
+        chunks_since_ckpt: 0,
         partial: None,
         zone,
         build,
@@ -273,22 +275,111 @@ fn variant_str(s: &Session) -> &'static str {
 /// progress plus NC values (final per-origin) for live preview coloring.
 /// CH stays partial until every origin is processed, at which point the
 /// analysis is sealed into the session automatically.
+
+/// Milestone save (owner request, 2026-08-22): the chunked analysis writes
+/// its partial accumulator to disk every `checkpoint_every` chunks, so a run
+/// killed by iOS (memory, suspension, a reboot) can be resumed instead of
+/// starting over. Format is a plain little-endian dump - version, analyzed
+/// count, radii count, segment count, then the three f64 arrays - because
+/// this file is written repeatedly and must be cheap.
+const CKPT_MAGIC: u32 = 0x5353_4331; // "SSC1"
+
+fn checkpoint_write(
+    path: &str,
+    analyzed: usize,
+    nr: usize,
+    n: usize,
+    acc: &ss_core::analyze::Acc,
+) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = format!("{path}.tmp");
+    {
+        let f = std::fs::File::create(&tmp)?;
+        let mut w = std::io::BufWriter::new(f);
+        w.write_all(&CKPT_MAGIC.to_le_bytes())?;
+        for v in [analyzed as u64, nr as u64, n as u64] {
+            w.write_all(&v.to_le_bytes())?;
+        }
+        for arr in [&acc.nc, &acc.td, &acc.ch] {
+            for v in arr.iter() {
+                w.write_all(&v.to_le_bytes())?;
+            }
+        }
+        w.flush()?;
+    }
+    // atomic swap: a half-written checkpoint must never be loadable
+    std::fs::rename(&tmp, path)
+}
+
+fn checkpoint_read(
+    path: &str,
+    nr: usize,
+    n: usize,
+) -> Option<(usize, ss_core::analyze::Acc)> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).ok()?;
+    let mut r = std::io::BufReader::new(f);
+    let mut u32b = [0u8; 4];
+    r.read_exact(&mut u32b).ok()?;
+    if u32::from_le_bytes(u32b) != CKPT_MAGIC {
+        return None;
+    }
+    let mut u64b = [0u8; 8];
+    let mut head = [0usize; 3];
+    for slot in head.iter_mut() {
+        r.read_exact(&mut u64b).ok()?;
+        *slot = u64::from_le_bytes(u64b) as usize;
+    }
+    let (analyzed, ckpt_nr, ckpt_n) = (head[0], head[1], head[2]);
+    // a checkpoint from a different network or radius set is useless
+    if ckpt_nr != nr || ckpt_n != n || analyzed > n {
+        return None;
+    }
+    let len = nr * n;
+    let mut acc = ss_core::analyze::Acc::new(n, nr);
+    for arr in [&mut acc.nc, &mut acc.td, &mut acc.ch] {
+        for slot in arr.iter_mut().take(len) {
+            r.read_exact(&mut u64b).ok()?;
+            *slot = f64::from_le_bytes(u64b);
+        }
+    }
+    Some((analyzed, acc))
+}
+
 fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
     let mut guard = SESSION.lock().unwrap();
     let s = guard.as_mut().ok_or("no session: run load first")?;
+    let opts: serde_json::Value = serde_json::from_str(opts_json).unwrap_or_default();
+    let ckpt_path = opts["checkpoint_path"].as_str().unwrap_or("");
+    let ckpt_every = opts["checkpoint_every"].as_u64().unwrap_or(6) as usize;
+    // sub-phase 3a: build the segment map (reported so the UI can show it)
+    let mut phase = "traversing";
     if s.seg.is_none() {
         let net = s.net.as_ref().ok_or("no network: run clean first")?;
         s.seg = Some(ss_core::segment::build(net, &s.cfg.params));
         s.net = None;
         s.analyzed = 0;
         s.partial = None;
+        s.chunks_since_ckpt = 0;
+        phase = "segment_map";
     }
     let seg = s.seg.as_ref().unwrap();
     let n = seg.segs.len();
     if s.analysis.is_some() {
-        return Ok(serde_json::json!({"stage":"analyze","done":n,"total":n,"complete":true}).to_string());
+        return Ok(serde_json::json!({"stage":"analyze","phase":"done","done":n,"total":n,"complete":true}).to_string());
     }
-    let opts: serde_json::Value = serde_json::from_str(opts_json).unwrap_or_default();
+    let nr = s.radii.len();
+    // resume from a milestone save if one matches this network exactly
+    let mut resumed = false;
+    if s.analyzed == 0 && s.partial.is_none() && !ckpt_path.is_empty() {
+        if let Some((done, acc)) = checkpoint_read(ckpt_path, nr, n) {
+            if done > 0 && done < n {
+                s.analyzed = done;
+                s.partial = Some(acc);
+                resumed = true;
+            }
+        }
+    }
     let count = opts["count"].as_u64().unwrap_or(2000) as usize;
     let start = s.analyzed;
     let end = (start + count).min(n);
@@ -303,15 +394,38 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
     });
     s.analyzed = end;
     let complete = end >= n;
+    // milestone save every N chunks (and never at completion - the result
+    // itself is about to be written, and a stale checkpoint would be worse
+    // than none)
+    let mut saved = false;
+    if !ckpt_path.is_empty() {
+        s.chunks_since_ckpt += 1;
+        if !complete && s.chunks_since_ckpt >= ckpt_every {
+            if let Some(acc) = s.partial.as_ref() {
+                if checkpoint_write(ckpt_path, s.analyzed, nr, n, acc).is_ok() {
+                    saved = true;
+                    s.chunks_since_ckpt = 0;
+                }
+            }
+        }
+    }
     if complete {
+        // sub-phase 3c: seal the accumulator into final measures
         let acc = s.partial.take().unwrap();
         s.analysis = Some(ss_core::analyze::finalize(acc, &s.radii, n));
+        if !ckpt_path.is_empty() {
+            let _ = std::fs::remove_file(ckpt_path);
+        }
+        phase = "finalising";
     }
     Ok(serde_json::json!({
         "stage": "analyze",
+        "phase": phase,
         "done": end,
         "total": n,
         "complete": complete,
+        "resumed": resumed,
+        "checkpointed": saved,
         "nc_preview": preview,
     })
     .to_string())
