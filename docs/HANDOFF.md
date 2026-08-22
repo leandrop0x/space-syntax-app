@@ -429,3 +429,15 @@ DURABLE FIX (do first next session): App Store Connect API key (.p8) +
 -authenticationKeyPath/-authenticationKeyID/-authenticationKeyIssuerID.
 DOCS SHIPPED: docs/punchlist.md, docs/roadmap.md, docs/user-guide.md (+PDFs),
 also copied to ~/Dropbox/LRP48GBMiniWorking/SpaceSyntaxApp Docs/.
+
+### BUILD 12 (1.0.0+12) — ARCHIVE CUT 2026-08-22, UPLOAD PENDING
+Adds the ATLAS PDF (issue #8) on top of build 11. Ship gate 9/9.
+Upload blocked: after the owner's reboot the GUI session is not accepting
+window creation (Xcode running, 0 windows, waited 5 min), and the CLI still
+cannot sign for distribution — `security find-identity -p codesigning` shows
+ONLY an "Apple Development" identity; no "Apple Distribution" cert exists in
+the keychain, because Xcode's GUI creates/downloads it inside its own
+session. So the Organizer route is the only one, and it needs an unlocked
+desktop. Owner action: log in / unlock, then say go.
+NOTE build 11 (already on TestFlight) contains everything EXCEPT the Atlas
+PDF, so field testing is not blocked by this.
