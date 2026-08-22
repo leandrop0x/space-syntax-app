@@ -117,3 +117,63 @@ Future<String> fetchExtract({
     'ways': ways.values.toList(),
   });
 }
+
+/// One bbox tile, fetched with the same mirror rotation and backoff as the
+/// per-study path. Used to build downloaded regions (issue #25), where each
+/// tile is stored as its own cell so an interrupted download keeps what it
+/// already has. Returns null when every mirror refused this tile.
+class RawTile {
+  final List<Map<String, dynamic>> nodes;
+  final List<Map<String, dynamic>> ways;
+  final String timestamp;
+  const RawTile(this.nodes, this.ways, this.timestamp);
+}
+
+Future<RawTile?> fetchTileRaw(double s, double w, double n, double e) async {
+  final query =
+      '[out:json][timeout:90][bbox:$s,$w,$n,$e];way[highway];(._;>;);out body;';
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 25);
+  try {
+    for (var attempt = 0; attempt < _endpoints.length * 2; attempt++) {
+      final ep = _endpoints[attempt % _endpoints.length];
+      try {
+        final req = await client.postUrl(Uri.parse(ep));
+        req.headers.contentType =
+            ContentType('application', 'x-www-form-urlencoded');
+        req.headers.set('User-Agent', 'SpaceSyntaxApp/1.0 (research tool)');
+        req.write('data=${Uri.encodeQueryComponent(query)}');
+        final resp = await req.close();
+        if (resp.statusCode != 200) {
+          throw HttpException('status ${resp.statusCode}', uri: Uri.parse(ep));
+        }
+        final v = jsonDecode(await resp.transform(utf8.decoder).join())
+            as Map<String, dynamic>;
+        final nodes = <Map<String, dynamic>>[];
+        final ways = <Map<String, dynamic>>[];
+        for (final el in (v['elements'] as List)) {
+          final m = el as Map<String, dynamic>;
+          switch (m['type']) {
+            case 'node':
+              nodes.add({'id': m['id'], 'lat': m['lat'], 'lon': m['lon']});
+            case 'way':
+              ways.add({
+                'id': m['id'],
+                'nodes': m['nodes'],
+                'tags': (m['tags'] as Map<String, dynamic>?) ?? {},
+              });
+          }
+        }
+        // the sip: pause between successful requests, public servers are shared
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        return RawTile(nodes, ways,
+            (v['osm3s']?['timestamp_osm_base'] ?? 'unknown').toString());
+      } catch (_) {
+        await Future<void>.delayed(
+            Duration(seconds: 2 + 2 * (attempt ~/ _endpoints.length)));
+      }
+    }
+  } finally {
+    client.close();
+  }
+  return null;
+}

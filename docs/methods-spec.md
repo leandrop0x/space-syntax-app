@@ -65,6 +65,18 @@ S8 Outputs        clip to study area; write results + bundle (§9–10)
 
 ### S2 Acquisition
 
+**Downloaded regions (R2.2, issue #25).** The analyst may download an area
+once — anywhere in the world — and every study whose map falls inside it then
+loads from disk. Regions are stored in the same 0.05-degree gzipped cell
+format as the pre-built Philippine extracts, so there is one loader path, and
+a study assembles only the cells its extent overlaps (a 50 km region is far
+too large to hold in memory; a 4 km study needs a handful of cells). Each
+cell is written as it arrives, so an interrupted download keeps what it got
+and a retry skips what is already on disk. Source priority for any study:
+**downloaded region -> valid local cache -> pre-built static cells ->
+Overpass tiled sipping.** The manifest records which region and OSM vintage
+fed the study.
+
 - Source: OSM via Overpass API (online mode) or a previously cached extract (offline mode). Cache every extract with its timestamp; the manifest records source and timestamp.
 - Retain per-way tags: `highway`, `name`, `ref`, `oneway`, `junction`, `bridge`, `tunnel`, `layer`, `access`, `motor_vehicle`, `foot`, `area`, `service`, `roundabout`.
 - Retain OSM way IDs and node IDs through the whole pipeline (needed for `segment_id` derivation and audit logs).

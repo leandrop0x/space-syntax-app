@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../device_budget.dart';
+import '../regions.dart';
 import '../tiles.dart';
 import 'pin_map.dart';
 import '../engine.dart';
@@ -177,7 +178,23 @@ class _PinScreenState extends State<PinScreen> {
           cacheOk = false;
         }
       }
-      if (cacheOk) {
+      // A downloaded region always wins: it is local, complete and dated.
+      final region = regionFor(container + '/Documents', lat, lon, fetchR);
+      String? fromRegion;
+      if (region != null) {
+        setState(() => status = 'Using downloaded region "${region.name}"…');
+        fromRegion = extractFromRegion(
+          docs: '$container/Documents',
+          region: region,
+          lat: lat,
+          lon: lon,
+          radiusM: fetchR,
+          onStatus: (s) => setState(() => status = s),
+        );
+      }
+      if (fromRegion != null) {
+        extract = fromRegion;
+      } else if (cacheOk) {
         setState(() => status = 'Using cached network extract…');
         // ignore: avoid_print
         print('foreground: using cached extract');

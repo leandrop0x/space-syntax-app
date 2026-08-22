@@ -8,6 +8,7 @@ import '../models.dart';
 import 'package:file_selector/file_selector.dart';
 import '../transfer.dart';
 import 'credits_screen.dart';
+import 'regions_screen.dart';
 import 'onboarding_screen.dart';
 import 'pin_screen.dart';
 import 'results_screen.dart';
@@ -241,6 +242,24 @@ class _StudiesScreenState extends State<StudiesScreen> {
                   const Text('Studies',
                       style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
                   const Spacer(),
+                  InkWell(
+                    onTap: () => Navigator.of(context)
+                        .push(MaterialPageRoute(
+                            builder: (_) => const RegionsScreen()))
+                        .then((_) => setState(() {})),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: BoxDecoration(
+                        color: _surface,
+                        border: Border.all(color: _border),
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                      child: const Icon(Icons.public,
+                          size: 18, color: Color(0xFFB8C2CE)),
+                    ),
+                  ),
                   InkWell(
                     onTap: _import,
                     child: Container(
