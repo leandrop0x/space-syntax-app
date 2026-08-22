@@ -559,6 +559,36 @@ pub unsafe extern "C" fn ss_stage_normalize(opts: *const c_char) -> *mut c_char 
 
 /// # Safety
 /// No arguments.
+/// Orient each segment along the direction of travel and drop the repeated
+/// junction point, so a drawn route follows the streets instead of slashing
+/// back to a segment's far end (field report 2026-08-22).
+fn route_coords(
+    r: &ss_core::analyze::Route,
+    g: &SegGraph,
+    zone: UtmZone,
+) -> Vec<serde_json::Value> {
+    let mut pts: Vec<ss_core::geo::Pt> = Vec::new();
+    for (k, &i) in r.segs.iter().enumerate() {
+        let poly = &g.segs[i].poly;
+        let ordered: Vec<ss_core::geo::Pt> = if r.entry_ends[k] == 0 {
+            poly.clone()
+        } else {
+            poly.iter().rev().copied().collect()
+        };
+        for p in ordered {
+            if pts.last().map(|l| l.dist(&p) > 0.01).unwrap_or(true) {
+                pts.push(p);
+            }
+        }
+    }
+    pts.iter()
+        .map(|p| {
+            let (lat, lon) = zone.unproject(*p);
+            serde_json::json!([(lon * 1e6).round() / 1e6, (lat * 1e6).round() / 1e6])
+        })
+        .collect()
+}
+
 /// Trace a least-angle route between two tapped points, or (depth_only) the
 /// angular depth of every segment from one tap. Uses the session's segment
 /// graph, so it reflects the same cleaning, corrections and gates the
@@ -611,17 +641,12 @@ fn stage_route(opts_json: &str) -> Result<String, String> {
     let r = ss_core::analyze::route(g, from, to)
         .ok_or("no route between those streets on this network")?;
     // route geometry in lat/lon for the map
-    let coords: Vec<serde_json::Value> = r
-        .segs
-        .iter()
-        .flat_map(|&i| {
-            g.segs[i].poly.iter().map(|p| {
-                let (lat, lon) = s.zone.unproject(*p);
-                serde_json::json!([(lon * 1e6).round() / 1e6, (lat * 1e6).round() / 1e6])
-            })
-        })
-        .collect();
-    Ok(serde_json::json!({
+    let coords = route_coords(&r, g, s.zone);
+    // The metric-shortest route for comparison: when the two disagree the
+    // analyst can see WHY the least-angle route went the way it did, and an
+    // absurd difference points at a broken graph rather than at the method.
+    let metric = ss_core::analyze::route_metric(g, from, to);
+    let mut out = serde_json::json!({
         "mode": "route",
         "from": from,
         "to": to,
@@ -631,8 +656,17 @@ fn stage_route(opts_json: &str) -> Result<String, String> {
         "length_m": r.length_m.round(),
         "steps": r.segs.len(),
         "coords": coords,
-    })
-    .to_string())
+    });
+    if let Some(m) = metric {
+        out["metric"] = serde_json::json!({
+            "turns": (m.turns * 100.0).round() / 100.0,
+            "degrees": (m.turns * 90.0).round(),
+            "length_m": m.length_m.round(),
+            "steps": m.segs.len(),
+            "coords": route_coords(&m, g, s.zone),
+        });
+    }
+    Ok(out.to_string())
 }
 
 /// # Safety

@@ -136,7 +136,8 @@ Future<String> runFullPipeline(
   return out;
 }
 
-void saveStudy(StudyParams p, List<Map<String, double>> gates, String finalPayload) {
+void saveStudy(StudyParams p, List<Map<String, double>> gates, String finalPayload,
+    {int? epsg}) {
   final id = '${p.lat.toStringAsFixed(4)}_${p.lon.toStringAsFixed(4)}';
   final dir = Directory('${p.docs}/studies/$id')..createSync(recursive: true);
   // keep any name the analyst gave this study across re-runs
@@ -158,6 +159,7 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String finalPaylo
     'include_private': p.includePrivate,
     'radii': p.radii,
     'gates': gates.length,
+    if (epsg != null) 'epsg': epsg,
     'saved': DateTime.now().toIso8601String(),
   }));
 }
@@ -270,6 +272,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
   List<double?>? ncLive;
   List<double>? ncCuts;
   int anDone = 0, anTotal = 0;
+  int? _epsg;
   /// raw (as-loaded) network kept for the editor's original/cleaned toggle
   _NetPreview? rawPreview;
   /// stage-3 sub-step label (segment map / traversal / finalising)
@@ -359,6 +362,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
           rawPreview = pv;
           final hdr = jsonDecode(out) as Map<String, dynamic>;
           final epsg = (hdr['epsg'] as num?)?.toInt();
+          _epsg = epsg;
           final utmOk = hdr['utm_ok'] != false;
           setState(() {
             preview = pv;
@@ -470,7 +474,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
           _check(out);
           final res = await parseResultsBg(out, la, lo);
           finalPayload = out;
-          saveStudy(widget.params, widget.gates, out);
+          saveStudy(widget.params, widget.gates, out, epsg: _epsg);
           // session deliberately NOT freed: route tracing (§8.5) needs the
           // same segment graph the analysis used. Freed in dispose().
           setState(() {

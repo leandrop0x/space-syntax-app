@@ -361,6 +361,11 @@ mod tests {
 pub struct Route {
     /// segment indices from origin to destination, in order
     pub segs: Vec<usize>,
+    /// which end of each segment the route ENTERS by (0 = its poly start,
+    /// 1 = its poly end). Without this a caller cannot draw the route: a
+    /// segment stored end-to-start relative to travel would be rendered as
+    /// a slash across the map back to its far end.
+    pub entry_ends: Vec<u8>,
     /// cumulative angular cost, in right-angle turns (1.0 == one 90 deg turn)
     pub turns: f64,
     /// metric length along the traced route, metres
@@ -378,7 +383,12 @@ pub fn route(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
         return None;
     }
     if from == to {
-        return Some(Route { segs: vec![from], turns: 0.0, length_m: g.segs[from].len });
+        return Some(Route {
+            segs: vec![from],
+            entry_ends: vec![0],
+            turns: 0.0,
+            length_m: g.segs[from].len,
+        });
     }
     let sp = sssp(g, from);
     // best arrival state of the destination: least angle, then least metric
@@ -400,20 +410,138 @@ pub fn route(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
     }
     let mut st = best?;
     let turns = sp.dist_ang[st];
-    // walk predecessors back to the origin
+    // walk predecessors back to the origin, keeping the entry end of each
+    // state so the caller can orient the geometry along the direction of travel
     let mut segs = vec![seg_of(st)];
+    let mut entry_ends = vec![(st % 2) as u8];
     while let Some(&p) = sp.preds[st].first() {
         segs.push(seg_of(p));
+        entry_ends.push((p % 2) as u8);
         st = p;
         if segs.len() > g.segs.len() {
             return None; // defensive: cycle
         }
     }
+    // the origin has no entry state; orient it so it ends where the next
+    // segment begins
     segs.push(from);
+    entry_ends.push(0);
     segs.reverse();
-    segs.dedup();
+    entry_ends.reverse();
+    if segs.len() > 1 {
+        let next_entry_pt = {
+            let nxt = &g.segs[segs[1]];
+            if entry_ends[1] == 0 { nxt.poly[0] } else { *nxt.poly.last().unwrap() }
+        };
+        let o = &g.segs[from];
+        // if the origin's START is the shared point, we travel from its end,
+        // i.e. we "entered" by end 1
+        entry_ends[0] =
+            if o.poly[0].dist(&next_entry_pt) < o.poly.last().unwrap().dist(&next_entry_pt) {
+                1
+            } else {
+                0
+            };
+    }
+    // dedup while keeping the ends aligned
+    let mut dsegs = Vec::with_capacity(segs.len());
+    let mut dends = Vec::with_capacity(segs.len());
+    for (i, &sg) in segs.iter().enumerate() {
+        if dsegs.last() == Some(&sg) {
+            continue;
+        }
+        dsegs.push(sg);
+        dends.push(entry_ends[i]);
+    }
+    let length_m = dsegs.iter().map(|&s| g.segs[s].len).sum();
+    Some(Route { segs: dsegs, entry_ends: dends, turns, length_m })
+}
+
+/// The METRIC shortest route: fewest metres, ignoring turns. Space syntax
+/// does not use this for analysis, but drawing it beside the least-angle
+/// route answers the question every analyst asks the first time the two
+/// disagree — "why did it go the long way round?" — and, when the two
+/// diverge absurdly, exposes a broken graph.
+pub fn route_metric(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
+    if from >= g.segs.len() || to >= g.segs.len() || from == to {
+        return None;
+    }
+    let ns = g.segs.len() * 2;
+    let mut dist = vec![f64::INFINITY; ns];
+    let mut prev: Vec<Option<usize>> = vec![None; ns];
+    let mut done = vec![false; ns];
+    let mut heap = BinaryHeap::new();
+    for end in 0..2usize {
+        for c in &g.conns[from][end] {
+            let st = c.seg * 2 + c.end as usize;
+            let m = g.segs[from].len / 2.0 + g.segs[c.seg].len / 2.0;
+            if m < dist[st] {
+                dist[st] = m;
+                heap.push(QItem { ang: m, met: m, state: st });
+            }
+        }
+    }
+    while let Some(QItem { ang: d, state, .. }) = heap.pop() {
+        if done[state] || d > dist[state] + EPS {
+            continue;
+        }
+        done[state] = true;
+        let sg = seg_of(state);
+        let exit = 1 - (state % 2);
+        for c in &g.conns[sg][exit] {
+            if c.seg == from {
+                continue;
+            }
+            let st = c.seg * 2 + c.end as usize;
+            let nd = dist[state] + g.segs[sg].len / 2.0 + g.segs[c.seg].len / 2.0;
+            if nd < dist[st] - EPS {
+                dist[st] = nd;
+                prev[st] = Some(state);
+                heap.push(QItem { ang: nd, met: nd, state: st });
+            }
+        }
+    }
+    let mut best: Option<usize> = None;
+    for end in 0..2usize {
+        let st = to * 2 + end;
+        if dist[st].is_finite() && best.map(|b| dist[st] < dist[b]).unwrap_or(true) {
+            best = Some(st);
+        }
+    }
+    let mut st = best?;
+    let mut segs = vec![seg_of(st)];
+    let mut entry_ends = vec![(st % 2) as u8];
+    while let Some(p) = prev[st] {
+        segs.push(seg_of(p));
+        entry_ends.push((p % 2) as u8);
+        st = p;
+        if segs.len() > g.segs.len() {
+            return None;
+        }
+    }
+    segs.push(from);
+    entry_ends.push(0);
+    segs.reverse();
+    entry_ends.reverse();
+    if segs.len() > 1 {
+        let next_pt = {
+            let nxt = &g.segs[segs[1]];
+            if entry_ends[1] == 0 { nxt.poly[0] } else { *nxt.poly.last().unwrap() }
+        };
+        let o = &g.segs[from];
+        entry_ends[0] =
+            if o.poly[0].dist(&next_pt) < o.poly.last().unwrap().dist(&next_pt) { 1 } else { 0 };
+    }
+    // angular cost of this metric route, for the comparison
+    let mut turns = 0.0;
+    for k in 0..segs.len().saturating_sub(1) {
+        let exit = 1 - entry_ends[k] as usize;
+        if let Some(c) = g.conns[segs[k]][exit].iter().find(|c| c.seg == segs[k + 1]) {
+            turns += c.ang;
+        }
+    }
     let length_m = segs.iter().map(|&s| g.segs[s].len).sum();
-    Some(Route { segs, turns, length_m })
+    Some(Route { segs, entry_ends, turns, length_m })
 }
 
 /// Angular depth of every segment from `origin`, in right-angle turns

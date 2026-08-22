@@ -67,7 +67,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
   /// null = inspect; 'route' = two-tap least-angle route; 'depth' = one-tap
   /// angular depth from a street (§8.5)
   String? pathMode;
-  List<Offset>? routePts; // traced route in local metres
+  List<Offset>? routePts; // least-angle route in local metres
+  List<Offset>? metricPts; // shortest-distance route, for comparison
   String routeInfo = '';
   (double, double)? routeFrom;
   List<double?>? depthVals; // per-segment angular depth, aligned to res.segments
@@ -145,7 +146,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
           child: CustomPaint(
             size: _mapSize,
             painter: _NetworkPainter(res, classes, selected, showNames,
-                _transform, _tiles, satOpacity, routePts, depthVals),
+                _transform, _tiles, satOpacity, routePts, depthVals, metricPts),
           ),
         ),
       );
@@ -210,13 +211,28 @@ class _ResultsScreenState extends State<ResultsScreen> {
       }
       final turns = (v['turns'] as num).toDouble();
       final len = (v['length_m'] as num).toDouble();
+      // the shortest-distance route, drawn beside it for comparison
+      List<Offset>? mPts;
+      String mInfo = '';
+      final m = v['metric'] as Map<String, dynamic>?;
+      if (m != null) {
+        mPts = [
+          for (final c in (m['coords'] as List))
+            res.mercLocal((c[1] as num).toDouble(), (c[0] as num).toDouble())
+        ];
+        final mLen = (m['length_m'] as num).toDouble();
+        final mTurns = (m['turns'] as num).toDouble();
+        mInfo = '\nshortest distance (grey): ${(mLen / 1000).toStringAsFixed(2)} km'
+            ' but ${mTurns.toStringAsFixed(1)} turns';
+      }
       setState(() {
         routePts = pts;
+        metricPts = mPts;
         depthVals = null;
         routeFrom = null;
         routeInfo = 'simplest route: ${turns.toStringAsFixed(1)} turns'
             ' (${(v['degrees'] as num).round()} deg) - '
-            '${(len / 1000).toStringAsFixed(2)} km - ${v['steps']} segments';
+            '${(len / 1000).toStringAsFixed(2)} km - ${v['steps']} segments$mInfo';
       });
     } catch (e) {
       _snack('$e');
@@ -485,12 +501,24 @@ class _ResultsScreenState extends State<ResultsScreen> {
         throw Exception('No saved study data - run Normalisation first.');
       }
       final out = '$docs/atlas_$id.pdf';
+      // the study's own name, and the projection it was measured in
+      String? name;
+      int? epsg;
+      try {
+        final m = jsonDecode(File('$docs/studies/$id/meta.json').readAsStringSync())
+            as Map<String, dynamic>;
+        name = (m['name'] as String?)?.trim();
+        epsg = (m['epsg'] as num?)?.toInt();
+      } catch (_) {}
       await buildAtlasPdf(
         enginePayloadPath: payload,
         lat: res.pinLat,
         lon: res.pinLon,
         place: widget.place,
         outPath: out,
+        studyName: name,
+        epsg: epsg,
+        tilesDir: '$docs/tiles',
       );
       await Share.shareXFiles(
         [XFile(out, mimeType: 'application/pdf')],
@@ -512,6 +540,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
         pathMode = on ? null : mode;
         routeFrom = null;
         routePts = null;
+        metricPts = null;
         depthVals = null;
         selected = null;
         routeInfo = on
@@ -905,9 +934,11 @@ class _NetworkPainter extends CustomPainter {
   final double satOpacity;
   final List<Offset>? routePts; // traced least-angle route (§8.5)
   final List<double?>? depthVals; // angular depth per segment, or null
+  final List<Offset>? metricPts; // shortest-distance route, for comparison
   // repaints on pinch (constant screen widths) and on tile arrival
   _NetworkPainter(this.res, this.classes, this.selected, this.showNames, this.transform,
-      this.tiles, this.satOpacity, [this.routePts, this.depthVals])
+      this.tiles, this.satOpacity,
+      [this.routePts, this.depthVals, this.metricPts])
       : super(repaint: Listenable.merge([transform, tiles]));
 
   static _Fit fitFor(StudyResults res, Size size) {
@@ -1033,6 +1064,23 @@ class _NetworkPainter extends CustomPainter {
       }
       canvas.drawPath(path, glow);
     }
+    if (metricPts != null && metricPts!.length > 1) {
+      final p = Paint()
+        ..color = const Color(0xB3FFFFFF)
+        ..strokeWidth = 2.4 / z
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      final path = Path();
+      for (var j = 0; j < metricPts!.length; j++) {
+        final q = fit.toCanvas(metricPts![j]);
+        if (j == 0) {
+          path.moveTo(q.dx, q.dy);
+        } else {
+          path.lineTo(q.dx, q.dy);
+        }
+      }
+      canvas.drawPath(path, p);
+    }
     if (routePts != null && routePts!.length > 1) {
       final glow = Paint()
         ..color = const Color(0xFFFFFFFF)
@@ -1098,5 +1146,6 @@ class _NetworkPainter extends CustomPainter {
       old.showNames != showNames ||
       old.satOpacity != satOpacity ||
       old.routePts != routePts ||
-      old.depthVals != depthVals;
+      old.depthVals != depthVals ||
+      old.metricPts != metricPts;
 }
