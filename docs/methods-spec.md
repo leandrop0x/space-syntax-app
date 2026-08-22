@@ -256,6 +256,22 @@ junction); and quantifying gates — the same pair traced with and without a
 gate gives "this closure adds N turns and M metres", which is the
 gated-exclusion argument in one image.
 
+## 10.x Atlas PDF (R10.2)
+
+A printable atlas accompanies the data bundle: **A4 landscape**, a cover page
+carrying the study parameters, provenance and cleanup summary, then **one
+full-bleed vector map per measure and radius — all NACH radii in sequence,
+then all NAIN** (owner ruling 2026-08-21). Each map page carries its title,
+the quantile legend, and the ODbL attribution footer.
+
+Print conventions differ deliberately from the on-screen dark theme: white
+ground, context network (beyond the study radius) in pale grey, in-study
+segments in the same five-class quantile ramp the app uses, stroke weight
+rising with class so the foreground reads at print size. The PDF is pure
+vector — no rasterised map — so it scales to any print size, and it is built
+in a background isolate (a 30k-segment atlas is ~12 MB and takes seconds; the
+UI thread must never pay for it).
+
 ### Table 1 — Settings in plain language vs. depthmapX
 
 | App setting (plain language) | depthmapX equivalent | Notes |

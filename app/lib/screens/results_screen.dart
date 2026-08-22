@@ -6,7 +6,10 @@
 
 import 'dart:io';
 import 'dart:math' as math;
+import '../atlas_pdf.dart';
 import '../export_share.dart';
+import '../pipeline.dart' show studyIdOf;
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -416,23 +419,91 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
   Widget _shareButton() => _circleButton(
       _sharing ? Icons.hourglass_top : Icons.ios_share,
-      _sharing
-          ? () {}
-          : () async {
-              setState(() => _sharing = true);
-              try {
-                final docs = '${Directory.systemTemp.parent.path}/Documents';
-                await shareExportBundle(
-                    docs, widget.place.replaceAll(RegExp(r'[^0-9.]'), '_'));
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(SnackBar(content: Text('$e')));
-                }
-              } finally {
-                if (mounted) setState(() => _sharing = false);
-              }
-            });
+      _sharing ? () {} : _showShareMenu);
+
+  void _showShareMenu() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: _surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (sheetCtx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 10),
+          ListTile(
+            leading: const Icon(Icons.folder_zip_outlined, color: _text),
+            title: const Text('Study bundle (zip)',
+                style: TextStyle(color: _text, fontSize: 15)),
+            subtitle: const Text('CSV, GeoJSON, cleaning log, manifest',
+                style: TextStyle(color: _dim, fontSize: 12)),
+            onTap: () {
+              Navigator.pop(sheetCtx);
+              _shareBundle();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.picture_as_pdf_outlined, color: _text),
+            title: const Text('Atlas PDF',
+                style: TextStyle(color: _text, fontSize: 15)),
+            subtitle: Text(
+                'A4 landscape - one map per measure and radius '
+                '(${res.radii.length * 2} pages + cover)',
+                style: const TextStyle(color: _dim, fontSize: 12)),
+            onTap: () {
+              Navigator.pop(sheetCtx);
+              _shareAtlas();
+            },
+          ),
+          const SizedBox(height: 10),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _shareBundle() async {
+    setState(() => _sharing = true);
+    try {
+      final docs = '${Directory.systemTemp.parent.path}/Documents';
+      await shareExportBundle(
+          docs, widget.place.replaceAll(RegExp(r'[^0-9.]'), '_'));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  Future<void> _shareAtlas() async {
+    setState(() => _sharing = true);
+    try {
+      final docs = '${Directory.systemTemp.parent.path}/Documents';
+      final id = studyIdOf(res.pinLat, res.pinLon);
+      final payload = '$docs/studies/$id/engine_out.json';
+      if (!File(payload).existsSync()) {
+        throw Exception('No saved study data - run Normalisation first.');
+      }
+      final out = '$docs/atlas_$id.pdf';
+      await buildAtlasPdf(
+        enginePayloadPath: payload,
+        lat: res.pinLat,
+        lon: res.pinLon,
+        place: widget.place,
+        outPath: out,
+      );
+      await Share.shareXFiles(
+        [XFile(out, mimeType: 'application/pdf')],
+        subject: 'Space syntax atlas ${widget.place}',
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
 
   Widget _pathButton(String mode, IconData icon) {
     final on = pathMode == mode;
