@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../device_budget.dart';
 import '../tiles.dart';
 import 'pin_map.dart';
 import '../engine.dart';
@@ -39,6 +40,9 @@ class _PinScreenState extends State<PinScreen> {
     // Test hook: a flag file in the app container starts the analysis on
     // launch (simctl env vars do not survive the GUI launch path).
     // Container root derived from tmp dir (iOS apps get no HOME env var).
+    DeviceBudget.read().then((b) {
+      if (mounted) setState(() => _budget = b);
+    });
     final container = Directory.systemTemp.parent.path;
     final flag = File('$container/Documents/ss_autorun').existsSync();
     // ignore: avoid_print
@@ -57,6 +61,17 @@ class _PinScreenState extends State<PinScreen> {
   bool includePrivate = true;
   bool running = false;
   String status = '';
+  DeviceBudget? _budget;
+  SizeEstimate? get _estimate {
+    if (radii.isEmpty) return null;
+    return assessStudy(
+      segments: estimateSegmentsForRadius(fetchR),
+      radii: radii.length + 1, // + Rn
+      budget: _budget ??
+          const DeviceBudget(
+              availableBytes: 0, physicalBytes: 0, processors: 4, lowPower: false),
+    );
+  }
 
   List<Map<String, double>> _loadGates() {
     final f = File('${Directory.systemTemp.parent.path}/Documents/gates.json');
@@ -82,6 +97,34 @@ class _PinScreenState extends State<PinScreen> {
   Future<void> _run() async {
     final lat = double.tryParse(latCtl.text), lon = double.tryParse(lonCtl.text);
     if (lat == null || lon == null || radii.isEmpty) return;
+    // Device guardrail: refuse a study this device cannot hold, and say what
+    // to change. Confirm (do not block) a merely large one.
+    final est = _estimate;
+    if (est != null && est.verdict != Verdict.ok) {
+      final proceed = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              backgroundColor: const Color(0xFF161B22),
+              title: Text(est.headline,
+                  style: const TextStyle(color: Color(0xFFEDF1F6), fontSize: 17)),
+              content: Text(est.detail,
+                  style: const TextStyle(color: Color(0xFF9AA5B2), fontSize: 13.5, height: 1.45)),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('Change settings',
+                        style: TextStyle(color: Color(0xFFEDF1F6)))),
+                if (est.verdict == Verdict.tight)
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Run anyway',
+                          style: TextStyle(color: Color(0xFF8B95A3)))),
+              ],
+            ),
+          ) ??
+          false;
+      if (!proceed) return;
+    }
     setState(() {
       running = true;
       status = 'Preparing…';
@@ -288,6 +331,40 @@ class _PinScreenState extends State<PinScreen> {
                 ? 'Select at least one range'
                 : 'Downloads a ${(fetchR / 1000).toStringAsFixed(0)} km map - results reported within ${(studyM / 1000).toStringAsFixed(1)} km of the pin - Rn included',
             style: const TextStyle(fontSize: 12.5, color: _dim, fontFamily: 'monospace')),
+        if (_estimate != null) ...[
+          const SizedBox(height: 8),
+          Builder(builder: (_) {
+            final e = _estimate!;
+            final (bg, fg) = switch (e.verdict) {
+              Verdict.ok => (const Color(0x143FB566), const Color(0xFF7BE38B)),
+              Verdict.tight => (const Color(0x1AE8A28A), const Color(0xFFE8A28A)),
+              Verdict.tooBig => (const Color(0x1AE23B2B), const Color(0xFFE23B2B)),
+            };
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: bg,
+                border: Border.all(color: fg),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(children: [
+                Icon(
+                    e.verdict == Verdict.ok
+                        ? Icons.check_circle_outline
+                        : e.verdict == Verdict.tight
+                            ? Icons.schedule
+                            : Icons.block,
+                    size: 15,
+                    color: fg),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('${e.headline} - ${e.detail}',
+                      style: const TextStyle(fontSize: 11.5, color: _text, height: 1.35)),
+                ),
+              ]),
+            );
+          }),
+        ],
         const SizedBox(height: 12),
         if (running) ...[
           Row(children: [

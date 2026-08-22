@@ -272,6 +272,26 @@ vector — no rasterised map — so it scales to any print size, and it is built
 in a background isolate (a 30k-segment atlas is ~12 MB and takes seconds; the
 UI thread must never pay for it).
 
+## S0 Device guardrails (R0.1)
+
+An analysis must be sized against the device that will run it. Before a study
+is fetched, the app estimates the street count from the fetch radius (density
+calibrated on Metro Manila: 38,476 links within 4 km) and, after Load, uses
+the exact count. Peak memory is estimated from the parts that scale —
+per-thread accumulators (radii x segments x 3 doubles), per-thread
+shortest-path state (2 states per segment), the segment graph, and the result
+payload plus the objects parsed from it — and compared against the device's
+real remaining headroom (`os_proc_available_memory` via a platform channel;
+1.2 GB assumed when unavailable).
+
+Three verdicts: **ok** (proceed), **tight** (>=55% of headroom or >=12
+minutes — warn, state the time, allow "run anyway"), **too large** (>=85% —
+refuse, and say what to change: smaller largest radius, fewer radii, or a
+device with more memory). The stage-3 traversal re-checks with the exact
+count and refuses rather than letting the OS decide. Rationale: a 10 km
+radius means a 20 km map — roughly 240k links, eight times a 2 km study —
+which exceeded an iPad's budget in the field and lost the run.
+
 ### Table 1 — Settings in plain language vs. depthmapX
 
 | App setting (plain language) | depthmapX equivalent | Notes |

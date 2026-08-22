@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'engine.dart' as engine;
 import 'mercator.dart' as merc;
+import 'device_budget.dart';
 import 'models.dart';
 import 'tiles.dart';
 import 'screens/inspector_screen.dart';
@@ -273,6 +274,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
   _NetPreview? rawPreview;
   /// stage-3 sub-step label (segment map / traversal / finalising)
   String subStep = '';
+  DeviceBudget? _budget;
   /// milestone save state
   bool resumedRun = false;
   DateTime? lastSave;
@@ -288,6 +290,9 @@ class _PipelineScreenState extends State<PipelineScreen> {
   @override
   void initState() {
     super.initState();
+    DeviceBudget.read().then((b) {
+      if (mounted) setState(() => _budget = b);
+    });
     engine.stageFree();
     if (widget.autoRun) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _runAll());
@@ -314,30 +319,23 @@ class _PipelineScreenState extends State<PipelineScreen> {
   /// A milestone save from an interrupted run, if one is waiting.
   bool get _hasCheckpoint => File(_checkpointPath).existsSync();
 
-  /// Memory pre-flight (owner's iPad died on a 10 km radius over BGC).
-  /// Cost scales with segments x radii; the payload the app must then parse
-  /// scales with segments too. Warn before the OS does the deciding.
-  String? get _sizeWarning {
+  /// Exact device guardrail, once Load has told us the real street count
+  /// (the pin screen could only estimate from area). Null when the study
+  /// comfortably fits this device.
+  SizeEstimate? get _exactEstimate {
     final edges = (preview?.counts['edges'] as num?)?.toInt() ?? 0;
-    if (edges == 0) return null;
-    final radii = widget.params.radii.length + 1; // + Rn
-    final minutes = (edges * radii) / 45000.0; // measured: ~6 min at 30k x 6
-    if (edges >= 120000) {
-      return 'Very large study: ${_k(edges)} streets x $radii radii. Expect '
-          '${minutes.round()}+ minutes and a real risk the device runs out of '
-          'memory. Progress is saved as it goes, so an interrupted run can be '
-          'resumed - but consider a smaller radius or fewer radii.';
-    }
-    if (edges >= 60000) {
-      return 'Large study: ${_k(edges)} streets x $radii radii, roughly '
-          '${minutes.round()} minutes. Keep the app open; progress is saved '
-          'along the way.';
-    }
-    return null;
+    if (edges == 0 || _budget == null) return null;
+    final e = assessStudy(
+        segments: edges,
+        radii: widget.params.radii.length + 1,
+        budget: _budget!);
+    return e.verdict == Verdict.ok ? null : e;
   }
 
-  static String _k(int n) =>
-      n >= 1000 ? '${(n / 1000).toStringAsFixed(n >= 10000 ? 0 : 1)}k' : '$n';
+  String? get _sizeWarning {
+    final e = _exactEstimate;
+    return e == null ? null : '${e.headline}. ${e.detail}';
+  }
 
   Future<void> _runStage(int i) async {
     // hold the screen awake: iOS suspends (and then kills) backgrounded apps
@@ -393,6 +391,12 @@ class _PipelineScreenState extends State<PipelineScreen> {
             note[1] = parts.join(' - ');
           });
         case 2:
+          // Device guardrail: refuse to start a traversal this device cannot
+          // hold. The user can still shrink the study and re-run Load.
+          final gate = _exactEstimate;
+          if (gate != null && gate.verdict == Verdict.tooBig) {
+            throw Exception('${gate.headline} - ${gate.detail}');
+          }
           // Chunked run: NC per origin is final as soon as its chunk lands
           // (colored at the smallest radius); choice needs every origin, so
           // the full measures seal only when the last chunk completes.
