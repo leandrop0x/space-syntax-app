@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../pipeline.dart';
 import '../models.dart';
 import '../thumbnail.dart';
+import '../cloud_sync.dart';
 import '../tiles.dart';
 import '../mercator.dart' as merc;
 import 'dart:ui' as ui;
@@ -62,6 +63,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
     super.initState();
     _loadPrefs();
     _tiles.addListener(_onTiles);
+    // another device changed a pin or a correction
+    CloudSync.onRemoteChange(() => _sync());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final flag = File('$_docs/onboarded');
       if (!flag.existsSync()) {
@@ -77,6 +80,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
               .then((_) => setState(() {}));
         });
       } else {
+        _sync();
         _backfillThumbs();
       }
     });
@@ -123,6 +127,23 @@ class _StudiesScreenState extends State<StudiesScreen> {
       }
     }
     return out;
+  }
+
+  /// Reconcile pins and corrections with the owner's other devices. Results
+  /// stay where they were computed; what arrives is a study ready to re-run.
+  Future<void> _sync() async {
+    try {
+      final arrived = await syncStudies(_docs);
+      if (!mounted) return;
+      setState(() {});
+      if (arrived > 0) {
+        _snack(arrived == 1
+            ? '1 study arrived from another device — open it to run'
+            : '$arrived studies arrived from another device');
+      }
+    } catch (_) {
+      // offline or iCloud off: the library is still perfectly usable
+    }
   }
 
   void _loadPrefs() {
@@ -365,8 +386,25 @@ class _StudiesScreenState extends State<StudiesScreen> {
 
   Future<void> _open(Map<String, dynamic> m) async {
     final lat = (m['lat'] as num).toDouble(), lon = (m['lon'] as num).toDouble();
-    // read + decode off the UI thread: big studies are 25-100 MB of JSON
     final path = '${m['_dir']}/engine_out.json';
+    // A study that arrived from another device carries its pin and corrections
+    // but no results — those stay where they were computed. Send it to the pin
+    // screen set up and ready to run rather than failing to open nothing.
+    if (!File(path).existsSync()) {
+      await Navigator.of(context)
+          .push(MaterialPageRoute(
+              builder: (_) => PinScreen(
+                    initialLat: lat,
+                    initialLon: lon,
+                    initialRadii: ((m['radii'] as List?) ?? const [])
+                        .map((r) => (r as num).toDouble())
+                        .toList(),
+                    initialIncludePrivate: m['include_private'] == true,
+                  )))
+          .then((_) => setState(() {}));
+      return;
+    }
+    // read + decode off the UI thread: big studies are 25-100 MB of JSON
     final results = await parseStudyFileBg(path, lat, lon);
     if (!mounted) return;
     Navigator.of(context).push(MaterialPageRoute(
@@ -460,10 +498,16 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       color: _text)),
               const SizedBox(height: 2),
               Text(
-                  '${((m['study_m'] as num?) ?? 2000) ~/ 1000} km - $saved',
+                  m['from_cloud'] == true
+                      ? '${((m['study_m'] as num?) ?? 2000) ~/ 1000} km - tap to run'
+                      : '${((m['study_m'] as num?) ?? 2000) ~/ 1000} km - $saved',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: _dim)),
+                  style: TextStyle(
+                      fontSize: 11,
+                      color: m['from_cloud'] == true
+                          ? const Color(0xFFE8A28A)
+                          : _dim)),
             ]),
           ),
         ]),

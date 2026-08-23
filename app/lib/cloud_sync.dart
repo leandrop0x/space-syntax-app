@@ -1,0 +1,224 @@
+// Pins and corrections across the owner's own devices (issue #26).
+//
+// What travels: where a study is, how it was set up, what it is called, and
+// every manual correction made to it. That is about two kilobytes, and it is
+// everything needed to open the same study on another device and re-run it.
+//
+// What does not travel: the results. A study payload is 25-100 MB and belongs
+// to the device that computed it. Syncing those would spend the owner's iCloud
+// quota and their cellular data to move something reproducible.
+//
+// The mechanism is the iCloud key-value store rather than a document container:
+// no files to reconcile, no conflict UI, and iOS does the syncing. Its budget
+// is 1 MB across 1024 keys, which at this size is several hundred studies.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+import 'pipeline.dart';
+
+const _channel = MethodChannel('dev.leandrop0x.foreground/cloud');
+
+/// One study as it travels: the pin, its settings, its name, its corrections.
+class CloudStudy {
+  final String id;
+  final double lat, lon, studyM;
+  final List<double> radii;
+  final bool includePrivate;
+  final String? name;
+  final List<Map<String, dynamic>> edits;
+  final DateTime updated;
+
+  CloudStudy({
+    required this.id,
+    required this.lat,
+    required this.lon,
+    required this.studyM,
+    required this.radii,
+    required this.includePrivate,
+    required this.name,
+    required this.edits,
+    required this.updated,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'lat': lat,
+        'lon': lon,
+        'study_m': studyM,
+        'radii': radii,
+        'include_private': includePrivate,
+        if (name != null && name!.isNotEmpty) 'name': name,
+        'edits': edits,
+        'updated': updated.toUtc().toIso8601String(),
+      };
+
+  static CloudStudy? fromJson(String id, Map<String, dynamic> m) {
+    try {
+      return CloudStudy(
+        id: id,
+        lat: (m['lat'] as num).toDouble(),
+        lon: (m['lon'] as num).toDouble(),
+        studyM: (m['study_m'] as num?)?.toDouble() ?? 2000,
+        radii: ((m['radii'] as List?) ?? const [])
+            .map((r) => (r as num).toDouble())
+            .toList(),
+        includePrivate: m['include_private'] == true,
+        name: m['name'] as String?,
+        edits: ((m['edits'] as List?) ?? const [])
+            .cast<Map<String, dynamic>>(),
+        updated: DateTime.tryParse('${m['updated']}')?.toUtc() ??
+            DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+class CloudSync {
+  /// iCloud can be off, or the device signed out. Then the app is simply local
+  /// — never an error, and never a reason to block anything.
+  static Future<bool> available() async {
+    if (!Platform.isIOS) return false;
+    try {
+      return (await _channel.invokeMethod<bool>('available')) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Everything the cloud currently holds, by study id.
+  static Future<Map<String, CloudStudy>> pull() async {
+    final out = <String, CloudStudy>{};
+    try {
+      final raw = await _channel.invokeMapMethod<String, String>('get');
+      if (raw == null) return out;
+      raw.forEach((k, v) {
+        final id = k.substring('study:'.length);
+        try {
+          final s = CloudStudy.fromJson(
+              id, jsonDecode(v) as Map<String, dynamic>);
+          if (s != null) out[id] = s;
+        } catch (_) {}
+      });
+    } catch (_) {}
+    return out;
+  }
+
+  static Future<void> push(CloudStudy s) async {
+    try {
+      await _channel.invokeMethod('put', {
+        'key': 'study:${s.id}',
+        'value': jsonEncode(s.toJson()),
+      });
+    } catch (_) {
+      // over the per-key limit, or iCloud unavailable: stay local
+    }
+  }
+
+  /// Fires when another device changes something.
+  static void onRemoteChange(void Function() cb) {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'changed') cb();
+    });
+  }
+}
+
+/// Read what this device knows about a study, ready to publish.
+CloudStudy? localStudy(String docs, String id) {
+  try {
+    final meta = File('$docs/studies/$id/meta.json');
+    if (!meta.existsSync()) return null;
+    final m = jsonDecode(meta.readAsStringSync()) as Map<String, dynamic>;
+    return CloudStudy(
+      id: id,
+      lat: (m['lat'] as num).toDouble(),
+      lon: (m['lon'] as num).toDouble(),
+      studyM: (m['study_m'] as num?)?.toDouble() ?? 2000,
+      radii: ((m['radii'] as List?) ?? const [])
+          .map((r) => (r as num).toDouble())
+          .toList(),
+      includePrivate: m['include_private'] == true,
+      name: m['name'] as String?,
+      edits: loadEdits(docs, id).map((e) => e.toJson()).toList(),
+      // the sync clock, which a rename or a correction bumps without
+      // restating when the study was actually computed
+      updated: DateTime.tryParse('${m['updated'] ?? m['saved']}')?.toUtc() ??
+          DateTime.now().toUtc(),
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Reconcile the cloud with this device.
+///
+/// Last writer wins, per study. That is the right rule here because there is
+/// one person on both ends: a genuine conflict means the same study was edited
+/// in two places within the sync interval, which is rare, and the newer edit is
+/// what they meant. Nothing is ever deleted by syncing — a study that exists
+/// only locally is published, and one that exists only in the cloud arrives as
+/// a pin to re-run, never as a deletion.
+///
+/// Returns how many studies arrived from other devices.
+Future<int> syncStudies(String docs) async {
+  if (!await CloudSync.available()) return 0;
+  final remote = await CloudSync.pull();
+  final dir = Directory('$docs/studies');
+  final localIds = <String>{};
+  if (dir.existsSync()) {
+    for (final d in dir.listSync().whereType<Directory>()) {
+      localIds.add(d.path.split('/').last);
+    }
+  }
+
+  var arrived = 0;
+
+  // anything here that the cloud does not have, or that is newer here
+  for (final id in localIds) {
+    final mine = localStudy(docs, id);
+    if (mine == null) continue;
+    final theirs = remote[id];
+    if (theirs == null || mine.updated.isAfter(theirs.updated)) {
+      await CloudSync.push(mine);
+    }
+  }
+
+  // anything the cloud has that is missing or stale here
+  for (final entry in remote.entries) {
+    final id = entry.key, theirs = entry.value;
+    final mine = localStudy(docs, id);
+    if (mine != null && !theirs.updated.isAfter(mine.updated)) continue;
+
+    final sdir = Directory('$docs/studies/$id')..createSync(recursive: true);
+    final metaFile = File('${sdir.path}/meta.json');
+    // Keep any results this device already computed: only the setup travels,
+    // so a stale local payload is still this study's payload.
+    var meta = <String, dynamic>{};
+    if (metaFile.existsSync()) {
+      try {
+        meta = jsonDecode(metaFile.readAsStringSync()) as Map<String, dynamic>;
+      } catch (_) {}
+    }
+    meta.addAll({
+      'lat': theirs.lat,
+      'lon': theirs.lon,
+      'study_m': theirs.studyM,
+      'include_private': theirs.includePrivate,
+      'radii': theirs.radii,
+      if (theirs.name != null && theirs.name!.isNotEmpty) 'name': theirs.name,
+      'updated': theirs.updated.toIso8601String(),
+    });
+    // `saved` means "when this was computed". A study that arrived here has not
+    // been computed on this device, so it only gets one if it had none.
+    meta.putIfAbsent('saved', () => theirs.updated.toIso8601String());
+    meta.putIfAbsent('gates', () => 0);
+    meta['from_cloud'] = !File('${sdir.path}/engine_out.json').existsSync();
+    metaFile.writeAsStringSync(jsonEncode(meta));
+    File('${sdir.path}/edits.json').writeAsStringSync(jsonEncode(theirs.edits));
+    if (mine == null) arrived++;
+  }
+  return arrived;
+}

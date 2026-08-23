@@ -21,6 +21,7 @@ import 'device_budget.dart';
 import 'models.dart';
 import 'thumbnail.dart';
 import 'atlas_data.dart';
+import 'cloud_sync.dart';
 import 'tiles.dart';
 import 'screens/inspector_screen.dart';
 import 'screens/results_screen.dart';
@@ -98,6 +99,18 @@ void saveEdits(String docs, String studyId, List<NetEdit> edits) {
   final dir = Directory('$docs/studies/$studyId')..createSync(recursive: true);
   File('${dir.path}/edits.json')
       .writeAsStringSync(jsonEncode(edits.map((e) => e.toJson()).toList()));
+  // corrections are the analyst's judgement and are worth carrying between
+  // devices, so bump the sync clock and publish
+  final meta = File('${dir.path}/meta.json');
+  if (meta.existsSync()) {
+    try {
+      final m = jsonDecode(meta.readAsStringSync()) as Map<String, dynamic>;
+      m['updated'] = DateTime.now().toUtc().toIso8601String();
+      meta.writeAsStringSync(jsonEncode(m));
+    } catch (_) {}
+  }
+  final mine = localStudy(docs, studyId);
+  if (mine != null) unawaited(CloudSync.push(mine));
 }
 
 String studyIdOf(double lat, double lon) =>
@@ -202,7 +215,12 @@ void renameStudy(String docs, String studyId, String name) {
     } else {
       m['name'] = name.trim();
     }
+    // `saved` is when the study was computed and is shown in the library;
+    // `updated` is the sync clock, so renaming does not restate the date.
+    m['updated'] = DateTime.now().toUtc().toIso8601String();
     f.writeAsStringSync(jsonEncode(m));
+    final mine = localStudy(docs, studyId);
+    if (mine != null) unawaited(CloudSync.push(mine));
   } catch (_) {}
 }
 
@@ -507,6 +525,9 @@ class _PipelineScreenState extends State<PipelineScreen> {
           final res = await parseResultsBg(out, la, lo);
           finalPayload = out;
           saveStudy(widget.params, widget.gates, out, epsg: _epsg);
+          final sid = studyIdOf(la, lo);
+          final mine = localStudy(widget.params.docs, sid);
+          if (mine != null) unawaited(CloudSync.push(mine));
           unawaited(buildStudySidecars(
               '${widget.params.docs}/studies/${studyIdOf(la, lo)}'));
           // session deliberately NOT freed: route tracing (§8.5) needs the

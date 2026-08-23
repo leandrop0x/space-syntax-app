@@ -1,7 +1,7 @@
-# SpaceSyntaxApp — Punchlist (build 16)
+# SpaceSyntaxApp — Punchlist (build 17)
 
 **What has been done, in plain English.** Updated 2026-08-22.
-Build 16 = version 1.0.0(16), ship gate 9/9 symbols verified on the shipped binary, 23 engine tests plus 4 app tests green.
+Build 17 = version 1.0.0(17), ship gate 9/9 symbols verified on the shipped binary, 23 engine tests plus 4 app tests green.
 
 Builds 12, 13 and 14 were cut on the same day. Build 12 added the printed atlas; build 13 added
 cross-device transfer, regions, milestone saves and the route-rendering fix; build 14 adds the
@@ -80,11 +80,22 @@ library and filter work below.
 | 55 | **Thumbnails: an 800 m view** | Cards used to squeeze the entire study frame into a thumbnail, which at 5 km is an illegible smear. They now show an 800 m radius around the centre of the analysis. Colours are still classed against the whole study, so a card means the same thing the full map does. | Done |
 
 
-> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 16 are comparable to each other.
+### Pins across your own devices (build 17)
+
+| # | Item | What it means in plain English | Status |
+|---|---|---|---|
+| 56 | **Pins and corrections sync automatically** | Drop a pin on the phone and it appears on the iPad; rename a study anywhere and the name follows. Every manual correction — links, unlinks, gates, extensions, straightens — travels with it. No sending, no importing, no action from you. | Done |
+| 57 | **Results deliberately stay put** | A study's results are 25–100 MB and belong to the device that computed them. What travels is the two kilobytes that describe the study, so a synced study arrives ready to run rather than eating your iCloud storage and your cellular data. Use "Send to another device" when you specifically want the results themselves moved. | Done |
+| 58 | **Arrivals are marked and open where they should** | A study that came from another device but has not been computed here shows "tap to run", and tapping it opens the pin screen already set up rather than trying to open results that do not exist. | Done |
+| 59 | **Nothing is ever deleted by syncing** | Sync only ever adds or updates. A study that exists in one place and not the other is copied, never removed — so a mistake on one device cannot wipe work on another. | Done |
+| 60 | **Works fine without iCloud** | If iCloud is off or the device is signed out, the app simply stays local. No warnings, nothing blocked. | Done |
+
+
+> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 17 are comparable to each other.
 
 ---
 
-## Part 2 — Known limitations in build 16
+## Part 2 — Known limitations in build 17
 
 | # | Limitation | Plain English |
 |---|---|---|

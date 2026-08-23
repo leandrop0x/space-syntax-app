@@ -41,8 +41,15 @@ WANT=$(grep '^version:' pubspec.yaml | sed 's/.*+//')
 # A failed export leaves the previous run's IPA in place, and a glob will
 # happily find it. Clear the directory so a stale file cannot masquerade as
 # this build -- that is how a build-8 binary was nearly shipped as build 13.
-rm -rf build/ios/ipa
-~/dev/flutter/bin/flutter build ipa --release 2>&1 | tail -25
+# A stale archive is as dangerous as a stale IPA: if the archive step fails,
+# the gates below would happily validate the PREVIOUS build. Clear both.
+rm -rf build/ios/ipa build/ios/archive
+# Xcode skips "Process Info.plist" when it thinks nothing changed, so a version
+# bump in pubspec.yaml alone can leave the archive stamped with the PREVIOUS
+# build number -- caught by the version gate below on build 17. Touching the
+# plist forces that step to re-run.
+touch ios/Runner/Info.plist
+~/dev/flutter/bin/flutter build ipa --release --build-number="$WANT" 2>&1 | tail -25
 
 echo
 echo "=== 5/5  Ship gate, part 2: symbols in the shipped binary ==="

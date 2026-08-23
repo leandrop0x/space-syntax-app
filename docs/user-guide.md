@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Feature and User Guide
 
-**Build 16 (1.0.0/16).** Updated 2026-08-23.
+**Build 17 (1.0.0/17).** Updated 2026-08-23.
 
 This app runs a full space syntax analysis on your phone: it downloads the
 street network around a point, repairs it, computes angular segment analysis
@@ -65,7 +65,19 @@ between 5 and 60 km across, and download it once. Everything inside it then
 works offline and instantly, without waiting on OpenStreetMap servers. This is
 the right first move before fieldwork in an area with poor signal.
 
-**Moving work between devices.** Long-press any study:
+**Your pins follow you.** Pins, study settings, names and every correction you
+make sync automatically across your own devices through iCloud. Drop a pin on
+the phone and it is on the iPad; rename a study anywhere and the name follows.
+There is nothing to send and nothing to import.
+
+Results do not travel, and that is deliberate: they run to 25–100 MB per study
+and belong to the device that computed them, whereas what describes a study is
+about two kilobytes. A study that arrives from another device shows **tap to
+run** and opens the pin screen already set up. Syncing only ever adds or
+updates — it never deletes, so a mistake on one device cannot wipe work on
+another. With iCloud off, the app simply stays local.
+
+**Moving the results themselves.** Long-press any study:
 
 - **Rename** — give it a real name. The coordinates are kept as data, so
   naming a study never loses its position.
@@ -305,9 +317,9 @@ All exports carry OpenStreetMap attribution under the Open Database License.
 - **Numbers are plausible, not yet validated.** Until the depthmapX checking
   rig runs, treat the values as internally consistent but unverified against
   the reference implementation.
-- **Builds 11–16 differ from builds 7–9** — the cleaning rules, the NAIN
+- **Builds 11–17 differ from builds 7–9** — the cleaning rules, the NAIN
   formula and the angular arithmetic all changed for the better. Re-run old
-  studies rather than comparing across builds. Builds 11 to 16 are
+  studies rather than comparing across builds. Builds 11 to 17 are
   comparable with each other.
 
 ---

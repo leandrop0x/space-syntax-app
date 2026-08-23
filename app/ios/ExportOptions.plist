@@ -13,7 +13,7 @@
 	<key>provisioningProfiles</key>
 	<dict>
 		<key>dev.leandrop0x.foreground</key>
-		<string>SpaceSyntaxApp App Store 2026-08-22</string>
+		<string>SpaceSyntaxApp App Store</string>
 	</dict>
 	<key>signingCertificate</key>
 	<string>Apple Distribution</string>
