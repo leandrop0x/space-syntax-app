@@ -22,12 +22,35 @@ pub struct Conn {
     pub end: u8,
     /// tulip-discretized angular cost (1.0 == 90 degrees)
     pub ang: f64,
+    /// the same cost as salalib carries it: a whole number of angular bins.
+    /// salalib's traversal is a bucket queue indexed by this, and its depths are
+    /// integers, so the analysis works in bins and converts once at the end
+    /// (segmtulip.cpp:454 `extradepth`). `ang == bin / ((angular_bins-1)/2)`.
+    pub bin: u32,
 }
 
 pub struct SegGraph {
     pub segs: Vec<Segment>,
-    /// conns[s][e] = connections available when *exiting* segment s at its end e
+    /// conns[s][e] = connections available when *exiting* segment s at its end e.
+    /// Each list is sorted by (target segment, target end): salalib holds these
+    /// in a `std::map` keyed by segment ref, so it expands a junction's arms in
+    /// index order, and among routes tied on both turning and distance that
+    /// order is what settles the tie.
     pub conns: Vec<[Vec<Conn>; 2]>,
+    /// salalib's WORKING bin count -- `params.tulip_bins / 2 + 1`, i.e. 513 for
+    /// the tulip-1024 default, because it uses a semicircle of bins plus one
+    /// (segmtulip.cpp:302). This is the size of the traversal's bucket queue and
+    /// the source of the /256.5-in, /256-out asymmetry.
+    pub angular_bins: u32,
+}
+
+impl SegGraph {
+    /// Angular depth in bins -> angular depth in right-angle turns. salalib:
+    /// `total_depth / ((tulip_bins - 1.0f) * 0.5f)` (segmtulip.cpp:609).
+    #[inline]
+    pub fn depth_scale(&self) -> f64 {
+        (self.angular_bins as f64 - 1.0) * 0.5
+    }
 }
 
 /// FNV-1a over way ids + rounded endpoints: deterministic across runs (R7.3).
@@ -69,8 +92,17 @@ fn departure_bearing(poly: &[Pt], end: u8, len: f64) -> f64 {
 /// asymmetry — it is the oracle's convention, not a bug here.
 pub fn tulip_cost(theta_deg: f64, bins: u32) -> f64 {
     let t = (bins / 2 + 1) as f64;
+    tulip_bin(theta_deg, bins) as f64 / ((t - 1.0) * 0.5)
+}
+
+/// The turn cost as a whole number of bins, which is what salalib's traversal
+/// actually steps by: `floor(x * tulip_bins * 0.5)` with the working bin count
+/// (513 for tulip-1024), so `floor(x * 256.5)` -- x in right-angle units, so a
+/// square corner is 256 bins and a full reversal 513.
+pub fn tulip_bin(theta_deg: f64, bins: u32) -> u32 {
+    let t = (bins / 2 + 1) as f64;
     let x = theta_deg / 90.0;
-    (x * t * 0.5).floor() / ((t - 1.0) * 0.5)
+    (x * t * 0.5).floor().max(0.0) as u32
 }
 
 pub fn build(net: &Net, params: &Params) -> SegGraph {
@@ -121,12 +153,23 @@ pub fn build(net: &Net, params: &Params) -> SegGraph {
                 // arriving along i (heading = reverse of departure), leaving along j
                 let theta = ang_diff((bi + 180.0) % 360.0, bj);
                 let cost = tulip_cost(theta, params.tulip_bins);
+                let bin = tulip_bin(theta, params.tulip_bins);
                 // exiting si at the end that touches v == incid[i].1
-                conns[si][incid[i].1 as usize].push(Conn { seg: sj, end: ej_end, ang: cost });
+                conns[si][incid[i].1 as usize]
+                    .push(Conn { seg: sj, end: ej_end, ang: cost, bin });
             }
         }
     }
-    SegGraph { segs, conns }
+    // salalib holds a segment's connections in a std::map keyed by the target's
+    // ref, so it always expands a junction in ascending index order; ours came
+    // out in whatever order the vertex adjacency happened to hold. That order is
+    // the last tie-break in the traversal, so fix it.
+    for c in conns.iter_mut() {
+        for side in c.iter_mut() {
+            side.sort_by(|a, b| a.seg.cmp(&b.seg).then(a.end.cmp(&b.end)));
+        }
+    }
+    SegGraph { segs, conns, angular_bins: params.tulip_bins / 2 + 1 }
 }
 
 #[cfg(test)]
@@ -140,6 +183,12 @@ mod tests {
         assert!((tulip_cost(90.0, 1024) - 1.0).abs() < 1e-12);
         // U-turn: floor(2*256.5)=513 -> 513/256 (salalib's own asymmetry)
         assert!((tulip_cost(180.0, 1024) - 513.0 / 256.0).abs() < 1e-12);
+        // and in bins, which is what the traversal steps by
+        assert_eq!(tulip_bin(0.0, 1024), 0);
+        assert_eq!(tulip_bin(90.0, 1024), 256);
+        assert_eq!(tulip_bin(45.0, 1024), 128);
+        assert_eq!(tulip_bin(60.0, 1024), 171);
+        assert_eq!(tulip_bin(180.0, 1024), 513);
         // one step
         let one = tulip_cost(180.0 / 512.0, 1024);
         assert!((one - 1.0 / 256.0).abs() < 1e-12);
