@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Feature and User Guide
 
-**Build 21 (1.0.0/21).** Updated 2026-08-23.
+**Build 23 (1.0.0/23).** Updated 2026-08-23.
 
 This app runs a full space syntax analysis on your phone: it downloads the
 street network around a point, repairs it, computes angular segment analysis
@@ -137,8 +137,15 @@ locally important, regionally peripheral. Comparing across radii is where the
 insight usually is.
 
 **Tap any street** for its name, length, and its value at every radius, plus
-its percentile. **The label button** toggles street names. **The satellite
-slider** fades imagery in beneath.
+its percentile. **The label button** toggles street names.
+
+**The satellite slider** fades imagery in beneath — and whatever you set here is
+what the printed atlas uses. The map on screen is the preview. Set it where the
+darkest streets (violet and indigo) are still readable against the photograph:
+how much aerial they can survive depends on what is underneath, so dense roofs
+and open ground want different settings and no single value is right everywhere.
+The number beside the slider lets you repeat a setting that works. At zero the
+atlas prints a clean network map with no imagery at all.
 
 ### The foreground network
 
@@ -323,9 +330,9 @@ All exports carry OpenStreetMap attribution under the Open Database License.
 - **Numbers are plausible, not yet validated.** Until the depthmapX checking
   rig runs, treat the values as internally consistent but unverified against
   the reference implementation.
-- **Builds 11–21 differ from builds 7–9** — the cleaning rules, the NAIN
+- **Builds 11–23 differ from builds 7–9** — the cleaning rules, the NAIN
   formula and the angular arithmetic all changed for the better. Re-run old
-  studies rather than comparing across builds. Builds 11 to 21 are
+  studies rather than comparing across builds. Builds 11 to 23 are
   comparable with each other.
 
 ---

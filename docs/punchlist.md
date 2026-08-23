@@ -1,7 +1,7 @@
-# SpaceSyntaxApp — Punchlist (build 21)
+# SpaceSyntaxApp — Punchlist (build 23)
 
 **What has been done, in plain English.** Updated 2026-08-23.
-Build 21 = version 1.0.0(21), all nine engine entry points verified present in the binary that actually shipped;
+Build 23 = version 1.0.0(23), all nine engine entry points verified present in the binary that actually shipped;
 23 engine tests and 4 app tests passing.
 
 Builds 12 to 18 were all cut across 22-23 August. Only builds 11, 14, 15, 16, 17 and 18 ever
@@ -20,6 +20,8 @@ the wrong version number.
 | 19 | The classic 7-colour spectrum with real ranges; dark map ground; every cleaning action shown on the map |
 | 20 | The printed page adopts the editor's own symbols; re-runs record cleaning positions |
 | 21 | Atlas page furniture: floating legends, a constant map frame, white north arrow and scale bar |
+| 22 | Satellite underlay lifted so the aerial is readable |
+| 23 | **The satellite slider on screen now sets what prints** |
 
 ---
 
@@ -149,11 +151,21 @@ the wrong version number.
 | 80 | **The site pin is unlabelled and translucent** | It sits on the one spot a reader most wants to see, and the cover already names the location, so labelling it twice was redundant. | Done |
 
 
-> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 21 are comparable to each other.
+### The screen is the preview (build 23)
+
+| # | Item | What it means in plain English | Status |
+|---|---|---|---|
+| 81 | **The satellite slider sets the printed underlay** | Whatever strength you set on the results screen is what the atlas prints. The screen already drew its imagery the same way over the same dark ground, so the map on screen is the preview — not an approximation of one. | Done |
+| 82 | **Because only the eye can judge it** | How much photograph the darkest classes can survive depends on the aerial under that particular study: dense red roofs behave differently from open ground or water. There is no number that is right everywhere, so the decision belongs where the evidence is — slide until violet and indigo still read, and print that. | Done |
+| 83 | **The slider shows its value** | A setting that works for a city can now be repeated across studies instead of being eyeballed fresh each time. | Done |
+| 84 | **Zero means no imagery** | A slider at zero prints a clean network map on a dark ground. That is a real choice and it is honoured rather than overridden. | Done |
+
+
+> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 23 are comparable to each other.
 
 ---
 
-## Part 2 — Known limitations in build 21
+## Part 2 — Known limitations in build 23
 
 | # | Limitation | Plain English |
 |---|---|---|

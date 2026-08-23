@@ -72,6 +72,7 @@ Future<String> buildAtlasPdf({
   String? studyName,
   int? epsg,
   String tilesDir = '',
+  double satOpacity = 0.62,
 }) =>
     Isolate.run(() => _buildSync(
           enginePayloadPath: enginePayloadPath,
@@ -82,6 +83,7 @@ Future<String> buildAtlasPdf({
           studyName: studyName,
           epsg: epsg,
           tilesDir: tilesDir,
+          satOpacity: satOpacity,
         ));
 
 Future<String> _buildSync({
@@ -93,6 +95,7 @@ Future<String> _buildSync({
   String? studyName,
   int? epsg,
   String tilesDir = '',
+  double satOpacity = 0.62,
 }) async {
   // Compact, atlas-only view of the study: flat typed arrays, drawn measures
   // only, decoded without materialising the JSON as a string. See atlas_data.dart
@@ -245,7 +248,7 @@ Future<String> _buildSync({
                 pw.Positioned.fill(
                   child: pw.CustomPaint(
                     painter: (PdfGraphics g, PdfPoint size) => _paintNetwork(
-                        g, size, res, tiles, font, siteLabel,
+                        g, size, res, tiles, font, siteLabel, satOpacity,
                         rawLines: raw ? rawLines : null,
                         edits: raw ? const [] : edits,
                         marks: raw ? const [] : marks,
@@ -327,8 +330,8 @@ Future<String> _buildSync({
                   child: pw.Stack(children: [
                     pw.Positioned.fill(
                       child: pw.CustomPaint(
-                        painter: (PdfGraphics g, PdfPoint size) => _paintMap(
-                            g, size, res, classes, tiles, font, siteLabel),
+                        painter: (PdfGraphics g, PdfPoint size) => _paintMap(g, size, res, classes, tiles,
+                            font, siteLabel, satOpacity),
                         child: pw.SizedBox.expand(),
                       ),
                     ),
@@ -707,7 +710,7 @@ List<_Tile> _loadTiles(String tilesDir, AtlasData res, PdfDocument doc) {
 /// Showing both states, over the same imagery, is what lets a reader judge the
 /// cleaning instead of taking it on faith.
 void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
-    List<_Tile> tiles, PdfFont font, String siteLabel,
+    List<_Tile> tiles, PdfFont font, String siteLabel, double satOpacity,
     {List<List<List<double>>>? rawLines,
     List<Map<String, dynamic>> edits = const [],
     List<Map<String, dynamic>> marks = const [],
@@ -735,7 +738,7 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
 
   if (tiles.isNotEmpty) {
     g.saveContext();
-    g.setGraphicState(const PdfGraphicState(opacity: 0.62));
+    g.setGraphicState(PdfGraphicState(opacity: satOpacity.clamp(0.0, 1.0)));
     for (final t in tiles) {
       final x0 = px(t.mx0 - res.pinMx);
       final y1 = py(t.myTop - res.pinMy);
@@ -823,7 +826,8 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
 }
 
 void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
-    Uint8List classes, List<_Tile> tiles, PdfFont font, String siteLabel) {
+    Uint8List classes, List<_Tile> tiles, PdfFont font, String siteLabel,
+    double satOpacity) {
   final b = res.bounds;
   if (b.width <= 0 || b.height <= 0) return;
   g.saveContext();
@@ -847,15 +851,12 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
   // Satellite underlay, faded back so the network reads over it.
   if (tiles.isNotEmpty) {
     g.saveContext();
-    // Imagery over a dark ground. Fading a photo towards WHITE -- which is what
-    // low opacity over a white page does -- leaves a ground yellow and pale
-    // green cannot survive on, so it is darkened instead.
-    //
-    // 0.62 is a judgement, not a default: at 0.45 the aerial was too suppressed
-    // to place anything by, and by 0.75 roof texture starts competing with the
-    // violet and indigo classes. This keeps the photograph legible while the
-    // low end of the spectrum still separates from it.
-    g.setGraphicState(const PdfGraphicState(opacity: 0.62));
+    // Imagery over a dark ground, at whatever strength the analyst set on the
+    // results screen. The screen draws its tiles the same way over the same
+    // ground, so the map on screen IS the preview: how well violet and indigo
+    // survive the photograph is a judgement only the eye can make, and it is
+    // made against the actual study rather than guessed here.
+    g.setGraphicState(PdfGraphicState(opacity: satOpacity.clamp(0.0, 1.0)));
     for (final t in tiles) {
       final x0 = px(t.mx0 - res.pinMx);
       final y1 = py(t.myTop - res.pinMy);

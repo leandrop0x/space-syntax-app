@@ -31,6 +31,7 @@ void main() {
       studyName: 'Alabang test',
       epsg: 32651,
       tilesDir: '$dir/tiles',
+      satOpacity: 0.62, // the value the results screen would pass
     );
 
     final f = File(out);

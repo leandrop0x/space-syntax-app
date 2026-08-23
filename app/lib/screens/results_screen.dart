@@ -710,6 +710,10 @@ class _ResultsScreenState extends State<ResultsScreen> {
         studyName: name,
         epsg: epsg,
         tilesDir: '$docs/tiles',
+        // What is on screen is what prints. The slider is the preview: only the
+        // eye can judge whether violet and indigo still separate from a
+        // particular aerial, and it should judge against the real study.
+        satOpacity: satOpacity,
       );
       if (!mounted) return;
       await Share.shareXFiles(
@@ -976,7 +980,12 @@ class _ResultsScreenState extends State<ResultsScreen> {
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.satellite_alt, size: 15, color: satOpacity > 0.05 ? _text : _dim),
+          Tooltip(
+            message: 'Satellite strength - also used by the printed atlas.\n'
+                'Set it where the darkest streets are still readable.',
+            child: Icon(Icons.satellite_alt,
+                size: 15, color: satOpacity > 0.05 ? _text : _dim),
+          ),
           SizedBox(
             width: width,
             child: SliderTheme(
@@ -993,6 +1002,17 @@ class _ResultsScreenState extends State<ResultsScreen> {
                 onChanged: (v) => setState(() => satOpacity = v),
               ),
             ),
+          ),
+          // The number matters because this value prints: an analyst who found
+          // a setting that works for a city should be able to repeat it.
+          SizedBox(
+            width: 26,
+            child: Text('${(satOpacity * 100).round()}',
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                    fontSize: 10.5,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: satOpacity > 0.05 ? _text : _dim)),
           ),
         ]),
       );
