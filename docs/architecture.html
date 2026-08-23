@@ -165,7 +165,7 @@
 <div class="wrap">
 
 <header>
-  <p class="eyebrow">SpaceSyntaxApp · build 17 · Rust engine · Flutter iOS</p>
+  <p class="eyebrow">SpaceSyntaxApp · build 18 · Rust engine · Flutter iOS</p>
   <h1>Space Syntax App Architecture</h1>
   <p class="lede">A shared Rust engine does the mathematics; a Flutter shell does everything a phone is good at. Between them sits a deliberately narrow C boundary — nine functions, JSON in and JSON out — that is checked on every release.</p>
 </header>
@@ -446,6 +446,7 @@
 <div class="rail">
   <p><strong>Everything is a string.</strong> A 30,000-segment result crosses as roughly 26 MB of JSON, parsed in a background isolate. It is not the fastest possible design, but it keeps the engine free of platform types and the app free of memory-management rules.</p>
   <p><strong>Session state lives in the engine.</strong> The staged pipeline keeps its network, segment map and partial accumulators inside Rust between calls, so the app holds only what it draws. The session is freed when the pipeline screen closes.</p>
+  <p><strong>The platform edge is where things actually break.</strong> Neither the engine nor the app logic caused the two worst defects of this project. One was a linker flag that exported nothing from the executable; the other was a missing anchor rectangle that made the iPad refuse to open a share sheet, so every export was built correctly and discarded at the final step. Both passed every test that did not run on real hardware.</p>
   <p><strong>Adding a function is a release-gate change.</strong> A new FFI entry point has to be added to the linker's export list and to the symbol count, or the build ships and fails on a real device while passing every simulator test.</p>
 </div>
 

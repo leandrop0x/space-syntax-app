@@ -12,10 +12,10 @@ tests on real devices quickly, sends screenshots.
 
 ## 0a. CURRENT STATE — 2026-08-23 (read this before anything below)
 
-**Build 17 is VALID on TestFlight.** Public invite:
+**Build 18 is VALID on TestFlight.** Public invite:
 https://testflight.apple.com/join/PHDjM1YS
 
-Builds 14-17 all shipped on 2026-08-22/23. What landed:
+Builds 14-18 shipped on 2026-08-22/23. What landed:
 
 - **14** first-run goes to the pin screen; library thumbnails, list/sort toggle;
   NACH foreground-network filter (default: must clear the threshold at EVERY
@@ -24,6 +24,13 @@ Builds 14-17 all shipped on 2026-08-22/23. What landed:
   after cleaning" pages; all 1,027 pre-built cells published.
 - **16** atlas export OOM fixed; thumbnails redone.
 - **17** pins and corrections sync across the owner's own devices via iCloud.
+- **18** SHARING ON iPAD. Every Share.shareXFiles omitted `sharePositionOrigin`,
+  which UIActivityViewController requires as a popover anchor on iPad. Exports
+  had NEVER reached the owner: the atlas was built correctly every time and
+  discarded at the final step. A source-level test now fails the build if any
+  share ships without an anchor. **Lesson: ask for the on-screen error text
+  before diagnosing.** The build-16 memory work was real but was not the cause,
+  and cost a build to learn that.
 
 ### Things that will bite whoever picks this up
 

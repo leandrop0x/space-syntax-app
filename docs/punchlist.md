@@ -1,11 +1,22 @@
 # SpaceSyntaxApp — Punchlist (build 18)
 
-**What has been done, in plain English.** Updated 2026-08-22.
-Build 18 = version 1.0.0(18), ship gate 9/9 symbols verified on the shipped binary, 23 engine tests plus 4 app tests green.
+**What has been done, in plain English.** Updated 2026-08-23.
+Build 18 = version 1.0.0(18), all nine engine entry points verified present in the binary that actually shipped;
+23 engine tests and 4 app tests passing.
 
-Builds 12, 13 and 14 were cut on the same day. Build 12 added the printed atlas; build 13 added
-cross-device transfer, regions, milestone saves and the route-rendering fix; build 14 adds the
-library and filter work below.
+Builds 12 to 18 were all cut across 22-23 August. Only builds 11, 14, 15, 16, 17 and 18 ever
+reached TestFlight: 12 was blocked on a locked machine, and 13 was rejected by Apple for carrying
+the wrong version number.
+
+| Build | What it added |
+|---|---|
+| 12 | The printed atlas (never installed) |
+| 13 | Cross-device transfer, map regions, milestone saves, the route-rendering fix (rejected) |
+| 14 | First run goes to the pin screen; library thumbnails and sorting; the foreground network filter |
+| 15 | The straighten tool; the atlas before/after pages; all 1,027 map areas published |
+| 16 | Atlas export stopped running out of memory; thumbnails made legible |
+| 17 | Pins and corrections sync across your own devices |
+| 18 | **Sharing finally works on iPad** — the reason no export had ever reached you |
 
 ---
 

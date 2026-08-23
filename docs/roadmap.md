@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Roadmap
 
-**Where we go from here.** Updated 2026-08-23, after build 17.
+**Where we go from here.** Updated 2026-08-23, after build 18.
 Each row says what it is in plain English, why it matters, and what it costs.
 
 ---
