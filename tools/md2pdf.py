@@ -38,9 +38,24 @@ def sanitize(s):
 def inline(s):
     s = sanitize(s)
     s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    s = re.sub(r"`([^`]+)`", r'<font face="Courier" size="8.5" color="#333B45">\1</font>', s)
+    # Hold code spans aside while emphasis is applied. Without this an asterisk
+    # inside `floor(x * 256.5)` was read as an italic marker, and the stray
+    # <i> landed inside the <font> tag -- which does not fail loudly, it fails
+    # as an unparseable paragraph and the whole PDF silently does not get written.
+    held = []
+
+    def stash(m):
+        held.append(m.group(1))
+        return f"\x00{len(held) - 1}\x00"
+
+    s = re.sub(r"`([^`]+)`", stash, s)
     s = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", s)
     s = re.sub(r"(?<![\w*])\*([^*]+)\*(?![\w*])", r"<i>\1</i>", s)
+    s = re.sub(
+        r"\x00(\d+)\x00",
+        lambda m: f'<font face="Courier" size="8.5" color="#333B45">{held[int(m.group(1))]}</font>',
+        s,
+    )
     return s
 
 body = ParagraphStyle("body", fontName="Helvetica", fontSize=9.5, leading=13.5,
