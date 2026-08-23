@@ -31,6 +31,13 @@ const EPS: f64 = 1e-9;
 struct QItem {
     ang: f64,
     met: f64,
+    /// Insertion sequence. depthmapX keeps each turning-level in a list sorted
+    /// by distance and pops the BACK, and `insert_sorted` puts a new equal entry
+    /// in FRONT of the existing ones -- so among routes tied on both turning and
+    /// distance, the one discovered EARLIEST is settled first. A binary heap has
+    /// no such guarantee, which left ties allocated differently even though the
+    /// totals matched.
+    seq: u64,
     state: usize,
 }
 impl Eq for QItem {}
@@ -41,6 +48,7 @@ impl Ord for QItem {
             .partial_cmp(&self.ang)
             .unwrap()
             .then(o.met.partial_cmp(&self.met).unwrap())
+            .then(o.seq.cmp(&self.seq)) // earliest discovered wins a full tie
     }
 }
 impl PartialOrd for QItem {
@@ -60,6 +68,13 @@ struct Sssp {
     dist_met: Vec<f64>,
     sigma: Vec<f64>,
     preds: Vec<Vec<usize>>,
+    /// The ONE predecessor depthmapX would keep: least turning, and among
+    /// equal turning the physically shorter approach. connector.h:61 orders its
+    /// queue by metric depth descending and pops the back, with the comment
+    /// "metric shorter paths are taken off the end of the list first" -- so a
+    /// tie in turning is settled by distance, not by which route was found
+    /// first. usize::MAX means "no parent" (the origin's own neighbours).
+    parent: Vec<usize>,
     order: Vec<usize>, // states in non-decreasing (ang, met) settle order
 }
 
@@ -69,9 +84,11 @@ fn sssp(g: &SegGraph, origin: usize) -> Sssp {
     let mut dist_met = vec![f64::INFINITY; ns];
     let mut sigma = vec![0.0; ns];
     let mut preds: Vec<Vec<usize>> = vec![Vec::new(); ns];
+    let mut parent: Vec<usize> = vec![usize::MAX; ns];
     let mut done = vec![false; ns];
     let mut order = Vec::with_capacity(ns);
     let mut heap = BinaryHeap::new();
+    let mut seq: u64 = 0;
 
     // Origin center: exit both ends at angular cost 0, metric half-length + half of target.
     for end in 0..2usize {
@@ -87,14 +104,15 @@ fn sssp(g: &SegGraph, origin: usize) -> Sssp {
                 }
                 dist_ang[st] = dist_ang[st].min(c.ang);
                 dist_met[st] = dist_met[st].min(met);
-                heap.push(QItem { ang: c.ang, met, state: st });
+                seq += 1;
+                heap.push(QItem { ang: c.ang, met, seq, state: st });
             } else if (c.ang - dist_ang[st]).abs() <= EPS {
                 sigma[st] += 1.0;
             }
         }
     }
 
-    while let Some(QItem { ang, met: _, state }) = heap.pop() {
+    while let Some(QItem { ang, met: _, seq: _, state }) = heap.pop() {
         if done[state] || ang > dist_ang[state] + EPS {
             continue;
         }
@@ -118,18 +136,24 @@ fn sssp(g: &SegGraph, origin: usize) -> Sssp {
                 dist_met[st] = nm;
                 sigma[st] = sigma[state];
                 preds[st] = vec![state];
-                heap.push(QItem { ang: na, met: nm, state: st });
+                parent[st] = state;
+                seq += 1;
+                heap.push(QItem { ang: na, met: nm, seq, state: st });
             } else if (na - dist_ang[st]).abs() <= EPS {
                 sigma[st] += sigma[state];
                 preds[st].push(state);
                 if nm < dist_met[st] {
+                    // equal turning, shorter on the ground: this is the approach
+                    // depthmapX would have settled first, so it takes the parent
                     dist_met[st] = nm;
-                    heap.push(QItem { ang: na, met: nm, state: st });
+                    parent[st] = state;
+                    seq += 1;
+                heap.push(QItem { ang: na, met: nm, seq, state: st });
                 }
             }
         }
     }
-    Sssp { dist_ang, dist_met, sigma, preds, order }
+    Sssp { dist_ang, dist_met, sigma, preds, parent, order }
 }
 
 /// Per-thread accumulator: memory stays O(threads x radii x segments), never
@@ -181,6 +205,9 @@ pub fn run_origin_range(g: &SegGraph, radii: &[f64], start: usize, end: usize) -
             let mut seg_ang = vec![f64::INFINITY; n];
             let mut seg_met = vec![f64::INFINITY; n];
             let mut seg_sigma = vec![0.0; n];
+            // the state each segment is best reached by, which carries the
+            // parent depthmapX would have kept
+            let mut seg_state = vec![usize::MAX; n];
             for st in 0..ns {
                 let s = seg_of(st);
                 if s == origin || sp.dist_ang[st].is_infinite() {
@@ -190,11 +217,27 @@ pub fn run_origin_range(g: &SegGraph, radii: &[f64], start: usize, end: usize) -
                     seg_ang[s] = sp.dist_ang[st];
                     seg_met[s] = sp.dist_met[st];
                     seg_sigma[s] = sp.sigma[st];
+                    seg_state[s] = st;
                 } else if (sp.dist_ang[st] - seg_ang[s]).abs() <= EPS {
-                    seg_met[s] = seg_met[s].min(sp.dist_met[st]);
+                    if sp.dist_met[st] < seg_met[s] {
+                        seg_met[s] = sp.dist_met[st];
+                        seg_state[s] = st;
+                    }
                     seg_sigma[s] += sp.sigma[st];
                 }
             }
+            // segments ordered as the traversal reached them: a parent always
+            // precedes its children, so one reverse pass counts every subtree
+            let mut reached: Vec<usize> = (0..n)
+                .filter(|&s| s != origin && seg_state[s] != usize::MAX)
+                .collect();
+            reached.sort_by(|&a, &b| {
+                seg_ang[a]
+                    .partial_cmp(&seg_ang[b])
+                    .unwrap()
+                    .then(seg_met[a].partial_cmp(&seg_met[b]).unwrap())
+                    .then(a.cmp(&b))
+            });
 
             for (ri, &r) in radii.iter().enumerate() {
                 nc[ri] = 1.0; // origin counts itself
@@ -205,27 +248,36 @@ pub fn run_origin_range(g: &SegGraph, radii: &[f64], start: usize, end: usize) -
                         td[ri] += seg_ang[s];
                     }
                 }
-                // Brandes dependency pass restricted to targets within radius r.
-                let mut delta = vec![0.0; ns];
-                for &st in sp.order.iter().rev() {
-                    let s = seg_of(st);
-                    let mut coeff = delta[st];
-                    // target contribution: st is a min-ang state of an in-radius target
-                    if s != origin
-                        && seg_met[s] <= r
-                        && (sp.dist_ang[st] - seg_ang[s]).abs() <= EPS
-                        && seg_sigma[s] > 0.0
-                    {
-                        coeff += sp.sigma[st] / seg_sigma[s];
+                // Choice, as depthmapX computes it (segmtulip.cpp v0.9.1).
+                //
+                // Not Brandes. depthmapX keeps ONE route to each street -- least
+                // turning, ties broken by shorter distance -- and credits every
+                // street with the number of destinations whose route passes
+                // through it. Where two routes are equally simple, one carries
+                // the whole journey rather than the credit being halved.
+                //
+                // Splitting credit is the better statistic in the abstract, but
+                // the field's published numbers come from depthmapX, so ours
+                // have to mean the same thing (spec 12.2).
+                //
+                // Counted over SEGMENTS, not over the two directions a segment
+                // can be entered from: a street is one destination however you
+                // arrive at it.
+                let mut sub = vec![0u32; n];
+                for &s in reached.iter().rev() {
+                    if seg_met[s] > r {
+                        continue; // beyond this radius: not reached at all
                     }
-                    if coeff == 0.0 {
-                        continue;
+                    sub[s] += 1; // the destination itself
+                    // choice counts what lies BEYOND a street, never the street
+                    acc.ch[ri * n + s] += (sub[s] - 1) as f64;
+                    let pst = sp.parent[seg_state[s]];
+                    if pst != usize::MAX {
+                        let ps = seg_of(pst);
+                        if ps != origin && ps != s {
+                            sub[ps] += sub[s];
+                        }
                     }
-                    for &p in &sp.preds[st] {
-                        delta[p] += sp.sigma[p] / sp.sigma[st] * coeff;
-                    }
-                    // choice: paths *through* this traversal
-                    acc.ch[ri * n + s] += delta[st];
                 }
                 acc.nc[ri * n + origin] = nc[ri];
                 acc.td[ri * n + origin] = td[ri];
@@ -471,13 +523,15 @@ pub fn route_metric(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
     let mut prev: Vec<Option<usize>> = vec![None; ns];
     let mut done = vec![false; ns];
     let mut heap = BinaryHeap::new();
+    let mut seq: u64 = 0;
     for end in 0..2usize {
         for c in &g.conns[from][end] {
             let st = c.seg * 2 + c.end as usize;
             let m = g.segs[from].len / 2.0 + g.segs[c.seg].len / 2.0;
             if m < dist[st] {
                 dist[st] = m;
-                heap.push(QItem { ang: m, met: m, state: st });
+                seq += 1;
+                heap.push(QItem { ang: m, met: m, seq, state: st });
             }
         }
     }
@@ -497,7 +551,8 @@ pub fn route_metric(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
             if nd < dist[st] - EPS {
                 dist[st] = nd;
                 prev[st] = Some(state);
-                heap.push(QItem { ang: nd, met: nd, state: st });
+                seq += 1;
+                heap.push(QItem { ang: nd, met: nd, seq, state: st });
             }
         }
     }
