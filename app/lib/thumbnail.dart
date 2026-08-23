@@ -20,11 +20,13 @@ import 'mercator.dart' as merc;
 /// Ramp shared with the results map and the atlas, so a thumbnail reads as the
 /// same picture the analyst already knows.
 const thumbRamp = [
-  Color(0xFF2E55D4),
-  Color(0xFF3FB3C6),
-  Color(0xFF3FB566),
-  Color(0xFFC9C83B),
-  Color(0xFFE23B2B),
+  Color(0xFF7E3FA8), // violet - lowest
+  Color(0xFF3B3FA8), // indigo
+  Color(0xFF1E7FD4), // blue
+  Color(0xFF1FA84C), // green
+  Color(0xFFE8C020), // yellow
+  Color(0xFFF07C1E), // orange
+  Color(0xFFE01B24), // red    - highest
 ];
 
 /// Ground radius the card shows, in metres.
@@ -114,7 +116,7 @@ void writeThumbnail(String studyDir, String engineJson) {
           hi = mid;
         }
       }
-      return math.min(4, (lo * 5) ~/ (all.length + 1));
+      return math.min(thumbRamp.length - 1, (lo * thumbRamp.length) ~/ (all.length + 1));
     }
 
     if (rows.length > _maxSegments) {
@@ -172,6 +174,29 @@ void writeRawNetwork(String studyDir, String loadPayload) {
         jsonEncode({'v': 1, 'lines': out}));
   } catch (_) {
     // the study is what matters; the before-picture is a bonus
+  }
+}
+
+/// Keep every cleaning action that has a place on the map, plus the dead ends
+/// the rules did not resolve.
+///
+/// The counts alone ("502 T-junctions repaired") ask a reader to take the
+/// cleaning on trust. The positions let them check it, which for a method whose
+/// results depend on the cleaning is the difference between a claim and
+/// evidence.
+void writeCleaningMarks(String studyDir, String cleanPayload) {
+  try {
+    final v = jsonDecode(cleanPayload) as Map<String, dynamic>;
+    final marks = v['marks'] as List?;
+    final dead = v['dead_ends'] as List?;
+    if (marks == null && dead == null) return;
+    File('$studyDir/cleaning_marks.json').writeAsStringSync(jsonEncode({
+      'v': 1,
+      'marks': marks ?? const [],
+      'dead_ends': dead ?? const [],
+    }));
+  } catch (_) {
+    // the study is what matters; the marks are a bonus
   }
 }
 
@@ -249,10 +274,10 @@ class ThumbPainter extends CustomPainter {
 
     // low classes first so the foreground network sits on top. Weights are in
     // device pixels: a card is about 160 px across, so these stay hairlines.
-    for (var pass = 0; pass < 5; pass++) {
+    for (var pass = 0; pass < thumbRamp.length; pass++) {
       paint
-        ..color = thumbRamp[pass].withValues(alpha: pass < 2 ? 0.65 : 0.95)
-        ..strokeWidth = 0.4 + pass * 0.32;
+        ..color = thumbRamp[pass].withValues(alpha: pass < 3 ? 0.7 : 0.95)
+        ..strokeWidth = 0.35 + pass * 0.22;
       for (var i = 0; i + 4 < thumb.seg.length; i += 5) {
         if (thumb.seg[i + 4] != pass) continue;
         canvas.drawLine(

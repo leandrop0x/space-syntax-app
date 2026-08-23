@@ -519,6 +519,7 @@ pub fn apply_edits(
             osm_way_ids: vec![],
             action: action.into(),
             detail: format!("{:.6},{:.6} — {note}", ed.lat, ed.lon),
+            at: Some((p.x, p.y)),
         });
         out.push(AppliedEdit { kind: ed.kind, lat: ed.lat, lon: ed.lon, applied, note });
     }

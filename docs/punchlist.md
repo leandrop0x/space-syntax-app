@@ -1,7 +1,7 @@
-# SpaceSyntaxApp — Punchlist (build 18)
+# SpaceSyntaxApp — Punchlist (build 19)
 
 **What has been done, in plain English.** Updated 2026-08-23.
-Build 18 = version 1.0.0(18), all nine engine entry points verified present in the binary that actually shipped;
+Build 19 = version 1.0.0(19), all nine engine entry points verified present in the binary that actually shipped;
 23 engine tests and 4 app tests passing.
 
 Builds 12 to 18 were all cut across 22-23 August. Only builds 11, 14, 15, 16, 17 and 18 ever
@@ -17,6 +17,7 @@ the wrong version number.
 | 16 | Atlas export stopped running out of memory; thumbnails made legible |
 | 17 | Pins and corrections sync across your own devices |
 | 18 | **Sharing finally works on iPad** — the reason no export had ever reached you |
+| 19 | The classic 7-colour spectrum with real ranges; dark map ground; every cleaning action shown on the map |
 
 ---
 
@@ -112,11 +113,24 @@ the wrong version number.
 | 64 | **Test fixtures rebuild in one command** | The atlas and thumbnail tests need a real study to run against, and that fixture lives in scratch space the system clears. It now rebuilds from real map data with `tools/make-atlas-fixture.sh`, and the tests skip honestly when it is absent rather than failing for the wrong reason. | Done |
 
 
-> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 18 are comparable to each other.
+### Showing the whole cleaning, not just the count (build 19)
+
+| # | Item | What it means in plain English | Status |
+|---|---|---|---|
+| 65 | **The classic spectrum, seven classes** | Red, orange, yellow, green, blue, indigo, violet — equal count per class, the convention the field reports in. Used everywhere: printed atlas, the map on screen, and the library thumbnails, so a colour means the same thing wherever you meet it. | Done |
+| 66 | **A legend with real ranges** | Each colour now shows the values it actually covers and how many streets are in it, instead of just "low to high". The ranges are read back off the classification, so they cannot misdescribe it — and a class that nothing landed in is left out rather than printed as an empty band. | Done |
+| 67 | **Maps on a dark ground** | The spectrum does not survive on white: yellow and pale green disappear and the rest lose their separation. Map pages are now dark, with the satellite photograph laid over that ground rather than faded towards white. | Done |
+| 68 | **Every cleaning action is on the map** | T-junctions repaired, gaps healed, duplicates removed, stubs trimmed, slip roads and dual carriageways merged, roundabouts collapsed — each drawn where it happened, with counts. Previously only your own corrections appeared. | Done |
+| 69 | **Positions in the audit log** | The engine recorded what every rule did but never where, so nothing automatic could be placed on a map. Every rule now records its point, and the command-line engine writes the same file — the checking rig will want to know where two implementations disagree, not only how often. | Done |
+| 70 | **Unresolved dead ends are shown** | Every dead end left after cleaning is drawn, faintly, and counted. A genuine cul-de-sac and a street the data simply stopped drawing look identical to any rule; publishing the residue lets you judge it instead of trusting it. | Done |
+| 71 | **Corrections drawn three times larger** | Manual corrections were 2.5 points on an A4 sheet holding thousands of streets — invisible at print size, which defeats a page whose whole job is showing what changed. They now carry a dark halo and stand apart from the automatic marks. | Done |
+
+
+> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 19 are comparable to each other.
 
 ---
 
-## Part 2 — Known limitations in build 18
+## Part 2 — Known limitations in build 19
 
 | # | Limitation | Plain English |
 |---|---|---|

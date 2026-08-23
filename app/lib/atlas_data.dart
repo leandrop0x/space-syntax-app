@@ -271,8 +271,46 @@ class AtlasData {
     );
   }
 
-  /// Quantile class 0..4 per segment for one key, over in-study segments —
-  /// the same five-class scheme the app uses on screen.
+  /// Number of colour classes. Seven, following the spectrum convention the
+  /// space syntax literature prints in (violet lowest through red highest),
+  /// rather than the five the on-screen map uses.
+  static const classCount = 7;
+
+  /// The value range each class actually covers, taken from the segments that
+  /// landed in it — not from the quantile positions.
+  ///
+  /// This matters on real data. Dead ends and unreachable streets have a choice
+  /// value of exactly zero, and there are usually many of them, so several
+  /// positional breaks land on 0 and a legend built from them prints
+  /// "0.000 - 0.000" for classes that hold nothing. Reading the ranges back off
+  /// the classification cannot lie about what a colour means.
+  ///
+  /// Returns one record per class, lowest first; `count` is 0 for a class no
+  /// segment reached, which the legend then omits.
+  List<({double lo, double hi, int count})> classRanges(String key) {
+    final k = keys.indexOf(key);
+    if (k < 0) return const [];
+    final classes = quantileClasses(key);
+    final lo = List<double>.filled(classCount, double.infinity);
+    final hi = List<double>.filled(classCount, -double.infinity);
+    final n = List<int>.filled(classCount, 0);
+    for (var i = 0; i < segmentCount; i++) {
+      if (inStudy[i] == 0) continue;
+      final v = values[i * keys.length + k];
+      if (v.isNaN) continue;
+      final c = classes[i];
+      if (v < lo[c]) lo[c] = v;
+      if (v > hi[c]) hi[c] = v;
+      n[c]++;
+    }
+    return [
+      for (var c = 0; c < classCount; c++)
+        (lo: n[c] == 0 ? 0.0 : lo[c], hi: n[c] == 0 ? 0.0 : hi[c], count: n[c]),
+    ];
+  }
+
+  /// Quantile class per segment for one key, over in-study segments.
+  /// Equal count per class — the convention the field reports in.
   Uint8List quantileClasses(String key) {
     final k = keys.indexOf(key);
     final out = Uint8List(segmentCount);
@@ -297,7 +335,7 @@ class AtlasData {
           hi = mid;
         }
       }
-      out[i] = math.min(4, (lo * 5) ~/ (vals.length + 1));
+      out[i] = math.min(classCount - 1, (lo * classCount) ~/ (vals.length + 1));
     }
     return out;
   }

@@ -430,6 +430,10 @@ class _PipelineScreenState extends State<PipelineScreen> {
           _check(out);
           final v = jsonDecode(out) as Map<String, dynamic>;
           final sum = (v['summary'] as Map<String, dynamic>?) ?? {};
+          // keep every cleaning action's position for the atlas: this payload
+          // is the only place they exist
+          writeCleaningMarks(
+              '${widget.params.docs}/studies/${studyIdOf(la, lo)}', out);
           final pv = await _parsePreviewBg(out, la, lo);
           setState(() {
             preview = pv;

@@ -234,6 +234,7 @@ fn induce_junctions(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut 
             osm_way_ids: way_ids,
             action: "junction_induced".into(),
             detail: format!("gap_m={d:.1}"),
+            at: Some((target_pos.x, target_pos.y)),
         });
         changed = true;
         net.rebuild_adj();
@@ -259,6 +260,7 @@ fn log_contract_drops(
             osm_way_ids: way_ids,
             action: "internal_edge_dropped".into(),
             detail: format!("len_m={len:.1} (self-loop after contraction)"),
+            at: None,
         });
     }
 }
@@ -288,6 +290,7 @@ fn remove_duplicates(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut
                     osm_way_ids: net.edges[i].way_ids.clone(),
                     action: "duplicate_removed".into(),
                     detail: format!("len_m={len:.1} kept_len_m={min_len:.1}"),
+                    at: net.edges[i].poly.first().map(|q| (q.x, q.y)),
                 });
                 net.edges[i].alive = false;
             }
@@ -388,6 +391,7 @@ fn heal_endpoints(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut Cl
             osm_way_ids: way_ids,
             action: "endpoint_healed".into(),
             detail: format!("gap_m={d:.1}"),
+            at: Some((net.verts[v].x, net.verts[v].y)),
         });
     }
     let dropped = net.contract(&map);
@@ -446,6 +450,7 @@ fn collapse_roundabouts(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &
                 osm_way_ids: way_ids,
                 action: "roundabout_collapsed".into(),
                 detail: format!("diameter_m={:.1} members={}", diam, members.len()),
+                at: Some((cx, cy)),
             });
         } else {
             sum.roundabouts_kept_large += 1;
@@ -454,6 +459,7 @@ fn collapse_roundabouts(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &
                 osm_way_ids: way_ids,
                 action: "roundabout_kept_large".into(),
                 detail: format!("diameter_m={:.1} > max {:.0}", diam, p.roundabout_max_d_m),
+                at: members.first().map(|&v| (net.verts[v].x, net.verts[v].y)),
             });
         }
     }
@@ -587,6 +593,7 @@ fn merge_twins(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut Clean
                 li,
                 lj
             ),
+            at: net.edges[i].poly.first().map(|q| (q.x, q.y)),
         });
         new_edges.push(Edge {
             a: net.edges[i].a,
@@ -656,6 +663,7 @@ fn remove_sliproads(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut 
                 osm_way_ids: net.edges[li].way_ids.clone(),
                 action: "slip_road_removed".into(),
                 detail: format!("len_m={:.0}", net.edges[li].len()),
+                at: net.edges[li].poly.first().map(|q| (q.x, q.y)),
             });
             net.edges[li].alive = false;
         }
@@ -680,6 +688,7 @@ fn trim_stubs(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut Cleani
                     osm_way_ids: net.edges[ei].way_ids.clone(),
                     action: "stub_trimmed".into(),
                     detail: format!("len_m={:.1}", net.edges[ei].len()),
+                    at: Some((net.verts[v].x, net.verts[v].y)),
                 });
                 net.edges[ei].alive = false;
                 removed = true;
@@ -740,6 +749,7 @@ fn consolidate_junctions(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: 
             osm_way_ids: vec![],
             action: "junction_consolidated".into(),
             detail: format!("members={}", members.len()),
+            at: Some((net.verts[rep].x, net.verts[rep].y)),
         });
     }
     let dropped = net.contract(&map);

@@ -141,6 +141,7 @@ pub fn apply_gates(
                     osm_way_ids: e.way_ids.clone(),
                     action: "gate_cut".into(),
                     detail: format!("snap_dist_m={:.1} at {:.6},{:.6}", d, glat, glon),
+                    at: Some((cut.x, cut.y)),
                 });
                 out.push(AppliedGate { lat: glat, lon: glon, applied: true });
             }
@@ -150,6 +151,7 @@ pub fn apply_gates(
                     osm_way_ids: vec![],
                     action: "gate_ignored_no_street_within_50m".into(),
                     detail: format!("{:.6},{:.6}", g.lat, g.lon),
+                    at: None, // nothing was changed, so there is nothing to mark
                 });
                 out.push(AppliedGate { lat: g.lat, lon: g.lon, applied: false });
             }

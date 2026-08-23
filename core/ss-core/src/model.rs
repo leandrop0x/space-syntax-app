@@ -184,6 +184,12 @@ pub struct LogRow {
     pub osm_way_ids: Vec<i64>,
     pub action: String,
     pub detail: String,
+    /// Where it happened, in projected metres. Skipped from the serialised log
+    /// (which is a CSV with a fixed shape) and unprojected by the caller, who
+    /// knows the zone. Without this an audit log can say what was changed but
+    /// never show it on a map — which is most of what makes cleaning arguable.
+    #[serde(skip)]
+    pub at: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]

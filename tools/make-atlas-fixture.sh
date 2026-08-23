@@ -57,6 +57,21 @@ n_in=sum(1 for s in segs if s['props'].get('in_study_area'))
 json.dump({'segments':segs,'radii':radii,'cleaning':{},
            'counts':{'in_study':n_in},'gates':[]}, open(f"{d}/engine_out.json",'w'))
 json.dump({'v':1,'lines':[s['coords'] for s in segs]}, open(f"{d}/raw_network.json",'w'))
+# the cleaning marks the engine recorded, plus dead ends read off the network
+import glob
+src=f"{d}/out/cleaning_marks.json"
+if os.path.exists(src):
+    cm=json.load(open(src))
+    # dead ends: endpoints appearing exactly once across the cleaned geometry
+    from collections import Counter
+    ends=Counter()
+    for s0 in segs:
+        for c in (s0['coords'][0], s0['coords'][-1]):
+            ends[(round(c[0],6), round(c[1],6))]+=1
+    cm['dead_ends']=[{'lon':k[0],'lat':k[1]} for k,v in ends.items() if v==1]
+    json.dump(cm, open(f"{d}/cleaning_marks.json",'w'))
+    print(f"  marks: {len(cm['marks'])}, dead ends: {len(cm['dead_ends'])}")
+
 json.dump([{'kind':'straighten','lat':14.4205,'lon':121.0198},
            {'kind':'gate','lat':14.4188,'lon':121.0215},
            {'kind':'link','lat':14.4212,'lon':121.0225,'lat2':14.4215,'lon2':121.0231},
@@ -64,4 +79,29 @@ json.dump([{'kind':'straighten','lat':14.4205,'lon':121.0198},
            {'kind':'extend','lat':14.4220,'lon':121.0205}], open(f"{d}/edits.json",'w'))
 print(f"  fixture: {len(segs)} segments, {n_in} in study, radii {radii}")
 PY
+# satellite tiles, so the dark underlay is actually exercised
+DIR="$DIR" python3 - <<'TILES'
+import math, os, urllib.request
+d=os.environ['DIR']; os.makedirs(f"{d}/tiles", exist_ok=True)
+lat, lon, half = 14.42, 121.02, 2600.0
+R=6378137.0; HALF=math.pi*R
+mx=lambda lo: math.radians(lo)*R
+my=lambda la: math.log(math.tan(math.pi/4+math.radians(la)/2))*R
+cx, cy = mx(lon), my(lat)
+got=0
+for z in (15, 16):
+    t=2*HALF/(1<<z); n=1<<z
+    for x in range(int((cx-half+HALF)//t), int((cx+half+HALF)//t)+1):
+        for y in range(int((HALF-(cy+half))//t), int((HALF-(cy-half))//t)+1):
+            if not (0<=x<n and 0<=y<n): continue
+            p=f"{d}/tiles/{z}-{x}-{y}.jpg"
+            if os.path.exists(p): got+=1; continue
+            url=(f"https://server.arcgisonline.com/ArcGIS/rest/services/"
+                 f"World_Imagery/MapServer/tile/{z}/{y}/{x}")
+            try:
+                r=urllib.request.Request(url, headers={'User-Agent':'SpaceSyntaxApp-fixture'})
+                open(p,'wb').write(urllib.request.urlopen(r, timeout=20).read()); got+=1
+            except Exception: pass
+print(f"  tiles: {got}")
+TILES
 echo "fixture ready in $DIR"

@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Feature and User Guide
 
-**Build 18 (1.0.0/18).** Updated 2026-08-23.
+**Build 19 (1.0.0/19).** Updated 2026-08-23.
 
 This app runs a full space syntax analysis on your phone: it downloads the
 street network around a point, repairs it, computes angular segment analysis
@@ -127,8 +127,10 @@ are your main roads, whether or not anyone designated them as such.
 means this street is easy to reach from everywhere else — it is central in the
 turning sense, not the distance sense.
 
-**Colours** run blue (low) through green and yellow to red (high), by quantile
-within your study area. Red is not "good" — it is "structurally central".
+**Colours** run the classic spectrum — violet lowest, then indigo, blue, green,
+yellow, orange, red highest — in seven classes holding an equal number of
+streets each. Red is not "good"; it is "structurally central". The printed atlas
+shows the value range each colour covers and how many streets are in it.
 
 **Radius chips** switch scale. A street can be red at 400 m and blue at 5 km:
 locally important, regionally peripheral. Comparing across radii is where the
@@ -317,9 +319,9 @@ All exports carry OpenStreetMap attribution under the Open Database License.
 - **Numbers are plausible, not yet validated.** Until the depthmapX checking
   rig runs, treat the values as internally consistent but unverified against
   the reference implementation.
-- **Builds 11–18 differ from builds 7–9** — the cleaning rules, the NAIN
+- **Builds 11–19 differ from builds 7–9** — the cleaning rules, the NAIN
   formula and the angular arithmetic all changed for the better. Re-run old
-  studies rather than comparing across builds. Builds 11 to 18 are
+  studies rather than comparing across builds. Builds 11 to 19 are
   comparable with each other.
 
 ---

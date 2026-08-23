@@ -218,13 +218,48 @@ fn stage_clean() -> Result<String, String> {
         .map(|g| serde_json::json!({"lat": g.lat, "lon": g.lon, "applied": g.applied}))
         .collect();
     let (lines, lprops) = network_coords(net, s.zone);
+
+    // Every cleaning action that has a place on the map, so the atlas can SHOW
+    // what the rules did rather than only counting it. The audit log has always
+    // recorded what changed; without positions a reader could never check it
+    // against the ground.
+    let marks: Vec<serde_json::Value> = s
+        .log
+        .iter()
+        .filter_map(|r| {
+            r.at.map(|(x, y)| {
+                let (lat, lon) = s.zone.unproject(ss_core::geo::Pt { x, y });
+                serde_json::json!({
+                    "kind": r.action,
+                    "rule": r.rule_id,
+                    "lat": lat,
+                    "lon": lon,
+                    "note": r.detail,
+                })
+            })
+        })
+        .collect();
+
+    // Dead ends the cleaning did NOT resolve. These are the honest residue: a
+    // real cul-de-sac looks identical to a street the data simply stopped
+    // drawing, and only someone who knows the ground can tell them apart.
+    let dead_ends: Vec<serde_json::Value> = (0..net.verts.len())
+        .filter(|&v| net.adj[v].len() == 1)
+        .map(|v| {
+            let (lat, lon) = s.zone.unproject(net.verts[v]);
+            serde_json::json!({"lat": lat, "lon": lon})
+        })
+        .collect();
+
     Ok(serde_json::json!({
         "stage": "clean",
         "summary": s.summary,
         "gates": gates_out,
-        "counts": {"edges": edges},
+        "counts": {"edges": edges, "dead_ends": dead_ends.len()},
         "network": lines,
         "network_props": lprops,
+        "marks": marks,
+        "dead_ends": dead_ends,
     })
     .to_string())
 }

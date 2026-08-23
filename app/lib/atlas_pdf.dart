@@ -26,7 +26,21 @@ import 'package:pdf/widgets.dart' as pw;
 import 'mercator.dart' as merc;
 import 'atlas_data.dart';
 
-const _rampHex = [0xFF2E55D4, 0xFF3FB3C6, 0xFF3FB566, 0xFFC9C83B, 0xFFE23B2B];
+/// The classic space syntax spectrum, lowest to highest: violet, indigo, blue,
+/// green, yellow, orange, red. Seven equal-count classes, which is how the
+/// field reports and how depthmapX prints, rather than the five the on-screen
+/// map uses. Values are chosen to hold their identity on a darkened aerial —
+/// pure yellow in particular disappears on a pale ground, so it is pulled down
+/// towards gold.
+const _rampHex = [
+  0xFF7E3FA8, // violet  - lowest
+  0xFF3B3FA8, // indigo
+  0xFF1E7FD4, // blue
+  0xFF1FA84C, // green
+  0xFFE8C020, // yellow
+  0xFFF07C1E, // orange
+  0xFFE01B24, // red     - highest
+];
 
 PdfColor _c(int argb) => PdfColor.fromInt(argb);
 
@@ -130,6 +144,19 @@ Future<String> _buildSync({
       edits = (jsonDecode(f.readAsStringSync()) as List).cast<Map<String, dynamic>>();
     }
   } catch (_) {}
+  // every automatic cleaning action that has a position, and the dead ends the
+  // rules did not resolve
+  var marks = <Map<String, dynamic>>[];
+  var deadEnds = <Map<String, dynamic>>[];
+  try {
+    final f = File('$studyDir/cleaning_marks.json');
+    if (f.existsSync()) {
+      final m = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+      marks = ((m['marks'] as List?) ?? const []).cast<Map<String, dynamic>>();
+      deadEnds =
+          ((m['dead_ends'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    }
+  } catch (_) {}
 
   // cover + as-mapped (when we kept it) + after-cleaning + one per measure/radius
   final totalPages =
@@ -195,6 +222,8 @@ Future<String> _buildSync({
             pw.SizedBox(width: 10),
             pw.Text(subject,
                 style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700)),
+            pw.Spacer(),
+            if (!raw) _editLegend(edits, marks, deadEnds.length),
           ]),
           pw.SizedBox(height: 5),
           pw.Expanded(
@@ -205,7 +234,9 @@ Future<String> _buildSync({
                 painter: (PdfGraphics g, PdfPoint size) => _paintNetwork(
                     g, size, res, tiles, font, siteLabel,
                     rawLines: raw ? rawLines : null,
-                    edits: raw ? const [] : edits),
+                    edits: raw ? const [] : edits,
+                    marks: raw ? const [] : marks,
+                    deadEnds: raw ? const [] : deadEnds),
                 child: pw.SizedBox.expand(),
               ),
             ),
@@ -226,10 +257,12 @@ Future<String> _buildSync({
   }
   transparencyPage(
       'Network after cleaning',
-      'The graph the analysis actually ran on. Markers show every manual '
-          'correction: triangle = extended, diagonal = straightened, circle with '
-          'line = link, open circle = unlink, square = gate. '
-          '${edits.isEmpty ? "No manual corrections were made." : "${edits.length} manual correction(s)."}',
+      'The graph the analysis actually ran on, with every cleaning action and '
+          'every manual correction marked - see the key. Dead ends include the '
+          'context network beyond the study radius, and are shown because a real '
+          'cul-de-sac and a street the data simply stopped drawing look identical '
+          'to the software. '
+          '${edits.isEmpty ? "No manual corrections were made." : "${edits.length} correction(s) in total."}',
       false);
 
   // ---- map pages: all NACH radii, then all NAIN (owner ruling) ----
@@ -237,6 +270,7 @@ Future<String> _buildSync({
     for (final radius in res.radii) {
       final key = '${measure}_R$radius';
       final classes = res.quantileClasses(key);
+      final ranges = res.classRanges(key);
       final myPage = pageNo++;
       doc.addPage(pw.Page(
         pageTheme: _theme(const pw.EdgeInsets.fromLTRB(24, 20, 24, 14)),
@@ -251,7 +285,7 @@ Future<String> _buildSync({
                 pw.Text(subject,
                     style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700)),
                 pw.Spacer(),
-                _legend(),
+                _legend(ranges),
               ]),
               pw.SizedBox(height: 5),
               pw.Expanded(
@@ -311,11 +345,256 @@ pw.Widget _footer(String text, int page, int total) => pw.Row(
       ],
     );
 
-pw.Widget _legend() => pw.Row(children: [
-      pw.Text('low ', style: const pw.TextStyle(fontSize: 8)),
-      for (final h in _rampHex) pw.Container(width: 17, height: 7, color: _c(h)),
-      pw.Text(' high', style: const pw.TextStyle(fontSize: 8)),
+/// Legend for a measure page: one swatch per class with the value range it
+/// covers, highest first — the order the eye looks for the foreground network.
+///
+/// Ranges matter. "low to high" tells a reader nothing about whether the red
+/// streets are marginally ahead or in a different league; the numbers do.
+pw.Widget _legend(List<({double lo, double hi, int count})> ranges) {
+  String fmt(double v) => v.abs() >= 100
+      ? v.toStringAsFixed(0)
+      : v.abs() >= 10
+          ? v.toStringAsFixed(2)
+          : v.toStringAsFixed(3);
+  final shown = [
+    for (var c = ranges.length - 1; c >= 0; c--)
+      if (ranges[c].count > 0) (c, ranges[c]),
+  ];
+  if (shown.isEmpty) {
+    return pw.Row(children: [
+      pw.Text('low ', style: const pw.TextStyle(fontSize: 7.5)),
+      for (final h in _rampHex)
+        pw.Container(width: 13, height: 6, color: _c(h)),
+      pw.Text(' high', style: const pw.TextStyle(fontSize: 7.5)),
     ]);
+  }
+  return pw.Container(
+    padding: const pw.EdgeInsets.fromLTRB(6, 4, 6, 4),
+    decoration: pw.BoxDecoration(
+      color: _c(0xFF101418),
+      borderRadius: pw.BorderRadius.circular(2),
+    ),
+    child: pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      mainAxisSize: pw.MainAxisSize.min,
+      children: [
+        pw.Text('Quantiles - equal count per class',
+            style: pw.TextStyle(
+                fontSize: 6.5,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColors.grey300)),
+        pw.SizedBox(height: 2),
+        for (final (c, r) in shown)
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(bottom: 1),
+            child: pw.Row(children: [
+              pw.Container(width: 16, height: 7, color: _c(_rampHex[c])),
+              pw.SizedBox(width: 4),
+              pw.Text('${fmt(r.lo)} - ${fmt(r.hi)}',
+                  style: const pw.TextStyle(
+                      fontSize: 7, color: PdfColors.white)),
+              pw.SizedBox(width: 4),
+              pw.Text('${r.count}',
+                  style: const pw.TextStyle(
+                      fontSize: 6, color: PdfColors.grey500)),
+            ]),
+          ),
+      ],
+    ),
+  );
+}
+
+
+/// Key for the cleaned-network page, drawing the SAME glyphs the map draws.
+/// A legend that redraws its symbols by hand is a legend that eventually lies.
+pw.Widget _editLegend(List<Map<String, dynamic>> edits,
+    List<Map<String, dynamic>> marks, int deadEnds) {
+  // ordered as the reader meets them: repairs, then removals, then residue
+  const rows = [
+    ('junction_induced', 'T-junction repaired'),
+    ('endpoint_healed', 'Gap healed'),
+    ('extend', 'Extended by hand'),
+    ('straighten', 'Kink straightened'),
+    ('link', 'Linked by hand'),
+    ('unlink', 'Unlinked (crossing, not a junction)'),
+    ('gate', 'Gated (movement severed)'),
+    ('duplicate_removed', 'Duplicate line removed'),
+    ('stub_trimmed', 'Stub trimmed'),
+    ('slip_road_removed', 'Slip road removed'),
+    ('twins_merged', 'Dual carriageway merged'),
+    ('roundabout_collapsed', 'Roundabout collapsed'),
+    ('junction_consolidated', 'Junction cluster merged'),
+    ('dead_end', 'Dead end left as found'),
+  ];
+  final counts = <String, int>{};
+  for (final e in edits) {
+    final k = (e['kind'] ?? '').toString();
+    counts[k] = (counts[k] ?? 0) + 1;
+  }
+  for (final m in marks) {
+    var k = (m['kind'] ?? '').toString();
+    if (k == 'gate_cut') k = 'gate';
+    counts[k] = (counts[k] ?? 0) + 1;
+  }
+  if (deadEnds > 0) counts['dead_end'] = deadEnds;
+  // only what this study actually contains: a key full of absent symbols is
+  // harder to read than a short one
+  final present = [for (final (k, l) in rows) if (counts[k] != null) (k, l)];
+  if (present.isEmpty) return pw.SizedBox();
+  return pw.Container(
+    padding: const pw.EdgeInsets.fromLTRB(7, 5, 7, 5),
+    decoration: pw.BoxDecoration(
+      color: _c(0xFF0B0E12),
+      borderRadius: pw.BorderRadius.circular(2),
+    ),
+    child: pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      mainAxisSize: pw.MainAxisSize.min,
+      children: [
+        pw.Text('What the cleaning did',
+            style: pw.TextStyle(
+                fontSize: 7, fontWeight: pw.FontWeight.bold,
+                color: PdfColors.white)),
+        pw.SizedBox(height: 2.5),
+        for (final (kind, label) in present)
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(bottom: 1.2),
+            child: pw.Row(children: [
+              pw.SizedBox(
+                width: 13,
+                height: 10,
+                child: pw.CustomPaint(
+                  painter: (PdfGraphics g, PdfPoint sz) => _editGlyph(
+                      g, kind, sz.x / 2, sz.y / 2, null, null, null, null,
+                      legend: true),
+                ),
+              ),
+              pw.SizedBox(width: 3),
+              pw.Text('$label  ${counts[kind]}',
+                  style: const pw.TextStyle(
+                      fontSize: 6.3, color: PdfColors.white)),
+            ]),
+          ),
+      ],
+    ),
+  );
+}
+
+
+/// Colour by what the action did, not by which rule did it:
+///   green  joined or repaired      blue  separated
+///   orange closed                  pink  removed
+///   white  left unresolved (a dead end nothing could fix)
+PdfColor _editColor(String kind) => switch (kind) {
+      'unlink' => _c(0xFF3FA9F5),
+      'gate' || 'gate_cut' => _c(0xFFFF9F1C),
+      'duplicate_removed' ||
+      'stub_trimmed' ||
+      'slip_road_removed' ||
+      'twins_merged' =>
+        _c(0xFFFF5FA2),
+      'roundabout_collapsed' || 'junction_consolidated' => _c(0xFFC792EA),
+      'dead_end' => _c(0xFF9AA6B2),
+      _ => _c(0xFF4CE07A),
+    };
+
+/// One correction marker. `res`/`px`/`py` are only needed for a link, which is
+/// the one kind that spans two points.
+void _editGlyph(PdfGraphics g, String kind, double x, double y,
+    Map<String, dynamic>? e, AtlasData? res,
+    double Function(double)? px, double Function(double)? py,
+    {bool legend = false, bool small = false}) {
+  // Sized to be findable on an A4 sheet holding thousands of streets. At the
+  // first size (2.5-3 pt) a correction was invisible at print scale, which
+  // defeats the point of a page whose whole job is to show what was changed.
+  // Automatic actions run to hundreds on a real study, so they are drawn
+  // smaller than the analyst's own corrections. The page should read as
+  // "the rules touched all of this, and I decided these few".
+  final residue = kind == 'dead_end';
+  final r = legend
+      ? 4.5
+      : residue
+          ? 2.6
+          : small
+              ? 4.0
+              : 9.0;
+  // halo first, so the marker reads over network lines of any colour
+  g.setStrokeColor(_c(0xFF0B0E12));
+  g.setLineWidth(legend ? 3.0 : (residue ? 1.4 : (small ? 2.4 : 5.4)));
+  _editPath(g, kind, x, y, r, e, res, px, py);
+  g.strokePath();
+  g.setStrokeColor(_editColor(kind));
+  g.setLineWidth(legend ? 1.4 : (residue ? 0.55 : (small ? 1.0 : 2.6)));
+  _editPath(g, kind, x, y, r, e, res, px, py);
+  g.strokePath();
+}
+
+void _editPath(PdfGraphics g, String kind, double x, double y, double r,
+    Map<String, dynamic>? e, AtlasData? res,
+    double Function(double)? px, double Function(double)? py) {
+  switch (kind) {
+    case 'link':
+      final lat2 = (e?['lat2'] as num?)?.toDouble();
+      final lon2 = (e?['lon2'] as num?)?.toDouble();
+      if (lat2 != null && lon2 != null && res != null && px != null && py != null) {
+        final q = res.mercLocal(lat2, lon2);
+        g.moveTo(x, y);
+        g.lineTo(px(q.dx), py(q.dy));
+      }
+      g.drawEllipse(x, y, r * 0.5, r * 0.5);
+    case 'extend':
+      // an arrow: the street carries on the way it was heading
+      g.moveTo(x - r, y - r);
+      g.lineTo(x + r, y);
+      g.lineTo(x - r, y + r);
+      g.closePath();
+    case 'straighten':
+      // a kink replaced by a straight line
+      g.moveTo(x - r, y + r * 0.7);
+      g.lineTo(x, y - r * 0.2);
+      g.lineTo(x + r, y - r * 0.7);
+    case 'unlink':
+      g.drawEllipse(x, y, r, r);
+    case 'gate':
+    case 'gate_cut':
+      g.drawRect(x - r * 0.8, y - r * 0.8, r * 1.6, r * 1.6);
+    case 'junction_induced':
+    case 'endpoint_healed':
+      // a repaired join: two short arms meeting
+      g.moveTo(x - r, y);
+      g.lineTo(x + r, y);
+      g.moveTo(x, y - r);
+      g.lineTo(x, y + r);
+    case 'duplicate_removed':
+    case 'slip_road_removed':
+    case 'twins_merged':
+      // something taken away: a cross
+      g.moveTo(x - r * 0.7, y - r * 0.7);
+      g.lineTo(x + r * 0.7, y + r * 0.7);
+      g.moveTo(x - r * 0.7, y + r * 0.7);
+      g.lineTo(x + r * 0.7, y - r * 0.7);
+    case 'stub_trimmed':
+      // a trimmed dangle: a short stroke with a bar across its end
+      g.moveTo(x - r, y);
+      g.lineTo(x + r * 0.3, y);
+      g.moveTo(x + r * 0.3, y - r * 0.7);
+      g.lineTo(x + r * 0.3, y + r * 0.7);
+    case 'roundabout_collapsed':
+    case 'junction_consolidated':
+      g.drawEllipse(x, y, r * 0.85, r * 0.85);
+      g.moveTo(x - r * 0.35, y);
+      g.lineTo(x + r * 0.35, y);
+    case 'dead_end':
+      // the residue: a diamond, deliberately unlike every repair shape
+      g.moveTo(x, y - r * 0.8);
+      g.lineTo(x + r * 0.8, y);
+      g.lineTo(x, y + r * 0.8);
+      g.lineTo(x - r * 0.8, y);
+      g.closePath();
+    default:
+      g.drawEllipse(x, y, r * 0.6, r * 0.6);
+  }
+}
 
 /// Pull the cached satellite tiles covering the study area. They are already
 /// on disk from viewing the study, so the atlas needs no network.
@@ -379,13 +658,19 @@ List<_Tile> _loadTiles(String tilesDir, AtlasData res, PdfDocument doc) {
 void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
     List<_Tile> tiles, PdfFont font, String siteLabel,
     {List<List<List<double>>>? rawLines,
-    List<Map<String, dynamic>> edits = const []}) {
+    List<Map<String, dynamic>> edits = const [],
+    List<Map<String, dynamic>> marks = const [],
+    List<Map<String, dynamic>> deadEnds = const []}) {
   final b = res.bounds;
   if (b.width <= 0 || b.height <= 0) return;
   g.saveContext();
   g.drawRect(0, 0, size.x, size.y);
   g.clipPath();
-  g.setFillColor(PdfColors.white);
+  // A dark cartographic ground, whether or not there is imagery. The spectrum
+  // is the point of the page and it does not survive on white: yellow and pale
+  // green vanish and everything else loses its separation. Printed space syntax
+  // maps are drawn on a dark ground for exactly this reason.
+  g.setFillColor(_c(0xFF0E1116));
   g.drawRect(0, 0, size.x, size.y);
   g.fillPath();
 
@@ -398,7 +683,7 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
 
   if (tiles.isNotEmpty) {
     g.saveContext();
-    g.setGraphicState(const PdfGraphicState(opacity: 0.32));
+    g.setGraphicState(const PdfGraphicState(opacity: 0.45));
     for (final t in tiles) {
       final x0 = px(t.mx0 - res.pinMx);
       final y1 = py(t.myTop - res.pinMy);
@@ -412,7 +697,7 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
   if (rawLines != null) {
     // as mapped: one weight, no measure colouring — this page is about
     // geometry, not results
-    g.setStrokeColor(PdfColors.blueGrey700);
+    g.setStrokeColor(_c(0xFFA8B6C4));
     g.setLineWidth(0.5);
     for (final ln in rawLines) {
       if (ln.length < 2) continue;
@@ -429,60 +714,46 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
       g.strokePath();
     }
   } else {
-    g.setStrokeColor(PdfColors.grey500);
+    g.setStrokeColor(_c(0xFF5A646E));
     g.setLineWidth(0.35);
     for (var i = 0; i < res.segmentCount; i++) {
       if (res.inStudy[i] == 1) continue;
       _poly(g, res, i, px, py);
       g.strokePath();
     }
-    g.setStrokeColor(PdfColors.blueGrey800);
+    g.setStrokeColor(_c(0xFFE2EAF2));
     g.setLineWidth(0.55);
     for (var i = 0; i < res.segmentCount; i++) {
       if (res.inStudy[i] == 0) continue;
       _poly(g, res, i, px, py);
       g.strokePath();
     }
-    // corrections, each in its own shape so the page is readable in grey scale
+    // Everything the cleaning did, drawn by the same code the legend draws, so
+    // the key on the page can never disagree with the marks on the map.
+    //
+    // Order matters: the residue first and faintest, then what the rules did,
+    // then what the analyst did by hand. A reader should be able to separate
+    // "the software decided this" from "a person decided this" at a glance.
+    for (final d in deadEnds) {
+      final lat = (d['lat'] as num?)?.toDouble(), lon = (d['lon'] as num?)?.toDouble();
+      if (lat == null || lon == null) continue;
+      final p = res.mercLocal(lat, lon);
+      _editGlyph(g, 'dead_end', px(p.dx), py(p.dy), null, null, null, null,
+          small: true);
+    }
+    for (final m in marks) {
+      final lat = (m['lat'] as num?)?.toDouble(), lon = (m['lon'] as num?)?.toDouble();
+      if (lat == null || lon == null) continue;
+      final p = res.mercLocal(lat, lon);
+      _editGlyph(g, (m['kind'] ?? '').toString(), px(p.dx), py(p.dy),
+          null, null, null, null, small: true);
+    }
     for (final e in edits) {
       final lat = (e['lat'] as num?)?.toDouble(), lon = (e['lon'] as num?)?.toDouble();
       if (lat == null || lon == null) continue;
       final p = res.mercLocal(lat, lon);
-      final (x, y) = (px(p.dx), py(p.dy));
-      final kind = (e['kind'] ?? '').toString();
-      g.setLineWidth(1.0);
-      switch (kind) {
-        case 'link':
-          g.setStrokeColor(PdfColors.green800);
-          final lat2 = (e['lat2'] as num?)?.toDouble();
-          final lon2 = (e['lon2'] as num?)?.toDouble();
-          if (lat2 != null && lon2 != null) {
-            final q = res.mercLocal(lat2, lon2);
-            g.moveTo(x, y);
-            g.lineTo(px(q.dx), py(q.dy));
-            g.strokePath();
-          }
-          _ring(g, x, y, 2.2);
-        case 'extend':
-          g.setStrokeColor(PdfColors.green800);
-          g.moveTo(x - 3, y - 3);
-          g.lineTo(x + 3, y);
-          g.lineTo(x - 3, y + 3);
-          g.closePath();
-          g.strokePath();
-        case 'straighten':
-          g.setStrokeColor(PdfColors.green800);
-          g.moveTo(x - 3, y + 3);
-          g.lineTo(x + 3, y - 3);
-          g.strokePath();
-        case 'unlink':
-          g.setStrokeColor(PdfColors.blue700);
-          _ring(g, x, y, 3.0);
-        case 'gate':
-          g.setStrokeColor(PdfColors.orange800);
-          g.drawRect(x - 2.5, y - 2.5, 5, 5);
-          g.strokePath();
-      }
+      _editGlyph(g, (e['kind'] ?? '').toString(), px(p.dx), py(p.dy),
+          e, res, px, py);
     }
   }
 
@@ -492,11 +763,6 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
   g.restoreContext();
 }
 
-void _ring(PdfGraphics g, double x, double y, double r) {
-  g.drawEllipse(x, y, r, r);
-  g.strokePath();
-}
-
 void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
     Uint8List classes, List<_Tile> tiles, PdfFont font, String siteLabel) {
   final b = res.bounds;
@@ -504,7 +770,11 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
   g.saveContext();
   g.drawRect(0, 0, size.x, size.y);
   g.clipPath();
-  g.setFillColor(PdfColors.white);
+  // A dark cartographic ground, whether or not there is imagery. The spectrum
+  // is the point of the page and it does not survive on white: yellow and pale
+  // green vanish and everything else loses its separation. Printed space syntax
+  // maps are drawn on a dark ground for exactly this reason.
+  g.setFillColor(_c(0xFF0E1116));
   g.drawRect(0, 0, size.x, size.y);
   g.fillPath();
 
@@ -518,7 +788,12 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
   // Satellite underlay, faded back so the network reads over it.
   if (tiles.isNotEmpty) {
     g.saveContext();
-    g.setGraphicState(const PdfGraphicState(opacity: 0.32));
+    // Imagery at full strength, then knocked back with a black wash. Fading the
+    // photo towards WHITE (which is what a low opacity over a white page does)
+    // leaves a pale ground that yellow and green cannot survive on. Darkening
+    // instead gives the spectrum something to sit against, which is why every
+    // published space syntax map is drawn on a dark ground.
+    g.setGraphicState(const PdfGraphicState(opacity: 0.45));
     for (final t in tiles) {
       final x0 = px(t.mx0 - res.pinMx);
       final y1 = py(t.myTop - res.pinMy);
@@ -530,16 +805,17 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
   }
 
   // context first (pale), then classes ascending so high values sit on top
-  g.setStrokeColor(PdfColors.grey500);
-  g.setLineWidth(0.4);
+  g.setStrokeColor(_c(0xFF5A646E));
+  g.setLineWidth(0.35);
   for (var i = 0; i < res.segmentCount; i++) {
     if (res.inStudy[i] == 1) continue;
     _poly(g, res, i, px, py);
     g.strokePath();
   }
-  for (var klass = 0; klass < 5; klass++) {
+  for (var klass = 0; klass < _rampHex.length; klass++) {
     g.setStrokeColor(_c(_rampHex[klass]));
-    g.setLineWidth(0.6 + klass * 0.3);
+    // weight rises with class so the foreground network carries at print size
+    g.setLineWidth(0.45 + klass * 0.28);
     for (var i = 0; i < res.segmentCount; i++) {
       if (res.inStudy[i] == 0 || classes[i] != klass) continue;
       _poly(g, res, i, px, py);

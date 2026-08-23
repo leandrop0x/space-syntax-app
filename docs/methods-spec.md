@@ -275,7 +275,20 @@ of the gates-on/off comparison.
 
 ### 6.6 Audit log (R6.5)
 
-Every applied rule writes one row to `cleaning_log.csv`: `rule_id, osm_way_ids, action, parameter_values, geometry_wkt_before, geometry_wkt_after`. Summary counts per rule (N roundabouts collapsed, km of twins merged, N stubs trimmed, N unlinks recorded) are stored in the manifest and shown in the app's "Network cleanup" screen. **No silent removals**: edges absorbed as self-loops during contractions (roundabout rings, median connectors, consolidation casualties) are logged as `internal_edge_dropped` under the rule that caused them, and counted (`internal_edges_dropped`, `internal_length_dropped_m`) in the manifest.
+Every applied rule writes one row to `cleaning_log.csv`: `rule_id, osm_way_ids, action, parameter_values, geometry_wkt_before, geometry_wkt_after`.
+
+**Every row also records WHERE it happened.** A log that says *what* changed but
+not *where* can be counted and not checked, which for a method whose results
+depend on its cleaning is the difference between a claim and evidence. Positions
+are carried through to `cleaning_marks.json` (engine and CLI alike) and drawn on
+the atlas's cleaned-network page, so a reader can put any rule's action against
+the ground. Rules that act on no single point — self-loops absorbed during a
+contraction — record none rather than inventing one.
+
+**Unresolved dead ends are reported, not hidden.** The same file lists every
+degree-1 vertex left after cleaning. A genuine cul-de-sac and a street the data
+simply stopped drawing are indistinguishable to any rule, so the residue is
+published for the analyst to judge rather than silently trimmed. Summary counts per rule (N roundabouts collapsed, km of twins merged, N stubs trimmed, N unlinks recorded) are stored in the manifest and shown in the app's "Network cleanup" screen. **No silent removals**: edges absorbed as self-loops during contractions (roundabout rings, median connectors, consolidation casualties) are logged as `internal_edge_dropped` under the rule that caused them, and counted (`internal_edges_dropped`, `internal_length_dropped_m`) in the manifest.
 
 ## 8.5 Route tracing and angular depth (R8.5)
 

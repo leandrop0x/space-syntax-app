@@ -206,6 +206,31 @@ fn main() {
             export::write_geojson(&outdir.join("results_vehicular.geojson"), &res.segs, &res.analysis, &res.in_study, res.zone, "vehicular").unwrap();
             export::write_summary(&outdir.join("summary_stats.csv"), &res.analysis, &res.in_study).unwrap();
             export::write_cleaning_log(&outdir.join("cleaning_log.csv"), &res.log).unwrap();
+            // Positions for every cleaning action, so the atlas (and the
+            // checking rig) can show WHERE the rules acted, not just how often.
+            {
+                let marks: Vec<serde_json::Value> = res
+                    .log
+                    .iter()
+                    .filter_map(|r| {
+                        r.at.map(|(x, y)| {
+                            let (la, lo) = res.zone.unproject(ss_core::geo::Pt { x, y });
+                            serde_json::json!({
+                                "kind": r.action, "rule": r.rule_id,
+                                "lat": la, "lon": lo, "note": r.detail,
+                            })
+                        })
+                    })
+                    .collect();
+                std::fs::write(
+                    outdir.join("cleaning_marks.json"),
+                    serde_json::to_string(&serde_json::json!({
+                        "v": 1, "marks": marks, "dead_ends": []
+                    }))
+                    .unwrap(),
+                )
+                .unwrap();
+            }
             export::write_manifest(
                 &outdir.join("manifest.json"),
                 &cfg.params,

@@ -19,7 +19,18 @@ import '../mercator.dart' as merc;
 import '../models.dart';
 import '../tiles.dart';
 
-const _ramp = [Color(0xFF2E55D4), Color(0xFF3FB3C6), Color(0xFF3FB566), Color(0xFFC9C83B), Color(0xFFE23B2B)];
+/// The classic space syntax spectrum, lowest to highest. Seven equal-count
+/// classes, matching the printed atlas exactly — a colour has to mean the same
+/// thing on screen as it does on the page.
+const _ramp = [
+  Color(0xFF7E3FA8), // violet - lowest
+  Color(0xFF3B3FA8), // indigo
+  Color(0xFF1E7FD4), // blue
+  Color(0xFF1FA84C), // green
+  Color(0xFFE8C020), // yellow
+  Color(0xFFF07C1E), // orange
+  Color(0xFFE01B24), // red    - highest
+];
 const _bg = Color(0xFF0C1015);
 const _surface = Color(0xFF161B22);
 const _border = Color(0xFF232A33);
@@ -1227,7 +1238,9 @@ class _NetworkPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..color = d == null
               ? const Color(0xFF2A323C)
-              : _ramp[((d / (maxD == 0 ? 1 : maxD)) * 4).clamp(0, 4).round()];
+              : _ramp[((d / (maxD == 0 ? 1 : maxD)) * (_ramp.length - 1))
+                  .clamp(0, _ramp.length - 1)
+                  .round()];
         final path = Path();
         for (var j = 0; j < s.pts.length; j++) {
           final p = fit.toCanvas(s.pts[j]);
@@ -1240,10 +1253,10 @@ class _NetworkPainter extends CustomPainter {
         canvas.drawPath(path, paint);
       }
     } else
-    for (var klass = 0; klass < 5; klass++) {
+    for (var klass = 0; klass < _ramp.length; klass++) {
       final paint = Paint()
         ..color = _ramp[klass]
-        ..strokeWidth = (1.0 + klass * 0.45) / z
+        ..strokeWidth = (0.9 + klass * 0.32) / z
         ..strokeCap = StrokeCap.round
         ..style = PaintingStyle.stroke;
       // With the filter on, everything below the threshold stays visible but

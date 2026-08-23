@@ -121,7 +121,11 @@ class StudyResults {
     );
   }
 
-  /// Quantile class 0..4 for a segment under measure+radius, among in-study segs.
+  /// Number of colour classes, matching the atlas so a printed page and the
+  /// screen never disagree about what a colour means.
+  static const classCount = 7;
+
+  /// Quantile class for a segment under measure+radius, among in-study segs.
   List<int> quantileClasses(String key) {
     final vals = <double>[];
     for (final s in segments) {
@@ -139,7 +143,7 @@ class StudyResults {
           hi = mid;
         }
       }
-      return math.min(4, (lo * 5) ~/ (vals.length + 1));
+      return math.min(classCount - 1, (lo * classCount) ~/ (vals.length + 1));
     }
     return [for (final s in segments) classOf(s.values[key] ?? 0)];
   }
