@@ -507,3 +507,57 @@ session. So the Organizer route is the only one, and it needs an unlocked
 desktop. Owner action: log in / unlock, then say go.
 NOTE build 11 (already on TestFlight) contains everything EXCEPT the Atlas
 PDF, so field testing is not blocked by this.
+
+---
+
+## 0b. ORACLE RIG — STATE AS OF 2026-08-23
+
+**Built and working.** `tools/oracle-run.sh <extract.json> <lat> <lon> <study_m> [radius]`
+runs this engine and depthmapXcli v0.9.1 on the SAME segment map and applies the
+methods-spec §12.2 acceptance test. depthmapXcli lives at `~/.local/bin`
+(macos_arm64, sha256 070ffa04c923508cd101ff349a56632b8bffc7a4d59ae5ac735cb9e5f48e4704).
+
+### Current verdict, 40-segment lattice at Rn
+
+| measure | result |
+|---|---|
+| NC | **PASS** — exact integer match, all segments |
+| TD | **PASS** — max relative error 0.0 |
+| CH | **FAIL** — max rel err 0.44, Spearman 0.946 |
+
+### What is known about the CH divergence
+
+depthmapX keeps ONE parent per node (`segmtulip.cpp:412`) and credits choice by
+walking back from every leaf with a `choicecovered` flag: a shortest-path TREE,
+where a tie gives one route the whole journey. `analyze.rs` uses Brandes with
+sigma path counts and splits credit between tied routes. Hence ours are
+fractional (121.0, 124.25) and depthmapX's are integers (84, 87).
+
+Choice accumulates across roots in salalib and is written by a SECOND loop over
+`cursor` (line 672), summing `audittrail[cursor][r][0].choice + [1].choice`.
+Counting each node once along the leaf walks is equivalent to "number of reached
+nodes strictly below this one in the tree".
+
+### Two attempts that did NOT work (do not repeat blindly)
+
+1. Single-parent tree + subtree counting, crediting both states of a segment:
+   integers, but ~2.6x too large; Spearman fell to 0.865.
+2. As above but crediting only the segment's best approach: Spearman 0.869.
+
+Both are WORSE than the current Brandes code (0.946), so `analyze.rs` was left
+as it is. The counting rule is right; what does not yet match is the TREE — that
+is, salalib's traversal order and direction semantics.
+
+### What the fix actually requires
+
+A faithful port of salalib's traversal, not a patch to the accumulation:
+- bucketed bins indexed by tulip bin (`bins[currentbin]`), popped from the BACK
+  (`bins[currentbin].back()`), so ties resolve by `SegmentData` ordering, not by
+  our binary heap's ordering;
+- salalib's direction semantics (`dir = (lineindex.dir == 1) ? 0 : 1`, root
+  seeded with dir 0 meaning "both ways");
+- the per-radius `coverage`/`uncovered` bitmask that decides which nodes a given
+  radius reaches, rather than filtering afterwards on metric distance.
+
+Fixing this changes every CH and therefore every NACH the app has produced.
+Owner approved that consequence on 2026-08-23 ("we need to align w the oracle").
