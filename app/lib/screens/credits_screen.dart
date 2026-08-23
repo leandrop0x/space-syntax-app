@@ -48,12 +48,16 @@ const _sections = <(String, String, List<_Credit>)>[
     'Software lineage',
     'Open source this app learns from and validates against',
     [
+      _Credit('Tasos Varoudis',
+          'Maintainer of depthmapX since 2011 and copyright holder on the majority of salalib - including segmtulip.cpp, the file this engine\'s radius-bounded traversal is a port of. UCL Depthmap was an academic program that had stopped; he took it on, opened it up and has kept it alive for fifteen years. Every number this app reports is checked against his work, and without it there would be nothing to check against.'),
+      _Credit('Petros Koutsolampros & Christian Sailer',
+          'The modern depthmapX: the refactor that made salalib legible, and depthmapXcli - the command-line build this app\'s validation rig runs as its oracle.'),
       _Credit('depthmapX / salalib',
-          'The numerical oracle this engine mirrors and is validated against (depthmapXcli). Born as UCL Depthmap by Alasdair Turner ((c) 2000-2010 UCL); open-sourced and maintained as depthmapX by Tasos Varoudis (2011-), with Petros Koutsolampros, Christian Sailer and contributors at UCL Space Group. GPLv3.'),
+          'Born as UCL Depthmap by Alasdair Turner ((c) 2000-2010 University College London); open-sourced and maintained as depthmapX by Tasos Varoudis ((c) 2011-) with Petros Koutsolampros, Christian Sailer and contributors at the UCL Space Syntax Laboratory. GPLv3, github.com/SpaceGroupUCL/depthmapX.'),
       _Credit('QGIS Space Syntax Toolkit',
           'SpaceGroupUCL/qgisSpaceSyntaxToolkit - Jorge Gil and contributors; RCL cleaner and network segmenter by Ioanna Kolovou (Space Syntax Ltd). The duplicate-removal and endpoint-healing rules follow its cleaner.'),
       _Credit('This app\'s engine',
-          'An independent Rust implementation of tulip-1024 angular segment analysis on OpenStreetMap road-centre lines, written to mirror depthmapX conventions. Every cleanup action is logged in the exported bundle.'),
+          'A Rust implementation of tulip-1024 angular segment analysis on OpenStreetMap road-centre lines. Its traversal follows salalib\'s: same bucket queue, same per-radius coverage mask, same tie-breaks - because matching the field\'s published numbers means computing the same thing, not something defensible. Every cleanup action is logged in the exported bundle.'),
     ],
   ),
   (
