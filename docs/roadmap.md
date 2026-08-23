@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Roadmap
 
-**Where we go from here.** Updated 2026-08-22, after build 15.
+**Where we go from here.** Updated 2026-08-23, after build 17.
 Each row says what it is in plain English, why it matters, and what it costs.
 
 ---
@@ -10,7 +10,11 @@ Each row says what it is in plain English, why it matters, and what it costs.
 R8 (PDF atlas), R5 (library: rename, first-run pin screen, thumbnails, list toggle, sorting),
 R6 (foreground network filter), R10 (bundles across devices), R14 (crash resilience and resume),
 R15 (all 1,027 map cells now published) and R18 (straighten tool and the before/after transparency
-pages) are **done** and have moved to the punchlist. What follows is what is left.
+pages) are **done** and have moved to the punchlist. R10 went further than planned: pins, study
+settings, names and corrections now sync automatically across the owner's own devices, so moving a
+bundle by hand is only needed when the results themselves have to travel.
+
+What follows is what is left.
 
 ---
 
@@ -40,6 +44,7 @@ pages) are **done** and have moved to the punchlist. What follows is what is lef
 | # | Work | Plain English | Why it matters | Effort |
 |---|---|---|---|---|
 | R9 | **Open cleanly in QGIS and depthmapX** (issues #14, #23) | Column names and files that other space syntax software recognises, with ready-made map styling. | Makes our output citable and droppable into anyone else's pipeline instead of a private format. | Small |
+| R19 | **Studies shared with other people** (issue #26 remainder) | Sync reaches the owner's own devices through iCloud. Reaching *other people's* devices is a different mechanism: iCloud's private database does not cross Apple IDs. | Needed once staff run studies of their own — most naturally alongside the checking rig, when results start moving between people rather than between your devices. | Medium |
 | R11 | **Comparison screen** (issue #15) | Two studies side by side with a statistic, not just a visual flip — gates on vs off, pedestrian vs vehicular. | This is the shape of your Alabang gated-exclusion study. | Medium |
 
 ## Tier 4 — Research and infrastructure

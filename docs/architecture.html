@@ -165,7 +165,7 @@
 <div class="wrap">
 
 <header>
-  <p class="eyebrow">SpaceSyntaxApp · Rust engine · Flutter iOS</p>
+  <p class="eyebrow">SpaceSyntaxApp · build 17 · Rust engine · Flutter iOS</p>
   <h1>Space Syntax App Architecture</h1>
   <p class="lede">A shared Rust engine does the mathematics; a Flutter shell does everything a phone is good at. Between them sits a deliberately narrow C boundary — nine functions, JSON in and JSON out — that is checked on every release.</p>
 </header>
@@ -212,7 +212,7 @@
   <!-- ============ app layer ============ -->
   <rect x="236" y="60" width="596" height="196" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/>
   <text x="252" y="84" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="14" fill="currentColor">iOS app · Flutter / Dart</text>
-  <text x="252" y="100" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="var(--muted)">~6,500 lines</text>
+  <text x="252" y="100" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="var(--muted)">~8,100 lines</text>
 
   <text x="252" y="126" font-family="IBM Plex Mono, monospace" font-size="10" letter-spacing="1.2" fill="var(--muted)">SCREENS</text>
   <g font-family="IBM Plex Mono, monospace" font-size="10.5" fill="currentColor">
@@ -226,27 +226,38 @@
 
   <text x="252" y="184" font-family="IBM Plex Mono, monospace" font-size="10" letter-spacing="1.2" fill="var(--muted)">SERVICES</text>
   <g font-family="IBM Plex Mono, monospace" font-size="10.5" fill="currentColor">
-    <rect x="252" y="192" width="82" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="262" y="209">engine</text>
-    <rect x="342" y="192" width="72" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="352" y="209">tiles</text>
-    <rect x="422" y="192" width="86" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="432" y="209">regions</text>
-    <rect x="516" y="192" width="78" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="526" y="209">atlas</text>
-    <rect x="602" y="192" width="82" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="612" y="209">transfer</text>
-    <rect x="692" y="192" width="82" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="702" y="209">budget</text>
+    <rect x="252" y="192" width="76" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="260" y="209">engine</text>
+    <rect x="334" y="192" width="76" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="342" y="209">tiles</text>
+    <rect x="416" y="192" width="76" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="424" y="209">regions</text>
+    <rect x="498" y="192" width="76" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="506" y="209">atlas</text>
+    <rect x="580" y="192" width="76" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="588" y="209">budget</text>
+    <rect x="662" y="192" width="76" height="26" rx="2" fill="none" stroke="var(--rule)"/><text x="670" y="209">transfer</text>
+    <rect x="744" y="192" width="76" height="26" rx="2" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="752" y="209" fill="var(--accent)">cloud</text>
   </g>
   <text x="252" y="238" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)">All heavy JSON parsing runs in background isolates — the UI thread never blocks.</text>
 
   <!-- ============ storage ============ -->
-  <text x="860" y="42" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.4" fill="var(--muted)">DEVICE STORAGE</text>
+  <text x="860" y="42" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.4" fill="var(--muted)">PER STUDY, ON DEVICE</text>
   <g font-family="IBM Plex Mono, monospace" font-size="11" fill="currentColor">
-    <rect x="860" y="72" width="160" height="38" rx="3" fill="none" stroke="currentColor"/><text x="872" y="96">studies/</text>
-    <rect x="860" y="118" width="160" height="38" rx="3" fill="none" stroke="currentColor"/><text x="872" y="142">regions/</text>
-    <rect x="860" y="164" width="160" height="38" rx="3" fill="none" stroke="currentColor"/><text x="872" y="188">tiles/</text>
-    <rect x="860" y="210" width="160" height="38" rx="3" fill="none" stroke="currentColor"/><text x="872" y="234">export_latest/</text>
+    <rect x="860" y="72" width="160" height="38" rx="3" fill="none" stroke="currentColor"/><text x="872" y="96">engine_out.json</text>
+    <rect x="860" y="118" width="160" height="38" rx="3" fill="none" stroke="var(--accent)"/><text x="872" y="136" fill="var(--accent)">atlas.bin</text><text x="872" y="149" font-family="IBM Plex Sans, sans-serif" font-size="9" fill="var(--muted)">3 MB, what the atlas draws</text>
+    <rect x="860" y="164" width="160" height="38" rx="3" fill="none" stroke="var(--accent)"/><text x="872" y="182" fill="var(--accent)">thumb.json</text><text x="872" y="195" font-family="IBM Plex Sans, sans-serif" font-size="9" fill="var(--muted)">15 KB, the library card</text>
+    <rect x="860" y="210" width="160" height="38" rx="3" fill="none" stroke="currentColor"/><text x="872" y="228">raw_network</text><text x="872" y="241" font-family="IBM Plex Sans, sans-serif" font-size="9" fill="var(--muted)">the before-picture</text>
   </g>
   <path d="M 832 158 L 856 158" stroke="currentColor" stroke-width="1.1" fill="none" marker-end="url(#ar)"/>
   <path d="M 856 176 L 832 176" stroke="currentColor" stroke-width="1.1" fill="none" marker-end="url(#ar)"/>
-  <text x="838" y="266" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="var(--muted)">results, corrections,</text>
-  <text x="838" y="280" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="var(--muted)">checkpoints, imagery</text>
+  <text x="862" y="266" font-family="IBM Plex Sans, sans-serif" font-size="10" fill="var(--muted)">Sidecars exist so neither the</text>
+  <text x="862" y="278" font-family="IBM Plex Sans, sans-serif" font-size="10" fill="var(--muted)">library nor the atlas reopens</text>
+  <text x="862" y="290" font-family="IBM Plex Sans, sans-serif" font-size="10" fill="var(--muted)">the 28 MB payload.</text>
+
+  <rect x="860" y="310" width="160" height="56" rx="3" fill="none" stroke="var(--accent)" stroke-dasharray="4 3"/>
+  <text x="872" y="330" font-family="Space Grotesk, sans-serif" font-weight="500" font-size="12" fill="var(--accent)">Your other devices</text>
+  <text x="872" y="345" font-family="IBM Plex Sans, sans-serif" font-size="10" fill="var(--muted)">pins, settings, names,</text>
+  <text x="872" y="357" font-family="IBM Plex Sans, sans-serif" font-size="10" fill="var(--muted)">corrections — ~2 KB each</text>
+  <path d="M 832 209 L 846 209 L 846 338 L 856 338" stroke="var(--accent)" stroke-width="1.2" fill="none" stroke-dasharray="4 3" marker-end="url(#ar2)"/>
+  <path d="M 856 326 L 846 326" stroke="var(--accent)" stroke-width="1.2" fill="none" stroke-dasharray="4 3" marker-end="url(#ar2)"/>
+  <text x="872" y="382" font-family="IBM Plex Sans, sans-serif" font-size="10" fill="var(--muted)">iCloud key-value store.</text>
+  <text x="872" y="394" font-family="IBM Plex Sans, sans-serif" font-size="10" fill="var(--muted)">Results never travel.</text>
 
   <!-- ============ FFI boundary ============ -->
   <path d="M 534 256 L 534 292" stroke="var(--accent)" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
@@ -267,19 +278,20 @@
 
   <rect x="236" y="396" width="596" height="176" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/>
   <text x="252" y="420" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="14" fill="currentColor">Engine · Rust ss-core</text>
-  <text x="252" y="436" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="var(--muted)">~5,000 lines · 20 tests · no platform code</text>
+  <text x="252" y="436" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="var(--muted)">~5,100 lines · 23 tests · no platform code</text>
 
   <g font-family="IBM Plex Mono, monospace" font-size="10.5" fill="currentColor">
-    <rect x="252" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="262" y="468">osm</text>
-    <rect x="366" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="376" y="468">graph</text>
-    <rect x="480" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="490" y="468">clean</text>
-    <rect x="594" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="604" y="468">edits</text>
-    <rect x="708" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="718" y="468">segment</text>
+    <rect x="252" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="262" y="468">lib</text>
+    <rect x="366" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="376" y="468">osm</text>
+    <rect x="480" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="490" y="468">graph</text>
+    <rect x="594" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="604" y="468">clean</text>
+    <rect x="708" y="450" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="718" y="468">edits</text>
 
     <rect x="252" y="486" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="262" y="504">analyze</text>
     <rect x="366" y="486" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="376" y="504">geo</text>
     <rect x="480" y="486" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="490" y="504">export</text>
     <rect x="594" y="486" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="604" y="504">model</text>
+    <rect x="708" y="486" width="106" height="28" rx="2" fill="none" stroke="var(--rule)"/><text x="718" y="504">segment</text>
   </g>
   <text x="252" y="540" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)">Tulip-1024 angular traversal · chunked by origin · per-thread accumulators</text>
   <text x="252" y="556" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)">All measurement in UTM; the map's own projection is display only.</text>
@@ -363,8 +375,9 @@
   <text x="496" y="172" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--s4)" text-anchor="end">resume</text>
 
   <text x="536" y="262" font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)">sub-steps: segment map · angular traversal · finalise choice</text>
+  <path d="M 930 128 L 930 176" stroke="var(--accent)" stroke-width="1.2" fill="none" stroke-dasharray="4 3" marker-end="url(#ar3)" color="var(--accent)"/>
 </svg>
-<figcaption>Stages are separate so a change to the network does not force a re-analysis. If iOS kills the app during the long stage, the checkpoint is what the next run picks up from, rather than starting over. The size of a study is estimated against the device's real memory headroom before anything is downloaded.</figcaption>
+<figcaption>Once results exist, the small files the library and the atlas read are written once, off the UI thread &mdash; so neither ever reopens the payload. Stages are separate so a change to the network does not force a re-analysis. If iOS kills the app during the long stage, the checkpoint is what the next run picks up from, rather than starting over. The size of a study is estimated against the device's real memory headroom before anything is downloaded.</figcaption>
 </figure>
 
 <h2>Where the code lives</h2>
@@ -376,15 +389,19 @@
   </thead>
   <tbody>
     <tr><td class="mod">ss-core/clean</td><td class="num">747</td><td>Duplicate removal, induced T-junctions, endpoint healing, and the opt-in simplification rules</td></tr>
+    <tr><td class="mod">ss-core/edits</td><td class="num">594</td><td>Manual corrections: link, extend, unlink, gate, straighten — applied in two ordered phases</td></tr>
     <tr><td class="mod">ss-core/analyze</td><td class="num">564</td><td>Tulip-1024 traversal, choice and depth accumulation, route tracing, angular depth</td></tr>
-    <tr><td class="mod">ss-core/edits</td><td class="num">441</td><td>Manual corrections: link, extend, unlink, gate — applied in two ordered phases</td></tr>
     <tr><td class="mod">ss-core/geo</td><td class="num">379</td><td>UTM projection chosen per study, verified worldwide to sub-millimetre round trip</td></tr>
     <tr><td class="mod">ss-core/graph</td><td class="num">338</td><td>Shared-node topology; grade separation preserved, never planarised</td></tr>
     <tr><td class="mod">ss-ffi</td><td class="num">736</td><td>Session state, JSON marshalling, panic trapping, checkpoint read and write</td></tr>
-    <tr><td class="mod">app/results_screen</td><td class="num">1,212</td><td>The map: measures, radii, gates, routes, depth, sharing</td></tr>
-    <tr><td class="mod">app/pipeline</td><td class="num">998</td><td>Stage orchestration, progress, milestone saves, headless re-runs</td></tr>
-    <tr><td class="mod">app/inspector_screen</td><td class="num">811</td><td>The cleanup editor and its correction tools</td></tr>
-    <tr><td class="mod">app/atlas_pdf</td><td class="num">453</td><td>Vector atlas: one map per measure and radius, built off the UI thread</td></tr>
+    <tr><td class="mod">app/results_screen</td><td class="num">1,381</td><td>The map: measures, radii, gates, routes, depth, the foreground-network filter, sharing</td></tr>
+    <tr><td class="mod">app/pipeline</td><td class="num">1,055</td><td>Stage orchestration, progress, milestone saves, sidecar generation, headless re-runs</td></tr>
+    <tr><td class="mod">app/inspector_screen</td><td class="num">827</td><td>The cleanup editor and its five correction tools</td></tr>
+    <tr><td class="mod">app/studies_screen</td><td class="num">712</td><td>The library: thumbnail grid, sorting, transfer, and cloud reconciliation</td></tr>
+    <tr><td class="mod">app/atlas_pdf</td><td class="num">659</td><td>Vector atlas: before/after pages then one map per measure and radius, built off the UI thread</td></tr>
+    <tr><td class="mod">app/atlas_data</td><td class="num">304</td><td>Flat typed arrays for the atlas, and the sidecar that keeps export off the payload</td></tr>
+    <tr><td class="mod">app/thumbnail</td><td class="num">271</td><td>The library sketch and the retained as-mapped network</td></tr>
+    <tr><td class="mod">app/cloud_sync</td><td class="num">224</td><td>Pins and corrections across the owner's own devices; last writer wins, never deletes</td></tr>
   </tbody>
 </table>
 
@@ -410,6 +427,14 @@
   <div class="card">
     <h3>Memory is budgeted before it is spent</h3>
     <p>The app asks iOS how much it may still allocate, estimates the study from segments and radii, and tells you the risk. You decide whether to proceed — milestone saves make an interrupted run recoverable.</p>
+  </div>
+  <div class="card">
+    <h3>Derived files, not re-derivation</h3>
+    <p>A study payload is 25&ndash;100&nbsp;MB, and parsing one costs a transient 345&nbsp;MB. The library and the atlas both used to pay that. Now each study carries a 3&nbsp;MB sidecar written once at save time, and neither ever opens the payload again.</p>
+  </div>
+  <div class="card">
+    <h3>Sync what describes, not what results</h3>
+    <p>A pin, its settings and every correction come to about two kilobytes &mdash; enough to reconstruct the study anywhere. Results are large and reproducible, so they stay on the device that computed them. Syncing adds and updates; it never deletes.</p>
   </div>
   <div class="card">
     <h3>The oracle stays outside</h3>

@@ -233,10 +233,39 @@ each writes an audit-log row:
   way it was heading — the manual counterpart of R5.2 and of momepy's
   `extend_lines`. Travel is capped at `extend_max` (Table 2); if nothing lies
   along that bearing the edit is logged as failed rather than guessing.
+- **`straighten` (R-STRAIGHTEN)** — replace a street's interior geometry with
+  the straight line between its endpoints, removing a drafting kink OSM drew
+  that the ground does not have.
+
+  This is a measurement correction, not tidying. Departure bearings are sampled
+  up to 15 m in from each end (§S5), so a false kink within that distance of a
+  junction changes the turning cost of every route through it — and turning
+  cost is the quantity this method measures. Endpoints are shared vertices and
+  are **never moved**: topology is untouched and only the shape between them is
+  redrawn.
+
+  **Guard.** The edit is refused when the street genuinely curves. The test is
+  the furthest departure of the interior from the straight chord: a drafting
+  kink is a small excursion on an otherwise straight line, whereas a real curve
+  leaves its chord by a large fraction of its own length. The limit is
+  `straighten_max_dev` (Table 2) — 15% of the chord, capped at 10 m — above
+  which the edit is logged as failed. Straightening a genuine bend would invent
+  geometry rather than repair it, and every roundabout arc and sweeping curve
+  sits far outside the limit.
+
+  The audit row records the deviation removed and the turning it changed, so a
+  reviewer can see the magnitude of every straightening, not merely that one
+  happened.
+
+  **Note the asymmetry with automatic cleaning (§6.4):** interstitial-node
+  merging deliberately *preserves* polyline geometry and never straightens,
+  because an automatic rule cannot tell a drafting artefact from a real bend.
+  Only the analyst may make that judgement, and only explicitly and on the
+  record.
 - **`gate` (R-GATE)** — sever a street at a point (guardhouse, resident-only
   exit), as §6.5.
 
-**Ordering is load-bearing.** Structural corrections (link/unlink) apply
+**Ordering is load-bearing.** Structural corrections (link/unlink/extend/straighten) apply
 BEFORE the largest-connected-component filter, so a manual link can rescue a
 fragment the automatic rules stranded — you cannot reconnect what has already
 been deleted. Gates apply AFTER it, so an area deliberately cut off (a gated
@@ -316,6 +345,7 @@ which exceeded an iPad's budget in the field and lost the run.
 | Trim dangling ends shorter than X m | "Remove axial stubs less than …%" (segment-map conversion) | depthmapX uses % of line length on axial maps; we use metres on RCL — record both in manifest |
 | Crossings without a junction stay disconnected | Unlink (manual, in depthmapX UI) | Automatic here, from OSM levels |
 | Place a gate (sever a street by hand) | Unlink (manual, in depthmapX UI) | §6.5; audited as R-GATE |
+| Straighten a mis-drawn street | (no equivalent — edit the source geometry) | §6.7; audited as R-STRAIGHTEN |
 | Merge twinned carriageways | — (GIS pre-processing practice) | Kolovou et al. 2017 |
 | Simplify roundabouts | — (GIS pre-processing practice) | Kolovou et al. 2017 |
 | Remove duplicate slip roads | — (GIS pre-processing practice) | Kolovou et al. 2017 |
@@ -328,6 +358,7 @@ which exceeded an iPad's budget in the field and lost the run.
 | `preset` | conservative | — | §6.x |
 | `induce_junction_r` | 12 | m | R5.2 (30° bearing guard) |
 | `extend_max` | 150 | m | R-EXTEND |
+| `straighten_max_dev` | min(0.15 x chord, 10) | m | R-STRAIGHTEN |
 | `buffer_factor` | 2.0 | × radius | S1 |
 | `snap_tolerance` | 0.5 | m | R5.3 |
 | `roundabout_max_d` | 80 | m | R6.1 |
