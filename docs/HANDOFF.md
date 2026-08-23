@@ -538,7 +538,38 @@ Choice accumulates across roots in salalib and is written by a SECOND loop over
 Counting each node once along the leaf walks is equivalent to "number of reached
 nodes strictly below this one in the tree".
 
-### Two attempts that did NOT work (do not repeat blindly)
+### 2026-08-23 later: the gate PASSES on a tree
+
+`tools/fixtures-tee.json` (a spine with two stubs, five straight segments, no
+cycles) is **ACCEPTED** — NC, TD and CH all exact. The lattices, which have
+cycles, still fail CH at Spearman ~0.987.
+
+That localises the whole remaining problem: **where there is only one route
+between two streets we match depthmapX exactly. The difference is entirely in
+which route is credited when alternatives exist.** Totals are conserved (9680 vs
+9640 on the irregular lattice, 0.4%), and 22 of 60 segments already agree.
+
+### Three hypotheses tested and REJECTED (do not repeat)
+
+1. **Per-direction trees** — tracking each segment once per direction of
+   approach and summing: Spearman fell to 0.935 and magnitudes inflated ~2.6x.
+   Counting over SEGMENTS is right.
+2. **Insertion-order tie-breaking** — adding a sequence number so full ties are
+   settled oldest-first, matching `insert_sorted` + `back()`: *no change at all*.
+3. **Far-end vs centre distance for queue order** — salalib carries
+   `metricdepth` to a segment's far end (`+ seglength`) while testing radius at
+   its centre (`+ seglength * 0.5`). Implemented both separately: *no change at
+   all* on these fixtures (all-90-degree turns, equal steps). Kept anyway, as it
+   is faithful to the source and will matter where turns are not right angles.
+
+That two tie-break changes moved nothing is itself evidence: **the residue is
+probably not tie-breaking**. Suspect instead the angular quantisation, which
+provably differs at some angles — ours is `floor((theta/90) * 256.5) / 256`,
+salalib's is `floor(angle_units * bins * 0.5)`. At 90 degrees both give 256, so
+every fixture built so far cannot see the difference. **Next step: a fixture with
+non-right-angle junctions**, which would expose it if it is real.
+
+### Two earlier attempts that did NOT work
 
 1. Single-parent tree + subtree counting, crediting both states of a segment:
    integers, but ~2.6x too large; Spearman fell to 0.865.

@@ -65,7 +65,16 @@ fn seg_of(state: usize) -> usize {
 
 struct Sssp {
     dist_ang: Vec<f64>,
+    /// Distance to a segment's CENTRE. This is what the radius test uses --
+    /// salalib tests `metricdepth + seglength * 0.5` (segmtulip.cpp:453).
     dist_met: Vec<f64>,
+    /// Distance to a segment's FAR END, which is what salalib carries in
+    /// `metricdepth` and orders its queue by: it seeds the root at
+    /// `0.5 * rootseglength` and adds the WHOLE length of each segment stepped
+    /// into (`metricdepth + seglength`, line 466). The two agree on a network of
+    /// equal-length segments and diverge on a real one, which is why ties were
+    /// being allocated differently even though depths matched exactly.
+    dist_far: Vec<f64>,
     sigma: Vec<f64>,
     preds: Vec<Vec<usize>>,
     /// The ONE predecessor depthmapX would keep: least turning, and among
@@ -82,6 +91,7 @@ fn sssp(g: &SegGraph, origin: usize) -> Sssp {
     let ns = g.segs.len() * 2;
     let mut dist_ang = vec![f64::INFINITY; ns];
     let mut dist_met = vec![f64::INFINITY; ns];
+    let mut dist_far = vec![f64::INFINITY; ns];
     let mut sigma = vec![0.0; ns];
     let mut preds: Vec<Vec<usize>> = vec![Vec::new(); ns];
     let mut parent: Vec<usize> = vec![usize::MAX; ns];
@@ -95,6 +105,7 @@ fn sssp(g: &SegGraph, origin: usize) -> Sssp {
         for c in &g.conns[origin][end] {
             let st = c.seg * 2 + c.end as usize;
             let met = g.segs[origin].len / 2.0 + g.segs[c.seg].len / 2.0;
+            let far = g.segs[origin].len / 2.0 + g.segs[c.seg].len;
             if c.ang < dist_ang[st] - EPS || (c.ang <= dist_ang[st] + EPS && met < dist_met[st]) {
                 if c.ang < dist_ang[st] - EPS {
                     sigma[st] = 1.0;
@@ -104,8 +115,9 @@ fn sssp(g: &SegGraph, origin: usize) -> Sssp {
                 }
                 dist_ang[st] = dist_ang[st].min(c.ang);
                 dist_met[st] = dist_met[st].min(met);
+                dist_far[st] = dist_far[st].min(far);
                 seq += 1;
-                heap.push(QItem { ang: c.ang, met, seq, state: st });
+                heap.push(QItem { ang: c.ang, met: far, seq, state: st });
             } else if (c.ang - dist_ang[st]).abs() <= EPS {
                 sigma[st] += 1.0;
             }
@@ -131,14 +143,16 @@ fn sssp(g: &SegGraph, origin: usize) -> Sssp {
             }
             let na = dist_ang[state] + c.ang;
             let nm = dist_met[state] + g.segs[s].len / 2.0 + g.segs[c.seg].len / 2.0;
+            let nf = dist_far[state] + g.segs[c.seg].len;
             if na < dist_ang[st] - EPS {
                 dist_ang[st] = na;
                 dist_met[st] = nm;
+                dist_far[st] = nf;
                 sigma[st] = sigma[state];
                 preds[st] = vec![state];
                 parent[st] = state;
                 seq += 1;
-                heap.push(QItem { ang: na, met: nm, seq, state: st });
+                heap.push(QItem { ang: na, met: nf, seq, state: st });
             } else if (na - dist_ang[st]).abs() <= EPS {
                 sigma[st] += sigma[state];
                 preds[st].push(state);
@@ -153,7 +167,7 @@ fn sssp(g: &SegGraph, origin: usize) -> Sssp {
             }
         }
     }
-    Sssp { dist_ang, dist_met, sigma, preds, parent, order }
+    Sssp { dist_ang, dist_met, dist_far, sigma, preds, parent, order }
 }
 
 /// Per-thread accumulator: memory stays O(threads x radii x segments), never
@@ -204,6 +218,7 @@ pub fn run_origin_range(g: &SegGraph, radii: &[f64], start: usize, end: usize) -
             // segment-level (ang, met, total sigma over min-ang states)
             let mut seg_ang = vec![f64::INFINITY; n];
             let mut seg_met = vec![f64::INFINITY; n];
+            let mut seg_far = vec![f64::INFINITY; n];
             let mut seg_sigma = vec![0.0; n];
             // the state each segment is best reached by, which carries the
             // parent depthmapX would have kept
@@ -216,13 +231,16 @@ pub fn run_origin_range(g: &SegGraph, radii: &[f64], start: usize, end: usize) -
                 if sp.dist_ang[st] < seg_ang[s] - EPS {
                     seg_ang[s] = sp.dist_ang[st];
                     seg_met[s] = sp.dist_met[st];
+                    seg_far[s] = sp.dist_far[st];
                     seg_sigma[s] = sp.sigma[st];
                     seg_state[s] = st;
                 } else if (sp.dist_ang[st] - seg_ang[s]).abs() <= EPS {
-                    if sp.dist_met[st] < seg_met[s] {
-                        seg_met[s] = sp.dist_met[st];
+                    // tie on turning: pick the approach depthmapX settled first
+                    if sp.dist_far[st] < seg_far[s] {
+                        seg_far[s] = sp.dist_far[st];
                         seg_state[s] = st;
                     }
+                    seg_met[s] = seg_met[s].min(sp.dist_met[st]);
                     seg_sigma[s] += sp.sigma[st];
                 }
             }
@@ -235,7 +253,7 @@ pub fn run_origin_range(g: &SegGraph, radii: &[f64], start: usize, end: usize) -
                 seg_ang[a]
                     .partial_cmp(&seg_ang[b])
                     .unwrap()
-                    .then(seg_met[a].partial_cmp(&seg_met[b]).unwrap())
+                    .then(seg_far[a].partial_cmp(&seg_far[b]).unwrap())
                     .then(a.cmp(&b))
             });
 
