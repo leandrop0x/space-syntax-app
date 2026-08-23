@@ -549,6 +549,36 @@ between two streets we match depthmapX exactly. The difference is entirely in
 which route is credited when alternatives exist.** Totals are conserved (9680 vs
 9640 on the irregular lattice, 0.4%), and 22 of 60 segments already agree.
 
+### Real-network run, 2026-08-23 (Alabang, 5,137 segments)
+
+Numbers, with both sides on chord geometry (`ss-cli --straight`):
+
+| measure | result on 4,987 matched real segments |
+|---|---|
+| TD | Spearman **0.999969**, max rel err 3.2% |
+| CH | Spearman **0.963** |
+| NC | fails: ours counts 5,137 segments, depthmapX 5,000 |
+
+**Do not read those as validation.** The comparison is polluted, and the
+pollution is now fully explained. Flattening our polylines to chords destroys
+information that the real network carries:
+
+- **105 endpoint-pairs are shared by two segments each** — streets that bow
+  apart in reality become coincident lines once flattened, and depthmapX dedupes
+  them.
+- **30 segments are closed loops** — a loop flattened to its chord has zero
+  length and vanishes.
+
+5137 − 105 − 30 = 5002 against depthmapX's 5000. The gap is accounted for.
+
+**So `--straight` is the wrong way to compare on real data.** The right way is
+the opposite: adopt depthmapX's own segment definition for the rig run by
+SPLITTING our polylines at every bend, so both sides hold identical straight
+segments and identical topology. That needs `segment::build` to split at every
+vertex rather than at degree != 2 (spec R7.1), and the interstitial-node merge
+disabled, both under the rig flag only. Until then, exact real-world validation
+is not available — only the straight synthetic fixtures are conclusive.
+
 ### Three hypotheses tested and REJECTED (do not repeat)
 
 1. **Per-direction trees** — tracking each segment once per direction of

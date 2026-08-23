@@ -148,6 +148,12 @@ fn main() {
                     .unwrap_or_default(),
                 params: Default::default(),
             };
+            // --straight: analyse chords, matching the geometry the oracle rig
+            // hands depthmapX. Validation only; never how the app runs.
+            if args.contains_key("straight") {
+                cfg.params.oracle_straight = true;
+                println!("oracle mode: segments analysed as straight chords");
+            }
             if args.contains_key("include-private") {
                 cfg.params.include_private_roads = true;
             }
@@ -285,7 +291,7 @@ fn main() {
             );
         }
         _ => {
-            eprintln!("usage:\n  ss-cli fetch --lat L --lon L --radius-m R --out extract.json\n  ss-cli run --extract extract.json --lat L --lon L --study-m S [--radii 400,800,...] [--rn] [--include-private] [--render-radius 2000] --out dir");
+            eprintln!("usage:\n  ss-cli fetch --lat L --lon L --radius-m R --out extract.json\n  ss-cli run --extract extract.json --lat L --lon L --study-m S [--radii 400,800,...] [--rn] [--straight] [--include-private] [--render-radius 2000] --out dir");
             std::process::exit(2);
         }
     }

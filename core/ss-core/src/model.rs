@@ -146,6 +146,19 @@ pub struct Params {
     pub node_consolidate_r_m: f64,
     pub rn_cap_m: f64,
     pub include_private_roads: bool,
+    /// ORACLE RIG ONLY. Replace every segment's polyline with the straight line
+    /// between its endpoints before analysis.
+    ///
+    /// depthmapX's segment map is made of straight runs, so the DXF handed to it
+    /// carries chords. On a real network almost half of our segments are bent
+    /// (2,422 of 5,137 in Alabang), and comparing our polyline bearings against
+    /// its chord bearings compares two different networks -- every measure
+    /// diverges, including ones that match exactly on straight fixtures.
+    ///
+    /// With this set, both sides analyse the same geometry and the comparison
+    /// means something. It is NEVER set by the app: spec R7.1 keeps polyline
+    /// geometry because that is what angular cost should be measured on.
+    pub oracle_straight: bool,
     pub tulip_bins: u32,
     pub ruleset_version: String,
 }
@@ -171,6 +184,7 @@ impl Default for Params {
             node_consolidate_r_m: 12.0,
             rn_cap_m: 20_000.0,
             include_private_roads: false,
+            oracle_straight: false,
             tulip_bins: 1024,
             ruleset_version: "1.0-draft".to_string(),
         }

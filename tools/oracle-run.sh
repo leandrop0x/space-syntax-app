@@ -17,8 +17,12 @@ echo "oracle: $("$DMX" -v 2>&1 | head -1)"
 
 echo "=== 1/3  our engine ==="
 RN=""; [ "$RADIUS" = "n" ] && RN="--rn"
+# Both sides must see the SAME geometry. depthmapX receives chords, so the
+# engine analyses chords too -- otherwise a real network compares polyline
+# bearings against straight-line ones and every measure diverges.
+STRAIGHT="--straight"
 "$ROOT/core/target/release/ss-cli" run --extract "$EXTRACT" \
-  --lat "$LAT" --lon "$LON" --study-m "$STUDY" $RN --out "$WORK/ours" \
+  --lat "$LAT" --lon "$LON" --study-m "$STUDY" $RN $STRAIGHT --out "$WORK/ours" \
   | grep -E "network|dxf|NOTE"
 
 echo "=== 2/3  depthmapX on the same segment map ==="
