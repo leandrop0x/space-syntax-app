@@ -206,6 +206,20 @@ fn main() {
             export::write_geojson(&outdir.join("results_vehicular.geojson"), &res.segs, &res.analysis, &res.in_study, res.zone, "vehicular").unwrap();
             export::write_summary(&outdir.join("summary_stats.csv"), &res.analysis, &res.in_study).unwrap();
             export::write_cleaning_log(&outdir.join("cleaning_log.csv"), &res.log).unwrap();
+            // Segment map as DXF for the depthmapX oracle rig (spec 12.1).
+            match export::write_dxf(&outdir.join("segments.dxf"), &res.segs) {
+                Ok((n, bent)) => {
+                    println!("dxf: {n} segments -> segments.dxf");
+                    if bent > 0 {
+                        println!(
+                            "  NOTE: {bent} segments are not straight. depthmapX splits a \
+                             polyline at every bend, so an exact comparison is only possible \
+                             on a network whose segments are straight (spec R7.1 vs depthmapX)."
+                        );
+                    }
+                }
+                Err(e) => eprintln!("dxf export failed: {e}"),
+            }
             // Positions for every cleaning action, so the atlas (and the
             // checking rig) can show WHERE the rules acted, not just how often.
             {

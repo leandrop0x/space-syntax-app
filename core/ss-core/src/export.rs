@@ -163,6 +163,49 @@ pub fn write_svg(
     fs::write(path, s)
 }
 
+/// Write the segment map as DXF LINE entities, in the study's own projected
+/// metres, for hand-off to depthmapX (methods spec 12.1).
+///
+/// One LINE per segment, drawn between its endpoints. That matters: depthmapX's
+/// segment map is made of STRAIGHT runs and it splits a polyline at every bend,
+/// creating a segment and a node that this engine does not have (spec R7.1
+/// keeps a polyline between junctions as one segment). So the two definitions
+/// coincide only where segments are already straight, which is why this writes
+/// chords and why `bent` is reported back: a fixture with bent segments cannot
+/// give an exact comparison, and the rig must say so rather than quietly
+/// produce a mismatch that looks like an arithmetic error.
+///
+/// Returns (segments written, segments whose geometry is not straight).
+pub fn write_dxf(path: &Path, segs: &[crate::segment::Segment]) -> std::io::Result<(usize, usize)> {
+    use std::io::Write;
+    let mut f = std::fs::File::create(path)?;
+    writeln!(f, "0\nSECTION\n2\nENTITIES")?;
+    let mut bent = 0usize;
+    for s in segs {
+        let a = s.poly[0];
+        let b = s.poly[s.poly.len() - 1];
+        // how far the interior wanders from the chord it will be exported as
+        if s.poly.len() > 2 {
+            let chord = a.dist(&b);
+            let mut dev: f64 = 0.0;
+            for q in &s.poly[1..s.poly.len() - 1] {
+                let (d, _, _, _) = crate::geo::project_to_polyline(*q, &[a, b]);
+                dev = dev.max(d);
+            }
+            if dev > 0.05 && chord > 1e-6 {
+                bent += 1;
+            }
+        }
+        writeln!(
+            f,
+            "0\nLINE\n8\n0\n10\n{:.6}\n20\n{:.6}\n30\n0.0\n11\n{:.6}\n21\n{:.6}\n31\n0.0",
+            a.x, a.y, b.x, b.y
+        )?;
+    }
+    writeln!(f, "0\nENDSEC\n0\nEOF")?;
+    Ok((segs.len(), bent))
+}
+
 pub fn write_summary(path: &Path, out: &AnalysisOutput, in_study: &[bool]) -> std::io::Result<()> {
     let mut s = String::from("radius,segments,mean_NACH,max_NACH,mean_NAIN,max_NAIN\n");
     for rr in &out.per_radius {
