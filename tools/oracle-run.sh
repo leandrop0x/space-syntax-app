@@ -16,13 +16,18 @@ DMX=$(command -v depthmapXcli || echo "$HOME/.local/bin/depthmapXcli")
 echo "oracle: $("$DMX" -v 2>&1 | head -1)"
 
 echo "=== 1/3  our engine ==="
-RN=""; [ "$RADIUS" = "n" ] && RN="--rn"
+# Ask the engine for exactly the radius under test. Without this it fell back to
+# its default radius set and the rig looked for a column that was never computed.
+# arrays, not strings: zsh does not word-split an unquoted parameter, so
+# RADII="--radii 100" would arrive as ONE argv entry and be silently ignored
+EXTRA=()
+if [ "$RADIUS" = "n" ]; then EXTRA=(--rn); else EXTRA=(--radii "$RADIUS"); fi
 # Both sides must see the SAME geometry. depthmapX receives chords, so the
 # engine analyses chords too -- otherwise a real network compares polyline
 # bearings against straight-line ones and every measure diverges.
 STRAIGHT="--straight"
 "$ROOT/core/target/release/ss-cli" run --extract "$EXTRACT" \
-  --lat "$LAT" --lon "$LON" --study-m "$STUDY" $RN $STRAIGHT --out "$WORK/ours" \
+  --lat "$LAT" --lon "$LON" --study-m "$STUDY" "${EXTRA[@]}" $STRAIGHT --out "$WORK/ours" \
   | grep -E "network|dxf|NOTE"
 
 echo "=== 2/3  depthmapX on the same segment map ==="

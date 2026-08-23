@@ -13,7 +13,7 @@ Acceptance, from methods-spec 12.2:
   CH   max relative error <= 1e-4, Spearman = 1.0
 A tie-break divergence is fixed in the engine, never by relaxing this.
 """
-import csv, math, sys
+import csv, math, re, sys
 
 TOL = 1e-4
 
@@ -36,32 +36,47 @@ def key(x1, y1, x2, y2):
 def match(ours, oracle, tol=0.05):
     """Pair segments by geometry, tolerating the last centimetre.
 
-    Both sides print coordinates through a CSV and disagree in the final digit
-    for the same point (1596107.72 vs .73). Exact keys therefore miss real
-    pairs, while rounding coarsely merges distinct ones -- at 0.1 m, 2,712
-    segments collided. So bucket at 2 cm and confirm with a real distance.
+    Both sides print coordinates through a CSV, at whatever precision each
+    happens to use, so exact keys miss real pairs. Bucket ONE endpoint on a
+    1 m grid, look in the nine cells around it, and confirm every candidate
+    with the real four-coordinate distance. That is independent of how many
+    decimal places either side wrote -- an earlier version keyed on all four
+    rounded coordinates and lost 2,800 pairs the day our exporter got more
+    precise.
     """
+    CELL = 1.0
+
+    def cell(pt):
+        return (int(math.floor(pt[0] / CELL)), int(math.floor(pt[1] / CELL)))
+
     buckets = {}
-    for k, r in ours.items():
-        buckets.setdefault(k, []).append(r)
+    for r in ours.values():
+        (a, b) = endpoints(r)
+        buckets.setdefault(cell(a), []).append(r)
+        if cell(b) != cell(a):
+            buckets.setdefault(cell(b), []).append(r)
     pairs = []
     used = set()
-    for k, orow in oracle.items():
+    for orow in oracle.values():
         (oa, ob) = endpoints(orow)
+        c = cell(oa)
         best, bestd = None, tol
-        # the true point may round into a neighbouring bucket
-        for da in (-0.01, 0.0, 0.01):
-            for db in (-0.01, 0.0, 0.01):
-                kk = (
-                    (round(k[0][0] + da, 2), round(k[0][1] + db, 2)),
-                    (round(k[1][0] + da, 2), round(k[1][1] + db, 2)),
-                )
-                for cand in buckets.get(kk, ()):
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for cand in buckets.get((c[0] + dx, c[1] + dy), ()):
                     if id(cand) in used:
                         continue
                     (ca, cb) = endpoints(cand)
-                    d = max(abs(ca[0] - oa[0]), abs(ca[1] - oa[1]),
-                            abs(cb[0] - ob[0]), abs(cb[1] - ob[1]))
+                    # try both orientations: `endpoints` orders the two ends by
+                    # coordinate, and where the two ends differ only in the
+                    # micron the two sides round that comparison opposite ways,
+                    # which listed the same street back to front
+                    d = min(
+                        max(abs(ca[0] - oa[0]), abs(ca[1] - oa[1]),
+                            abs(cb[0] - ob[0]), abs(cb[1] - ob[1])),
+                        max(abs(cb[0] - oa[0]), abs(cb[1] - oa[1]),
+                            abs(ca[0] - ob[0]), abs(ca[1] - ob[1])),
+                    )
                     if d < bestd:
                         best, bestd = cand, d
         if best is not None:
@@ -97,6 +112,35 @@ def spearman(xs, ys):
     return num / (dx * dy) if dx and dy else float('nan')
 
 
+def oracle_columns(headers, radius):
+    """Find depthmapX's three columns for this radius.
+
+    It writes the radius into the column name with whatever precision it feels
+    like -- `R100.00 metric` in one run, `Rn` for the unrestricted one -- so
+    match on the NUMBER, not on the string we happened to pass in.
+    """
+    want = {'NC': 'Node Count', 'TD': 'Total Depth', 'CH': 'Choice'}
+    out = {}
+    for k, measure in want.items():
+        for h in headers:
+            m = re.fullmatch(rf'T\d+ {measure}(?: R([\d.]+) metric)?', h)
+            if not m:
+                continue
+            got = m.group(1)
+            if radius == 'n':
+                if got is None:
+                    out[k] = h
+                    break
+            elif got is not None and abs(float(got) - float(radius)) < 1e-6:
+                out[k] = h
+                break
+    missing = [k for k in want if k not in out]
+    if missing:
+        sys.exit(f"oracle CSV has no column for {missing} at radius R{radius}\n"
+                 f"available: {sorted(headers)}")
+    return out
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     radius = 'n'
@@ -106,12 +150,6 @@ def main():
         sys.exit(__doc__)
     ours_path, oracle_path = args[0], args[1]
 
-    suffix = '' if radius == 'n' else f' R{radius} metric'
-    ocols = {
-        'NC': f'T1024 Node Count{suffix}',
-        'TD': f'T1024 Total Depth{suffix}',
-        'CH': f'T1024 Choice{suffix}',
-    }
     ncols = {'NC': f'NC_R{radius}', 'TD': f'TD_R{radius}', 'CH': f'CH_R{radius}'}
 
     ours = {}
@@ -121,10 +159,7 @@ def main():
     for r in csv.DictReader(open(oracle_path)):
         oracle[key(r['x1'], r['y1'], r['x2'], r['y2'])] = r
 
-    missing_cols = [c for c in ocols.values() if oracle and c not in next(iter(oracle.values()))]
-    if missing_cols:
-        sys.exit(f"oracle CSV has no column(s): {missing_cols}\n"
-                 f"available: {sorted(next(iter(oracle.values())).keys())}")
+    ocols = oracle_columns(next(iter(oracle.values())).keys(), radius) if oracle else {}
 
     pairs = match(ours, oracle)
     print(f"radius R{radius}")
@@ -153,6 +188,18 @@ def main():
             for k, x, y in bad[:5]:
                 print(f"        {k}: ours {x:.0f}  oracle {y:.0f}")
         else:
+            # depthmapX writes -1 for total depth where a segment reaches nothing
+            # but itself (segmtulip.cpp:614) -- a reporting convention, not a
+            # depth. We report the real 0. Compare the rest.
+            keys = [endpoints(o)[0] for o, _ in both]
+            if name == 'TD':
+                keep = [i for i, y in enumerate(b) if y != -1]
+                if len(keep) != len(b):
+                    print(f"      ({len(b) - len(keep)} isolated segments skipped: "
+                          f"depthmapX writes TD = -1 for them)")
+                a = [a[i] for i in keep]
+                b = [b[i] for i in keep]
+                keys = [keys[i] for i in keep]
             rel = [abs(x - y) / max(abs(y), 1e-9) for x, y in zip(a, b) if not (x == 0 and y == 0)]
             worst = max(rel) if rel else 0.0
             rho = spearman(a, b)
@@ -163,7 +210,7 @@ def main():
             print(f"  {name}  max rel err {worst:.3e} (limit {TOL:.0e}), "
                   f"Spearman {rho:.9f}: {'PASS' if good else 'FAIL'}")
             if not good:
-                worst5 = sorted(zip([endpoints(o)[0] for o, _ in both], a, b),
+                worst5 = sorted(zip(keys, a, b),
                                 key=lambda t: -abs(t[1] - t[2]) / max(abs(t[2]), 1e-9))[:5]
                 for k, x, y in worst5:
                     print(f"        {k}: ours {x:.6f}  oracle {y:.6f}")
