@@ -47,6 +47,84 @@ pub struct BuildStats {
 }
 
 impl Net {
+    /// ORACLE RIG ONLY: cut every edge at each of its bends, so the network is
+    /// made of straight legs.
+    ///
+    /// This adopts depthmapX's segment definition for the duration of a
+    /// validation run. depthmapX splits a polyline at every vertex, creating a
+    /// segment and a node there; spec R7.1 deliberately does not, keeping a
+    /// polyline between junctions as one segment. On real OSM data that is not a
+    /// detail -- 2,422 of Alabang's 5,137 segments are bent.
+    ///
+    /// The previous approach went the other way, flattening our polylines to
+    /// chords, and that destroyed real information: 105 pairs of streets that
+    /// bow apart became coincident lines, and 30 closed loops became
+    /// zero-length. Splitting up loses nothing.
+    pub fn split_at_bends(&mut self) {
+        let original = self.edges.len();
+        for ei in 0..original {
+            if !self.edges[ei].alive || self.edges[ei].poly.len() <= 2 {
+                continue;
+            }
+            let poly = self.edges[ei].poly.clone();
+            let end_v = self.edges[ei].b;
+            // a vertex for every interior bend
+            let mut mids = Vec::with_capacity(poly.len() - 2);
+            for p in &poly[1..poly.len() - 1] {
+                mids.push(self.verts.len());
+                self.verts.push(*p);
+                self.adj.push(Vec::new());
+            }
+            // the original edge becomes the first leg
+            self.edges[ei].poly = vec![poly[0], poly[1]];
+            self.edges[ei].b = mids[0];
+            let mut prev_v = mids[0];
+            for i in 1..poly.len() - 1 {
+                let to_v = if i == poly.len() - 2 { end_v } else { mids[i] };
+                let tpl = &self.edges[ei];
+                let leg = Edge {
+                    a: prev_v,
+                    b: to_v,
+                    poly: vec![poly[i], poly[i + 1]],
+                    way_ids: tpl.way_ids.clone(),
+                    name: tpl.name.clone(),
+                    highway: tpl.highway.clone(),
+                    oneway: tpl.oneway,
+                    link: tpl.link,
+                    roundabout: tpl.roundabout,
+                    level: tpl.level,
+                    alive: true,
+                };
+                self.edges.push(leg);
+                prev_v = to_v;
+            }
+        }
+        self.rebuild_adj();
+
+        // Splitting can produce two identical legs where two different streets
+        // happened to share one. depthmapX collapses coincident lines on import,
+        // so leaving them would give us one segment more than the oracle -- which
+        // is exactly the residual difference the rig reported.
+        let mut seen: std::collections::HashSet<(i64, i64, i64, i64)> =
+            std::collections::HashSet::new();
+        let q = |v: f64| (v * 100.0).round() as i64; // centimetre grid
+        for ei in 0..self.edges.len() {
+            if !self.edges[ei].alive {
+                continue;
+            }
+            let p = &self.edges[ei].poly;
+            let (a, b) = (p[0], p[p.len() - 1]);
+            let mut k = (q(a.x), q(a.y), q(b.x), q(b.y));
+            if (k.0, k.1) > (k.2, k.3) {
+                k = (k.2, k.3, k.0, k.1);
+            }
+            if !seen.insert(k) {
+                self.edges[ei].alive = false;
+            }
+        }
+        self.rebuild_adj();
+    }
+
     pub fn from_extract(ex: &Extract, params: &Params, zone: UtmZone) -> (Net, BuildStats) {
         let node_pos: HashMap<i64, Pt> =
             ex.nodes.iter().map(|n| (n.id, zone.project(n.lat, n.lon))).collect();

@@ -80,15 +80,9 @@ pub fn build(net: &Net, params: &Params) -> SegGraph {
     for (si, &ei) in alive.iter().enumerate() {
         let e = &net.edges[ei];
         seg_of_edge[ei] = si;
-        // rig mode: analyse the chord, which is what depthmapX will receive
-        let poly = if params.oracle_straight && e.poly.len() > 2 {
-            vec![e.poly[0], *e.poly.last().unwrap()]
-        } else {
-            e.poly.clone()
-        };
         segs.push(Segment {
             id: seg_id(&e.way_ids, e.poly[0], *e.poly.last().unwrap()),
-            poly,
+            poly: e.poly.clone(),
             len: e.len(),
             name: e.name.clone(),
             highway: e.highway.clone(),

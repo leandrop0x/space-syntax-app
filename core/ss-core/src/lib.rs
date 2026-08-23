@@ -177,6 +177,11 @@ pub fn run_study(extract: &Extract, cfg: &StudyConfig) -> StudyResult {
     let total = build.included_len_m + build.private_excluded_len_m;
     summary.private_excluded_share =
         if total > 0.0 { build.private_excluded_len_m / total } else { 0.0 };
+    // Rig only: adopt depthmapX's segment definition so a validation run
+    // compares identical networks rather than two different models of one.
+    if cfg.params.oracle_straight {
+        net.split_at_bends();
+    }
     let g = segment::build(&net, &cfg.params);
     let mut radii = cfg.radii.clone();
     radii.sort_by(|a, b| a.partial_cmp(b).unwrap());

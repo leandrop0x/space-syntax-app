@@ -549,7 +549,44 @@ between two streets we match depthmapX exactly. The difference is entirely in
 which route is credited when alternatives exist.** Totals are conserved (9680 vs
 9640 on the irregular lattice, 0.4%), and 22 of 60 segments already agree.
 
-### Real-network run, 2026-08-23 (Alabang, 5,137 segments)
+### THE FINDING: our finite-radius semantics are wrong (2026-08-23)
+
+On the real Alabang network (14,656 segments, both sides identical after
+`--straight`):
+
+| radius | NC | TD | CH |
+|---|---|---|---|
+| **Rn** | **PASS** exact | **PASS** exact (Spearman 1.000000000) | fail, ~1.60x |
+| R1200 | fail | fail | fail, ~1.27x |
+
+Rn passes and R1200 does not, which localises it to the radius.
+
+**depthmapX applies the radius to the whole ROUTE; we apply it to the
+DESTINATION.** salalib carries a per-radius coverage bitmask through the
+traversal (`uncovered[ref][dir] & coverage`, `(coverage >> rbin) << rbin`), so a
+route that exceeds radius r stops contributing to that radius entirely. It
+therefore computes, per radius, the least-turning route *among routes that stay
+within r*. We compute one unrestricted least-turning route and then discard
+destinations whose distance exceeds r.
+
+Those differ whenever a street is reachable within r by a turnier route while
+the globally-straightest route to it is longer than r. depthmapX counts it; we
+throw it away.
+
+**Confirmed directionally, not just inferred:** at R1200 our node count is LOWER
+for 13,390 segments and HIGHER for ZERO. Mean 883 against 966 -- we miss about
+9% of reachable streets.
+
+**This affects every finite radius the app reports** -- R400 through R2000, and
+therefore NAIN and NACH at those radii, which is most of what anyone looks at.
+Rn is unaffected.
+
+The fix is a per-radius constrained traversal (salalib's coverage mask, or
+equivalently one pass per radius with a metric cap on the path, not just the
+endpoint). It is a real piece of work and it will change every finite-radius
+number the app has produced.
+
+### Earlier real-network run (before segment definitions were reconciled)
 
 Numbers, with both sides on chord geometry (`ss-cli --straight`):
 
