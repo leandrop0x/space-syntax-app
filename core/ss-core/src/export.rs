@@ -35,7 +35,7 @@ pub fn write_csv(
         let (a, b) = (seg.poly[0], *seg.poly.last().unwrap());
         write!(
             s,
-            "{},{},{},{},{:.1},{:.2},{:.2},{:.2},{:.2}",
+            "{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3}",
             seg.id, ids, variant, in_study[i], seg.len, a.x, a.y, b.x, b.y
         )
         .unwrap();
@@ -72,7 +72,7 @@ pub fn write_geojson(
             let mut props = serde_json::Map::new();
             props.insert("segment_id".into(), json!(seg.id));
             props.insert("name".into(), json!(seg.name));
-            props.insert("length_m".into(), json!((seg.len * 10.0).round() / 10.0));
+            props.insert("length_m".into(), json!((seg.len * 1000.0).round() / 1000.0));
             props.insert("in_study_area".into(), json!(in_study[i]));
             for rr in &out.per_radius {
                 let l = radius_label(rr.radius);
@@ -196,9 +196,14 @@ pub fn write_dxf(path: &Path, segs: &[crate::segment::Segment]) -> std::io::Resu
                 bent += 1;
             }
         }
+        // Plain `{}` on an f64 prints the shortest decimal that round-trips
+        // exactly, so depthmapX (whose Point2f is double) reconstructs the very
+        // coordinates we hold. At `{:.6}` it was reconstructing them a micron
+        // out, which is invisible until a segment sits on a radius boundary or
+        // two routes tie on distance -- then it decides the tie the other way.
         writeln!(
             f,
-            "0\nLINE\n8\n0\n10\n{:.6}\n20\n{:.6}\n30\n0.0\n11\n{:.6}\n21\n{:.6}\n31\n0.0",
+            "0\nLINE\n8\n0\n10\n{}\n20\n{}\n30\n0.0\n11\n{}\n21\n{}\n31\n0.0",
             a.x, a.y, b.x, b.y
         )?;
     }
