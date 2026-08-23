@@ -1,11 +1,70 @@
 # HANDOFF — SpaceSyntaxApp session continuity document
 
-**Written 2026-08-21 by Claude (session ending; owner starting a fresh window).**
+**Written 2026-08-21; current state section added 2026-08-23.**
 Read this + the memory files first. This document is the deep context; treat it
 as authoritative over guesses. Owner: Leandro Poco (leandro.poco@gmail.com),
 urbanist in Ayala Alabang, Muntinlupa, PH — space syntax expert, not a systems
 programmer; prefers plain-language explanations of technical matters; engaged,
 tests on real devices quickly, sends screenshots.
+
+
+---
+
+## 0a. CURRENT STATE — 2026-08-23 (read this before anything below)
+
+**Build 17 is VALID on TestFlight.** Public invite:
+https://testflight.apple.com/join/PHDjM1YS
+
+Builds 14-17 all shipped on 2026-08-22/23. What landed:
+
+- **14** first-run goes to the pin screen; library thumbnails, list/sort toggle;
+  NACH foreground-network filter (default: must clear the threshold at EVERY
+  radius, so what survives is scale-independent structure).
+- **15** straighten tool (R-STRAIGHTEN); atlas "Network as mapped" and "Network
+  after cleaning" pages; all 1,027 pre-built cells published.
+- **16** atlas export OOM fixed; thumbnails redone.
+- **17** pins and corrections sync across the owner's own devices via iCloud.
+
+### Things that will bite whoever picks this up
+
+- **Uploading needs nothing from the owner any more.** `./tools/build-ios.sh`
+  then `./tools/upload-ios.sh`. The API key lives in
+  `~/.appstoreconnect/private_keys/` with its issuer id. Check a build with
+  `python3 tools/asc-status.py <n>`. Capabilities and profiles are scriptable
+  via `tools/asc-api.py` — do NOT send the owner to the portal (see the
+  never-delegate-technical-steps memory).
+- **Release signs MANUALLY** against the profile "SpaceSyntaxApp App Store"
+  (dateless name, deliberately). `flutter build ipa` archives under AUTOMATIC
+  signing by default and will grab a wildcard dev profile with no iCloud
+  capability; that is why manual signing is pinned in the Release config.
+- **The build gates have caught more real defects than Apple has.** They exist
+  because a build-8 binary was nearly shipped as build 13, and a build-16
+  archive was nearly shipped as 17. Both from stale artefacts surviving a failed
+  step. `build-ios.sh` now clears `build/ios/ipa` AND `build/ios/archive` first.
+  Never weaken these.
+- **Studies carry sidecars** (`atlas.bin` ~3 MB, `thumb.json` ~15 KB,
+  `raw_network.json`). The library and the atlas read those and must NEVER
+  reopen `engine_out.json`: parsing a 33k-segment payload costs a transient
+  345 MB, and doing it in the atlas isolate while the results screen holds its
+  own copy is what got the app killed. Measured, not guessed.
+- **Map cells are sharded by latitude band** (`extracts-b5/-b10/-b15`) because a
+  GitHub release caps at 1000 assets and coverage is 1,027 cells. The app
+  derives the band from the cell's own coordinate — no probe requests.
+- **Sync carries the pin, settings, name and corrections only** (~2 KB/study),
+  never results. It never deletes. iCloud off = app stays local, silently.
+
+### Top of the roadmap, unchanged
+
+**R16 / issue #1 — the depthmapX checking rig.** Every number the app produces
+is "plausible, not validated" until it runs. It outranks every feature on the
+list. After that: R1 (gate counts + best-fit radius, #20), R2 (attraction
+reach, #22).
+
+### Known stale
+
+This document below section 0a is from 2026-08-21 and describes an older state.
+`cleanup-corpus-survey.md` predates the straighten work. The punchlist, roadmap,
+user guide, methods spec and architecture doc are all current as of build 17.
 
 ---
 
