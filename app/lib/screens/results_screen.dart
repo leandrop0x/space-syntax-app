@@ -427,6 +427,14 @@ class _ResultsScreenState extends State<ResultsScreen> {
   // ---------- compact portrait ----------
 
   Widget _buildCompact(BuildContext context) {
+    // Phone layout. The top carries only what you READ - which measure, at what
+    // radius. Everything you PRESS lives in a bar along the bottom, inside
+    // thumb reach: six controls in the top row overflowed the screen and pushed
+    // Export, the one action with a real consequence, off the right edge.
+    // the bar plus whatever the device reserves for its home indicator: things
+    // that sit "above the bar" have to clear both
+    const barH = 62.0;
+    final barTotal = barH + MediaQuery.of(context).padding.bottom;
     return Stack(children: [
       Positioned.fill(child: _map()),
       SafeArea(
@@ -438,17 +446,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
               const Spacer(),
               _segmented(),
               const Spacer(),
-              _circleButton(showNames ? Icons.label : Icons.label_off,
-                  () => setState(() => showNames = !showNames)),
-              const SizedBox(width: 8),
-              _circleButton(
-                  threshold == null ? Icons.filter_alt_outlined : Icons.filter_alt,
-                  _showFilterSheet,
-                  active: threshold != null),
-              const SizedBox(width: 8),
-              _gateButton(),
-              const SizedBox(width: 8),
-              _shareButton(),
+              // balances the back button so the toggle sits centred
+              const SizedBox(width: 44),
             ]),
           ),
           const SizedBox(height: 8),
@@ -468,27 +467,36 @@ class _ResultsScreenState extends State<ResultsScreen> {
           ),
         ]),
       ),
-      if (widget.canRoute)
-        Positioned(
-            right: 12,
-            top: 150,
-            child: Column(children: [
-              _pathButton('route', Icons.alt_route),
-              const SizedBox(height: 8),
-              _pathButton('depth', Icons.blur_on),
-            ])),
-      Positioned(left: 16, bottom: selected == null ? 24 : 200, child: _legend()),
+      Positioned(
+          left: 16,
+          bottom: selected == null ? barTotal + 12 : 200,
+          child: _legend()),
       Positioned(
           right: 12,
-          bottom: selected == null ? 24 : 200,
-          child: _satSlider(width: 120)),
-      Positioned(right: 12, bottom: selected == null ? 80 : 256, child: _attribution()),
+          bottom: selected == null ? barTotal + 12 : 200,
+          child: _satSlider(width: 110)),
+      Positioned(
+          right: 12,
+          bottom: selected == null ? barTotal + 76 : 256,
+          child: _attribution()),
       if (selected != null)
-        Positioned(left: 0, right: 0, bottom: 0, child: _detailSheet(selected!)),
+        Positioned(
+            left: 0, right: 0, bottom: barTotal, child: _detailSheet(selected!)),
       if (gateMode)
-        Positioned(left: 0, right: 0, bottom: selected == null ? 70 : 250, child: _gateBanner()),
+        Positioned(
+            left: 0,
+            right: 0,
+            bottom: selected == null ? barTotal + 8 : 250,
+            child: _gateBanner()),
       if (pathMode != null && routeInfo.isNotEmpty)
-        Positioned(left: 0, right: 0, bottom: selected == null ? 70 : 250, child: _pathBanner()),
+        Positioned(
+            left: 0,
+            right: 0,
+            bottom: selected == null ? barTotal + 8 : 250,
+            child: _pathBanner()),
+      // last, so nothing can cover it: the actions stay reachable even with a
+      // street selected and its detail sheet open
+      Positioned(left: 0, right: 0, bottom: 0, child: _actionBar()),
       if (recomputing) _recomputeOverlay(),
     ]);
   }
@@ -582,6 +590,69 @@ class _ResultsScreenState extends State<ResultsScreen> {
   }
 
   bool _sharing = false;
+
+  /// The phone action bar: everything you press, within thumb reach.
+  ///
+  /// Export is a labelled button rather than another icon. It is the action you
+  /// reach for at the end of a session and the only one that produces something
+  /// you keep, so it should not be the smallest, furthest target on screen.
+  Widget _actionBar() => Container(
+        decoration: const BoxDecoration(
+          color: Color(0xF2141A20),
+          border: Border(top: BorderSide(color: _border)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 62,
+            child: Row(children: [
+              const SizedBox(width: 11),
+              _circleButton(showNames ? Icons.label : Icons.label_off,
+                  () => setState(() => showNames = !showNames),
+                  active: showNames),
+              const SizedBox(width: 7),
+              _circleButton(
+                  threshold == null ? Icons.filter_alt_outlined : Icons.filter_alt,
+                  _showFilterSheet,
+                  active: threshold != null),
+              const SizedBox(width: 7),
+              _gateButton(),
+              if (widget.canRoute) ...[
+                const SizedBox(width: 7),
+                _pathButton('route', Icons.alt_route),
+                const SizedBox(width: 7),
+                _pathButton('depth', Icons.blur_on),
+              ],
+              const Spacer(),
+              _exportButton(),
+              const SizedBox(width: 11),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _exportButton() => InkWell(
+        onTap: _sharing ? null : _showShareMenu,
+        borderRadius: BorderRadius.circular(21),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: _sharing ? _surface : _text,
+            border: Border.all(color: _sharing ? _border : _text),
+            borderRadius: BorderRadius.circular(21),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(_sharing ? Icons.hourglass_top : Icons.ios_share,
+                size: 16, color: _sharing ? _dim : _bg),
+            const SizedBox(width: 6),
+            Text(_sharing ? 'Working' : 'Export',
+                style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: _sharing ? _dim : _bg)),
+          ]),
+        ),
+      );
 
   Widget _shareButton() => _circleButton(
       _sharing ? Icons.hourglass_top : Icons.ios_share,
