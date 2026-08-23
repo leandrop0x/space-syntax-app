@@ -148,6 +148,7 @@ Future<String> _buildSync({
   // rules did not resolve
   var marks = <Map<String, dynamic>>[];
   var deadEnds = <Map<String, dynamic>>[];
+  var junctions = <Map<String, dynamic>>[];
   try {
     final f = File('$studyDir/cleaning_marks.json');
     if (f.existsSync()) {
@@ -155,6 +156,8 @@ Future<String> _buildSync({
       marks = ((m['marks'] as List?) ?? const []).cast<Map<String, dynamic>>();
       deadEnds =
           ((m['dead_ends'] as List?) ?? const []).cast<Map<String, dynamic>>();
+      junctions =
+          ((m['junctions'] as List?) ?? const []).cast<Map<String, dynamic>>();
     }
   } catch (_) {}
 
@@ -209,6 +212,16 @@ Future<String> _buildSync({
     ),
   ));
 
+  // A study run before the engine recorded positions has a cleaning summary but
+  // no marks. Drawing an almost-empty key beside a cover page that reports
+  // hundreds of repairs reads as "nothing was done", which is the opposite of
+  // the truth. Say plainly that the marks are missing and how to get them.
+  final ruleActions = ((cleaning['junctions_induced'] ?? 0) as num).toInt() +
+      ((cleaning['endpoints_healed'] ?? 0) as num).toInt() +
+      ((cleaning['duplicates_removed'] ?? 0) as num).toInt() +
+      ((cleaning['stubs_trimmed'] ?? 0) as num).toInt();
+  final marksMissing = marks.isEmpty && ruleActions > 0;
+
   void transparencyPage(String title, String note, bool raw) {
     final myPage = pageNo++;
     doc.addPage(pw.Page(
@@ -223,7 +236,8 @@ Future<String> _buildSync({
             pw.Text(subject,
                 style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700)),
             pw.Spacer(),
-            if (!raw) _editLegend(edits, marks, deadEnds.length),
+            if (!raw) _editLegend(edits, marks, deadEnds.length, junctions.length,
+                marksMissing: marksMissing),
           ]),
           pw.SizedBox(height: 5),
           pw.Expanded(
@@ -236,7 +250,8 @@ Future<String> _buildSync({
                     rawLines: raw ? rawLines : null,
                     edits: raw ? const [] : edits,
                     marks: raw ? const [] : marks,
-                    deadEnds: raw ? const [] : deadEnds),
+                    deadEnds: raw ? const [] : deadEnds,
+                    junctions: raw ? const [] : junctions),
                 child: pw.SizedBox.expand(),
               ),
             ),
@@ -257,11 +272,17 @@ Future<String> _buildSync({
   }
   transparencyPage(
       'Network after cleaning',
-      'The graph the analysis actually ran on, with every cleaning action and '
-          'every manual correction marked - see the key. Dead ends include the '
-          'context network beyond the study radius, and are shown because a real '
-          'cul-de-sac and a street the data simply stopped drawing look identical '
-          'to the software. '
+      marksMissing
+          ? 'The graph the analysis actually ran on. This study was computed '
+              'before the engine recorded WHERE each cleaning rule acted, so only '
+              'manual corrections can be drawn - the $ruleActions automatic '
+              'actions on the cover page are real but have no positions. Re-run '
+              'the study to record them. '
+          : 'The graph the analysis actually ran on, with every cleaning action '
+              'and every manual correction marked - see the key. Dead ends '
+              'include the context network beyond the study radius, and are shown '
+              'because a real cul-de-sac and a street the data simply stopped '
+              'drawing look identical to the software. '
           '${edits.isEmpty ? "No manual corrections were made." : "${edits.length} correction(s) in total."}',
       false);
 
@@ -408,7 +429,8 @@ pw.Widget _legend(List<({double lo, double hi, int count})> ranges) {
 /// Key for the cleaned-network page, drawing the SAME glyphs the map draws.
 /// A legend that redraws its symbols by hand is a legend that eventually lies.
 pw.Widget _editLegend(List<Map<String, dynamic>> edits,
-    List<Map<String, dynamic>> marks, int deadEnds) {
+    List<Map<String, dynamic>> marks, int deadEnds, int junctions,
+    {bool marksMissing = false}) {
   // ordered as the reader meets them: repairs, then removals, then residue
   const rows = [
     ('junction_induced', 'T-junction repaired'),
@@ -424,6 +446,7 @@ pw.Widget _editLegend(List<Map<String, dynamic>> edits,
     ('twins_merged', 'Dual carriageway merged'),
     ('roundabout_collapsed', 'Roundabout collapsed'),
     ('junction_consolidated', 'Junction cluster merged'),
+    ('junction', 'Junction - streets genuinely meet'),
     ('dead_end', 'Dead end left as found'),
   ];
   final counts = <String, int>{};
@@ -437,6 +460,7 @@ pw.Widget _editLegend(List<Map<String, dynamic>> edits,
     counts[k] = (counts[k] ?? 0) + 1;
   }
   if (deadEnds > 0) counts['dead_end'] = deadEnds;
+  if (junctions > 0) counts['junction'] = junctions;
   // only what this study actually contains: a key full of absent symbols is
   // harder to read than a short one
   final present = [for (final (k, l) in rows) if (counts[k] != null) (k, l)];
@@ -455,6 +479,13 @@ pw.Widget _editLegend(List<Map<String, dynamic>> edits,
             style: pw.TextStyle(
                 fontSize: 7, fontWeight: pw.FontWeight.bold,
                 color: PdfColors.white)),
+        if (marksMissing)
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(top: 1, bottom: 1.5),
+            child: pw.Text('manual corrections only -\nre-run to record the rest',
+                style: pw.TextStyle(
+                    fontSize: 5.8, color: _c(0xFFFFB86B))),
+          ),
         pw.SizedBox(height: 2.5),
         for (final (kind, label) in present)
           pw.Padding(
@@ -486,16 +517,17 @@ pw.Widget _editLegend(List<Map<String, dynamic>> edits,
 ///   orange closed                  pink  removed
 ///   white  left unresolved (a dead end nothing could fix)
 PdfColor _editColor(String kind) => switch (kind) {
-      'unlink' => _c(0xFF3FA9F5),
-      'gate' || 'gate_cut' => _c(0xFFFF9F1C),
+      'unlink' => _c(0xFF9AD5FF), // as the cleanup editor draws it
+      'gate' || 'gate_cut' => _c(0xFFE8A28A),
       'duplicate_removed' ||
       'stub_trimmed' ||
       'slip_road_removed' ||
       'twins_merged' =>
         _c(0xFFFF5FA2),
       'roundabout_collapsed' || 'junction_consolidated' => _c(0xFFC792EA),
-      'dead_end' => _c(0xFF9AA6B2),
-      _ => _c(0xFF4CE07A),
+      'dead_end' => _c(0xFFE8A28A), // editor's peach diamond
+      'junction' => _c(0xFFFFFFFF),
+      _ => _c(0xFF7BE38B),
     };
 
 /// One correction marker. `res`/`px`/`py` are only needed for a link, which is
@@ -510,7 +542,7 @@ void _editGlyph(PdfGraphics g, String kind, double x, double y,
   // Automatic actions run to hundreds on a real study, so they are drawn
   // smaller than the analyst's own corrections. The page should read as
   // "the rules touched all of this, and I decided these few".
-  final residue = kind == 'dead_end';
+  final residue = kind == 'dead_end' || kind == 'junction';
   final r = legend
       ? 4.5
       : residue
@@ -584,6 +616,8 @@ void _editPath(PdfGraphics g, String kind, double x, double y, double r,
       g.drawEllipse(x, y, r * 0.85, r * 0.85);
       g.moveTo(x - r * 0.35, y);
       g.lineTo(x + r * 0.35, y);
+    case 'junction':
+      g.drawEllipse(x, y, r * 0.55, r * 0.55);
     case 'dead_end':
       // the residue: a diamond, deliberately unlike every repair shape
       g.moveTo(x, y - r * 0.8);
@@ -660,7 +694,8 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
     {List<List<List<double>>>? rawLines,
     List<Map<String, dynamic>> edits = const [],
     List<Map<String, dynamic>> marks = const [],
-    List<Map<String, dynamic>> deadEnds = const []}) {
+    List<Map<String, dynamic>> deadEnds = const [],
+    List<Map<String, dynamic>> junctions = const []}) {
   final b = res.bounds;
   if (b.width <= 0 || b.height <= 0) return;
   g.saveContext();
@@ -734,6 +769,13 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
     // Order matters: the residue first and faintest, then what the rules did,
     // then what the analyst did by hand. A reader should be able to separate
     // "the software decided this" from "a person decided this" at a glance.
+    for (final j in junctions) {
+      final lat = (j['lat'] as num?)?.toDouble(), lon = (j['lon'] as num?)?.toDouble();
+      if (lat == null || lon == null) continue;
+      final p = res.mercLocal(lat, lon);
+      _editGlyph(g, 'junction', px(p.dx), py(p.dy), null, null, null, null,
+          small: true);
+    }
     for (final d in deadEnds) {
       final lat = (d['lat'] as num?)?.toDouble(), lon = (d['lon'] as num?)?.toDouble();
       if (lat == null || lon == null) continue;

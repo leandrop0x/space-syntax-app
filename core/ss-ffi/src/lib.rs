@@ -251,15 +251,29 @@ fn stage_clean() -> Result<String, String> {
         })
         .collect();
 
+    // Junctions: where streets genuinely meet after cleaning. The cleanup
+    // editor already draws these, and the printed page should carry the same
+    // vocabulary — a reader who has used the app must not have to learn a
+    // second set of symbols to read its output.
+    let junctions: Vec<serde_json::Value> = (0..net.verts.len())
+        .filter(|&v| net.adj[v].len() >= 3)
+        .map(|v| {
+            let (lat, lon) = s.zone.unproject(net.verts[v]);
+            serde_json::json!({"lat": lat, "lon": lon})
+        })
+        .collect();
+
     Ok(serde_json::json!({
         "stage": "clean",
         "summary": s.summary,
         "gates": gates_out,
-        "counts": {"edges": edges, "dead_ends": dead_ends.len()},
+        "counts": {"edges": edges, "dead_ends": dead_ends.len(),
+                    "junctions": junctions.len()},
         "network": lines,
         "network_props": lprops,
         "marks": marks,
         "dead_ends": dead_ends,
+        "junctions": junctions,
     })
     .to_string())
 }

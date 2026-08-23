@@ -132,7 +132,13 @@ Future<String> runFullPipeline(
   final eds = edits ?? loadEdits(p.docs, studyIdOf(p.lat, p.lon));
   check(await engine.stageLoad(
       p.cfgJson(gates, edits: eds.map((e) => e.toJson()).toList()), extract));
-  check(await engine.stageClean());
+  // The clean payload is the ONLY place cleaning positions exist. Discarding it
+  // here meant a re-run silently produced a study whose atlas could show no
+  // cleaning at all, while its cover page reported hundreds of repairs.
+  final cleanOut = await engine.stageClean();
+  check(cleanOut);
+  writeCleaningMarks(
+      '${p.docs}/studies/${studyIdOf(p.lat, p.lon)}', cleanOut);
   var complete = false;
   var total = 0;
   while (!complete) {

@@ -1,7 +1,7 @@
-# SpaceSyntaxApp — Punchlist (build 19)
+# SpaceSyntaxApp — Punchlist (build 20)
 
 **What has been done, in plain English.** Updated 2026-08-23.
-Build 19 = version 1.0.0(19), all nine engine entry points verified present in the binary that actually shipped;
+Build 20 = version 1.0.0(20), all nine engine entry points verified present in the binary that actually shipped;
 23 engine tests and 4 app tests passing.
 
 Builds 12 to 18 were all cut across 22-23 August. Only builds 11, 14, 15, 16, 17 and 18 ever
@@ -18,6 +18,7 @@ the wrong version number.
 | 17 | Pins and corrections sync across your own devices |
 | 18 | **Sharing finally works on iPad** — the reason no export had ever reached you |
 | 19 | The classic 7-colour spectrum with real ranges; dark map ground; every cleaning action shown on the map |
+| 20 | The printed page adopts the editor's own symbols; re-runs record cleaning positions |
 
 ---
 
@@ -126,11 +127,21 @@ the wrong version number.
 | 71 | **Corrections drawn three times larger** | Manual corrections were 2.5 points on an A4 sheet holding thousands of streets — invisible at print size, which defeats a page whose whole job is showing what changed. They now carry a dark halo and stand apart from the automatic marks. | Done |
 
 
-> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 19 are comparable to each other.
+### The printed page speaks the app's own language (build 20)
+
+| # | Item | What it means in plain English | Status |
+|---|---|---|---|
+| 72 | **Re-running a study records its cleaning positions** | A real bug: the re-run path called the cleaning stage and threw its output away, and that output is the only place cleaning positions exist. So re-running produced a study whose atlas could show no cleaning at all while its cover page reported hundreds of repairs. | Done |
+| 73 | **The atlas uses the cleanup editor's symbols** | White dots for junctions, peach diamonds for dead ends, green for repairs and joins, blue circle for unlink, peach square for gate — the same marks, in the same colours, as the editor on screen. Someone who has used the app does not have to learn a second vocabulary to read its output. | Done |
+| 74 | **Junctions are drawn and counted** | Where streets genuinely meet after cleaning, shown on the printed page as they already were on screen. | Done |
+| 75 | **A missing audit trail says so** | A study computed before positions were recorded now states plainly on the page that its automatic actions are real but have no positions, and that re-running will record them — instead of showing a nearly empty key beside a cover page reporting hundreds of repairs. Silence was the more misleading failure. | Done |
+
+
+> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 20 are comparable to each other.
 
 ---
 
-## Part 2 — Known limitations in build 19
+## Part 2 — Known limitations in build 20
 
 | # | Limitation | Plain English |
 |---|---|---|

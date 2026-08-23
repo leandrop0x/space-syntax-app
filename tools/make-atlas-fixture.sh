@@ -69,8 +69,10 @@ if os.path.exists(src):
         for c in (s0['coords'][0], s0['coords'][-1]):
             ends[(round(c[0],6), round(c[1],6))]+=1
     cm['dead_ends']=[{'lon':k[0],'lat':k[1]} for k,v in ends.items() if v==1]
+    cm['junctions']=[{'lon':k[0],'lat':k[1]} for k,v in ends.items() if v>=3]
+    cm['v']=2
     json.dump(cm, open(f"{d}/cleaning_marks.json",'w'))
-    print(f"  marks: {len(cm['marks'])}, dead ends: {len(cm['dead_ends'])}")
+    print(f"  marks: {len(cm['marks'])}, dead ends: {len(cm['dead_ends'])}, junctions: {len(cm['junctions'])}")
 
 json.dump([{'kind':'straighten','lat':14.4205,'lon':121.0198},
            {'kind':'gate','lat':14.4188,'lon':121.0215},

@@ -189,11 +189,13 @@ void writeCleaningMarks(String studyDir, String cleanPayload) {
     final v = jsonDecode(cleanPayload) as Map<String, dynamic>;
     final marks = v['marks'] as List?;
     final dead = v['dead_ends'] as List?;
-    if (marks == null && dead == null) return;
+    final junctions = v['junctions'] as List?;
+    if (marks == null && dead == null && junctions == null) return;
     File('$studyDir/cleaning_marks.json').writeAsStringSync(jsonEncode({
-      'v': 1,
+      'v': 2,
       'marks': marks ?? const [],
       'dead_ends': dead ?? const [],
+      'junctions': junctions ?? const [],
     }));
   } catch (_) {
     // the study is what matters; the marks are a bonus

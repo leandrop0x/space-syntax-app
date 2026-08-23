@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Feature and User Guide
 
-**Build 19 (1.0.0/19).** Updated 2026-08-23.
+**Build 20 (1.0.0/20).** Updated 2026-08-23.
 
 This app runs a full space syntax analysis on your phone: it downloads the
 street network around a point, repairs it, computes angular segment analysis
@@ -278,7 +278,11 @@ manifest recording the parameters, the data source and its timestamp, the
 engine version, and every rule applied. The bundle is the point: anyone can
 check what the app did, or redo the analysis in depthmapX or QGIS.
 
-**The atlas** — a printed report, *Space Syntax Baseline Analysis*, as a PDF. It
+**The atlas** — a printed report, *Space Syntax Baseline Analysis*, as a PDF.
+Its cleaned-network page uses the same symbols as the cleanup editor — white
+dots for junctions, peach diamonds for dead ends, green for repairs and joins,
+a blue circle for an unlink, a peach square for a gate — so nothing new has to
+be learned to read it. Every symbol is counted in the key. It
 opens with two pages that show your work: **Network as mapped**, the streets
 exactly as OpenStreetMap holds them, and facing it **Network after cleaning**,
 the graph the analysis actually ran on with every correction marked by shape.
@@ -319,9 +323,9 @@ All exports carry OpenStreetMap attribution under the Open Database License.
 - **Numbers are plausible, not yet validated.** Until the depthmapX checking
   rig runs, treat the values as internally consistent but unverified against
   the reference implementation.
-- **Builds 11–19 differ from builds 7–9** — the cleaning rules, the NAIN
+- **Builds 11–20 differ from builds 7–9** — the cleaning rules, the NAIN
   formula and the angular arithmetic all changed for the better. Re-run old
-  studies rather than comparing across builds. Builds 11 to 19 are
+  studies rather than comparing across builds. Builds 11 to 20 are
   comparable with each other.
 
 ---
