@@ -1,7 +1,7 @@
-# SpaceSyntaxApp — Punchlist (build 20)
+# SpaceSyntaxApp — Punchlist (build 21)
 
 **What has been done, in plain English.** Updated 2026-08-23.
-Build 20 = version 1.0.0(20), all nine engine entry points verified present in the binary that actually shipped;
+Build 21 = version 1.0.0(21), all nine engine entry points verified present in the binary that actually shipped;
 23 engine tests and 4 app tests passing.
 
 Builds 12 to 18 were all cut across 22-23 August. Only builds 11, 14, 15, 16, 17 and 18 ever
@@ -19,6 +19,7 @@ the wrong version number.
 | 18 | **Sharing finally works on iPad** — the reason no export had ever reached you |
 | 19 | The classic 7-colour spectrum with real ranges; dark map ground; every cleaning action shown on the map |
 | 20 | The printed page adopts the editor's own symbols; re-runs record cleaning positions |
+| 21 | Atlas page furniture: floating legends, a constant map frame, white north arrow and scale bar |
 
 ---
 
@@ -137,11 +138,22 @@ the wrong version number.
 | 75 | **A missing audit trail says so** | A study computed before positions were recorded now states plainly on the page that its automatic actions are real but have no positions, and that re-running will record them — instead of showing a nearly empty key beside a cover page reporting hundreds of repairs. Silence was the more misleading failure. | Done |
 
 
-> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 20 are comparable to each other.
+### Atlas page layout (build 21)
+
+| # | Item | What it means in plain English | Status |
+|---|---|---|---|
+| 76 | **The map frame is the same size on every page** | The legend used to sit above the map, and its height changed with the number of classes — so each page cropped its map slightly differently and the sequence could not be compared page to page. The legend now floats over the map instead, and the frame is identical throughout. The maps are larger too, since nothing above them takes a strip of the page. | Done |
+| 77 | **Legends float over the imagery** | Bottom left, clear of the scale bar beneath. | Done |
+| 78 | **North arrow moved to the upper left** | The first thing under the title, rather than a diagonal journey across the sheet. | Done |
+| 79 | **North arrow and scale bar float white** | Drawn white with a soft dark halo instead of sitting on white plates, so they read over the photograph rather than punching holes in it. The halo matters where the imagery underneath happens to be a pale roof or bare ground. | Done |
+| 80 | **The site pin is unlabelled and translucent** | It sits on the one spot a reader most wants to see, and the cover already names the location, so labelling it twice was redundant. | Done |
+
+
+> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 21 are comparable to each other.
 
 ---
 
-## Part 2 — Known limitations in build 20
+## Part 2 — Known limitations in build 21
 
 | # | Limitation | Plain English |
 |---|---|---|

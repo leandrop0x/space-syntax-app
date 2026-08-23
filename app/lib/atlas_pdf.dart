@@ -235,25 +235,33 @@ Future<String> _buildSync({
             pw.SizedBox(width: 10),
             pw.Text(subject,
                 style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700)),
-            pw.Spacer(),
-            if (!raw) _editLegend(edits, marks, deadEnds.length, junctions.length,
-                marksMissing: marksMissing),
           ]),
           pw.SizedBox(height: 5),
           pw.Expanded(
             child: pw.Container(
               decoration: pw.BoxDecoration(
                   border: pw.Border.all(color: PdfColors.grey400, width: 0.5)),
-              child: pw.CustomPaint(
-                painter: (PdfGraphics g, PdfPoint size) => _paintNetwork(
-                    g, size, res, tiles, font, siteLabel,
-                    rawLines: raw ? rawLines : null,
-                    edits: raw ? const [] : edits,
-                    marks: raw ? const [] : marks,
-                    deadEnds: raw ? const [] : deadEnds,
-                    junctions: raw ? const [] : junctions),
-                child: pw.SizedBox.expand(),
-              ),
+              child: pw.Stack(children: [
+                pw.Positioned.fill(
+                  child: pw.CustomPaint(
+                    painter: (PdfGraphics g, PdfPoint size) => _paintNetwork(
+                        g, size, res, tiles, font, siteLabel,
+                        rawLines: raw ? rawLines : null,
+                        edits: raw ? const [] : edits,
+                        marks: raw ? const [] : marks,
+                        deadEnds: raw ? const [] : deadEnds,
+                        junctions: raw ? const [] : junctions),
+                    child: pw.SizedBox.expand(),
+                  ),
+                ),
+                if (!raw)
+                  pw.Positioned(
+                      left: 14,
+                      bottom: 34,
+                      child: _editLegend(edits, marks, deadEnds.length,
+                          junctions.length,
+                          marksMissing: marksMissing)),
+              ]),
             ),
           ),
           pw.SizedBox(height: 4),
@@ -305,19 +313,28 @@ Future<String> _buildSync({
                 pw.SizedBox(width: 10),
                 pw.Text(subject,
                     style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700)),
-                pw.Spacer(),
-                _legend(ranges),
               ]),
               pw.SizedBox(height: 5),
+              // The legend FLOATS over the map rather than sitting above it.
+              // In the header its height varied with the number of classes, so
+              // every page cropped its map differently and the sequence could
+              // not be compared page to page. Now the frame is identical on all
+              // of them and only the overlay changes.
               pw.Expanded(
                 child: pw.Container(
                   decoration: pw.BoxDecoration(
                       border: pw.Border.all(color: PdfColors.grey400, width: 0.5)),
-                  child: pw.CustomPaint(
-                    painter: (PdfGraphics g, PdfPoint size) => _paintMap(
-                        g, size, res, classes, tiles, font, siteLabel),
-                    child: pw.SizedBox.expand(),
-                  ),
+                  child: pw.Stack(children: [
+                    pw.Positioned.fill(
+                      child: pw.CustomPaint(
+                        painter: (PdfGraphics g, PdfPoint size) => _paintMap(
+                            g, size, res, classes, tiles, font, siteLabel),
+                        child: pw.SizedBox.expand(),
+                      ),
+                    ),
+                    // bottom left, clear of the scale bar beneath it
+                    pw.Positioned(left: 14, bottom: 34, child: _legend(ranges)),
+                  ]),
                 ),
               ),
               pw.SizedBox(height: 4),
@@ -799,7 +816,7 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
     }
   }
 
-  _sitePin(g, px(0), py(0), font, siteLabel);
+  _sitePin(g, px(0), py(0));
   _northArrow(g, size, font);
   _scaleBar(g, size, scale, font);
   g.restoreContext();
@@ -866,7 +883,7 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
   }
 
   // the study pin sits at local (0,0) by construction
-  _sitePin(g, px(0.0), py(0.0), font, siteLabel);
+  _sitePin(g, px(0.0), py(0.0));
   _northArrow(g, size, font);
   _scaleBar(g, size, scale, font);
   g.restoreContext();
@@ -875,15 +892,17 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
 /// The pin the analyst dropped: a black marker with a white halo so it reads
 /// over both the colour ramp and the satellite underlay, labelled with the
 /// site name (owner request 2026-08-22).
-void _sitePin(PdfGraphics g, double x, double y, PdfFont font, String label) {
+void _sitePin(PdfGraphics g, double x, double y) {
   g.saveContext();
-  // teardrop: a disc over a tapering point, drawn white-then-black so it
-  // survives any background
+  // The pin marks a point the reader already knows about from the cover, so it
+  // does not need naming twice. Held at partial opacity because it sits over
+  // the one place on the map the reader most wants to see.
+  g.setGraphicState(const PdfGraphicState(opacity: 0.78));
   for (final pass in [0, 1]) {
     final outline = pass == 0;
-    g.setFillColor(outline ? PdfColors.white : PdfColors.black);
-    final r = outline ? 6.4 : 4.6;
-    final tip = outline ? 15.0 : 12.0;
+    g.setFillColor(outline ? PdfColors.white : _c(0xFF11151A));
+    final r = outline ? 5.6 : 4.0;
+    final tip = outline ? 13.0 : 10.4;
     g.drawEllipse(x, y + tip - r, r, r);
     g.fillPath();
     g.moveTo(x, y);
@@ -891,40 +910,38 @@ void _sitePin(PdfGraphics g, double x, double y, PdfFont font, String label) {
     g.lineTo(x + r * 0.72, y + tip - r * 0.9);
     g.fillPath();
   }
-  // white dot in the centre so the marker reads as a pin, not a blob
   g.setFillColor(PdfColors.white);
-  g.drawEllipse(x, y + 10.4, 1.7, 1.7);
+  g.drawEllipse(x, y + 9.0, 1.5, 1.5);
   g.fillPath();
-  // label on a white plate, to the right of the pin
-  final w = label.length * 4.6 + 8;
-  g.setFillColor(PdfColors.white);
-  g.drawRect(x + 8, y + 5, w, 12);
-  g.fillPath();
-  g.setStrokeColor(PdfColors.black);
-  g.setLineWidth(0.4);
-  g.drawRect(x + 8, y + 5, w, 12);
-  g.strokePath();
-  g.setColor(PdfColors.black);
-  g.drawString(font, 8, label, x + 12, y + 8.4);
   g.restoreContext();
 }
 
 /// North is straight up: the projection is UTM, whose grid north differs from
 /// true north by well under a degree at these extents.
 void _northArrow(PdfGraphics g, PdfPoint size, PdfFont font) {
-  final x = size.x - 26.0, y = size.y - 40.0;
+  // Upper LEFT: a reader entering the page at the title finds it without
+  // crossing the map. Drawn white on the dark ground rather than on a plate,
+  // so it floats over the imagery instead of punching a hole in it.
+  const x = 22.0;
+  final y = size.y - 34.0;
   g.saveContext();
+  // a soft dark halo keeps it legible over pale imagery
+  g.setStrokeColor(_c(0xFF0B0E12));
+  g.setLineWidth(2.6);
+  g.moveTo(x, y + 20);
+  g.lineTo(x - 5, y + 2);
+  g.lineTo(x, y + 6);
+  g.lineTo(x + 5, y + 2);
+  g.closePath();
+  g.strokePath();
   g.setFillColor(PdfColors.white);
-  g.drawRect(x - 9, y - 11, 18, 34);
+  g.moveTo(x, y + 20);
+  g.lineTo(x - 5, y + 2);
+  g.lineTo(x, y + 6);
+  g.lineTo(x + 5, y + 2);
   g.fillPath();
-  g.setFillColor(PdfColors.black);
-  g.moveTo(x, y + 21);
-  g.lineTo(x - 5, y + 3);
-  g.lineTo(x, y + 7);
-  g.lineTo(x + 5, y + 3);
-  g.fillPath();
-  g.setColor(PdfColors.black);
-  g.drawString(font, 8, 'N', x - 2.6, y - 9);
+  g.setColor(PdfColors.white);
+  g.drawString(font, 8, 'N', x - 2.6, y - 10);
   g.restoreContext();
 }
 
@@ -936,29 +953,32 @@ void _scaleBar(PdfGraphics g, PdfPoint size, double scale, PdfFont font) {
     if (c * scale <= size.x * 0.22) metres = c;
   }
   final w = metres * scale;
-  const x = 14.0, y = 16.0;
+  const x = 18.0, y = 18.0;
   g.saveContext();
-  g.setFillColor(PdfColors.white);
-  g.drawRect(x - 5, y - 6, w + 44, 20);
-  g.fillPath();
-  // alternating halves, the cartographic convention
-  g.setFillColor(PdfColors.black);
-  g.drawRect(x, y, w / 2, 4);
-  g.fillPath();
-  g.setStrokeColor(PdfColors.black);
-  g.setLineWidth(0.6);
+  // White on the dark ground, with a dark halo instead of a white plate: map
+  // furniture should float over the imagery, not cut a hole in it.
+  g.setStrokeColor(_c(0xFF0B0E12));
+  g.setLineWidth(3.2);
   g.drawRect(x, y, w, 4);
   g.strokePath();
-  g.setColor(PdfColors.black);
-  g.drawString(font, 7, '0', x - 1.5, y + 7);
-  g.drawString(
-      font,
-      7,
-      metres >= 1000
-          ? '${(metres / 1000).toStringAsFixed(metres % 1000 == 0 ? 0 : 1)} km'
-          : '${metres.round()} m',
-      x + w + 4,
-      y - 0.5);
+  // alternating halves, the cartographic convention
+  g.setFillColor(PdfColors.white);
+  g.drawRect(x, y, w / 2, 4);
+  g.fillPath();
+  g.setStrokeColor(PdfColors.white);
+  g.setLineWidth(0.7);
+  g.drawRect(x, y, w, 4);
+  g.strokePath();
+  final label = metres >= 1000
+      ? '${(metres / 1000).toStringAsFixed(metres % 1000 == 0 ? 0 : 1)} km'
+      : '${metres.round()} m';
+  for (final halo in [true, false]) {
+    g.setColor(halo ? _c(0xFF0B0E12) : PdfColors.white);
+    for (final d in halo ? const [-0.35, 0.35] : const [0.0]) {
+      g.drawString(font, 7, '0', x - 1.5 + d, y + 7);
+      g.drawString(font, 7, label, x + w + 4 + d, y - 0.5);
+    }
+  }
   g.restoreContext();
 }
 
