@@ -14,12 +14,56 @@ This specification defines the analysis pipeline for an on-device space syntax a
 3. **Every stage has acceptance tests (§12).** A stage is not done until its tests pass.
 4. Work the stages in order (§3). Each stage's output format is defined so stages can be built and tested independently.
 
-### Scope of v1
+### 0.3 Licence and provenance of the analysis code
 
-- **Vehicular (road centre line) graph only**, analysed at **all** radii: 400, 800, 1200, 1500, 2000, 2500, 3000, 5000 m and Rn. (Running the vehicular graph at pedestrian-scale radii is standard practice — Space Syntax OpenMapping does exactly this.)
-- The **pedestrian graph variant** (twinned carriageways kept, footways and crossings included) is deferred to v1.1. The data model must not preclude it: keep the `graph_variant` field everywhere from day one.
-- Cleaning is **fully automatic** with a complete audit log. The one manual instrument is **user gates** (§6.5): hand-placed network cuts modelling real-world exclusion, audited like every automatic rule. No other manual editing in v1.
-- Measures: angular Choice, Total Depth, Node Count per radius; derived NACH and NAIN (§8).
+**Owner's intent, stated 2026-08-23: the app is free on the App Store, never
+sold, and the source will be opened.** That settles most of what follows.
+
+depthmapX and its library `salalib` are **GPLv3**. §8.1a's traversal — the
+bucket queue, the per-radius coverage mask, the direction semantics, the
+tie-breaks, the leaf-walk choice — was written by reading
+`salalib/segmmodules/segmtulip.cpp` and following it deliberately and closely,
+because producing the same numbers as the field's published work means computing
+the same thing, not something merely defensible.
+`core/ss-core/src/analyze.rs` says so in its own header.
+
+**The copyleft obligation is therefore not a problem — it is the plan.**
+Release `core/` (at minimum) under **GPLv3**, keep the attribution headers, and
+the derivative-work question answers itself. Nothing is lost: the app is free,
+and an auditable open engine is the whole point of a tool meant to be citable.
+
+**One narrow issue remains: GPLv3 and the App Store.** Apple's terms impose
+usage restrictions — device counts, DRM — that GPLv3 §7 does not permit a
+distributor to add. This is not theoretical: VLC was pulled from the App Store
+in 2011 over exactly this, and returned only after VideoLAN relicensed. The
+standard remedy is an **additional-permission / App Store exception** under
+GPLv3 §7, granted by the copyright holders.
+
+For this project that means asking the rights-holders in
+`salalib/segmmodules/segmtulip.cpp`:
+
+- **Tasos Varoudis** — maintainer since 2011, copyright on most of `salalib`
+- **University College London / Alasdair Turner** — © 2000–2010, the original
+- **Petros Koutsolampros** — © 2017–2018 on that file
+
+**Recommended action.** Write to Tasos Varoudis first. The ask is small and the
+posture is good: a free, open-source, GPLv3 app that credits depthmapX
+prominently, validates every number against depthmapXcli, and publishes the
+comparison. Ask whether he is comfortable, and whether an App Store distribution
+exception is possible. Given the project is being written up for the Space
+Syntax community anyway (see `docs/porting-depthmapx.md`), this is a
+collaboration to open rather than a permission to extract.
+
+Fallbacks if that stalls: distribute outside the App Store (TestFlight, direct
+install) while the source stays GPLv3 and freely buildable; or re-derive the
+traversal from §8.1a, which is written to be implementable without reading
+salalib.
+
+Running `depthmapXcli` as a validation oracle (§12.1) raises no question at all.
+That is using the program, which is what it is for.
+
+Nothing here is legal advice. Whichever way it goes, the credit in §14 and in
+the app's Credits screen stands on its own merits.
 
 ---
 
@@ -410,7 +454,51 @@ Run tulip-1024 angular segment analysis with metric radii {400, 800, 1200, 1500,
 
 All three must numerically match depthmapXcli output columns `T1024 Node Count Rr metric`, `T1024 Total Depth Rr metric`, `T1024 Choice Rr metric` (acceptance in §12.2). Tie-breaking on equal-cost paths, radius inclusion rules, and choice accumulation all follow salalib.
 
-**Implementation note (performance):** the radii nest, so one traversal per origin up to 5000 m accumulates all finite-radius bins simultaneously; Rn is a separate unrestricted pass. Origins are independent → parallelise across cores. This must not change the numbers, only the speed.
+### 8.1a The radius bounds the ROUTE, not the destination (R8.1a)
+
+**This is the single easiest thing to get wrong in angular segment analysis, and getting it wrong is invisible until you compare against depthmapX.**
+
+A metric radius *r* does not mean "find the least-turning route, then keep the
+destinations within *r*". It means **"among the routes that never leave *r*,
+find the least-turning one"**. The two differ wherever a street is reachable
+inside *r* by a turnier way round while the globally straightest route to it is
+longer than *r*: depthmapX counts that street, and destination-filtering throws
+it away.
+
+The engine must therefore carry a **per-radius coverage bitmask** through a
+single traversal, exactly as `salalib/segmmodules/segmtulip.cpp` does:
+
+- **R8.1a.1** — Radii are held ascending with Rn last, one bit per radius. A
+  queue entry carries the set of radii its route is still valid for; `uncovered[segment][entry end]`
+  carries the set of radii that arrival has not yet been settled for.
+- **R8.1a.2** — On stepping from a segment to a neighbour, advance past every
+  radius the step would overrun — the test is the running distance to the
+  current segment's **far end** plus **half** the neighbour's length, i.e. the
+  neighbour's centre — and hand the neighbour only the radii that survive. If
+  none survive, do not step.
+- **R8.1a.3** — A radius dropped on one route may still be satisfied later by a
+  turnier route that stays inside it. That is the whole point: each radius ends
+  up with its own tree.
+- **R8.1a.4** — The traversal is a **bucket queue** indexed by whole angular
+  bins (Dial's algorithm), one bucket per bin, advanced cyclically. Within a
+  bucket, entries are ordered by descending metric distance and taken from the
+  back, so the metrically shortest route at a given amount of turning settles
+  first; among exact distance ties the last discovered settles first.
+- **R8.1a.5** — Metric depth is accumulated in **f32**, as salalib holds it, so
+  a segment sitting exactly on a radius boundary falls the same way in both.
+
+**Consequence, recorded so nobody re-derives it:** this changes every
+finite-radius number relative to a destination-filtered implementation. On the
+Alabang network at R1200 the destination-filtered engine reported a node count
+lower than depthmapX for 13,390 segments and higher for none — about 9% of
+reachable streets missing, mean 883 against 966. Rn is unaffected, so **an Rn
+match is not evidence that finite radii are right**; the rig must test at least
+one finite radius (§12.2).
+
+**Implementation note (performance):** the coverage mask is also what makes this
+affordable — a route valid for six radii is carried once, not six times, and
+splits only where a radius boundary cuts it. Rn is one bit in the same mask, not
+a separate pass. Origins are independent → parallelise across cores.
 
 ### 8.2 Normalisation (per segment, per radius)
 
@@ -555,5 +643,5 @@ Pedestrian graph variant (v1.1); automatic-cleaning *overrides* (undoing a twin 
 - Hillier, Yang & Turner (2012), Normalising least angle choice in Depthmap. *JOSS 3(2)*.
 - Kolovou, Gil, Karimi, Law & Versluis (2017), Road centre line simplification principles for angular segment analysis. *SSS11*.
 - Gil (2017), Street network analysis "edge effects". *EPB 44(5)*.
-- depthmapX / salalib source: github.com/SpaceGroupUCL/depthmapX — the oracle (§0.2).
+- depthmapX / salalib source: github.com/SpaceGroupUCL/depthmapX — the oracle (§0.2). Originally UCL Depthmap, Alasdair Turner (© 2000–2010 University College London); open-sourced and maintained as depthmapX by **Tasos Varoudis** (© 2011–), with Petros Koutsolampros and Christian Sailer (depthmapXcli, and the refactor of `salalib`). GPLv3. The traversal in §8.1a is a port of Varoudis-maintained `salalib/segmmodules/segmtulip.cpp`; see §0.3 on what that means for this engine's licence.
 - Space Syntax OpenMapping (Great Britain): validation reference (§12.3).

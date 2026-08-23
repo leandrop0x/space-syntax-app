@@ -12,7 +12,13 @@ tests on real devices quickly, sends screenshots.
 
 ## 0a. CURRENT STATE — end of 2026-08-23 (read this first)
 
-**Build 24 is VALID on TestFlight.** Invite: https://testflight.apple.com/join/PHDjM1YS
+**Build 25 is VALID on TestFlight** (uploaded 2026-08-23, ship gate 9/9, owner
+approved the change summary). Invite: https://testflight.apple.com/join/PHDjM1YS
+
+Build 25 is the radius fix: the first build whose finite-radius numbers mean what
+depthmapX's mean. **Builds 24 and earlier are wrong at R400–R5000** — any study
+already on a device was computed the old way and needs re-running. Rn is
+unaffected.
 
 Eleven builds shipped on 22–23 August (14–24). Builds 12 and 13 never reached
 TestFlight — 12 was blocked on a locked machine, 13 was rejected for a stale
@@ -28,61 +34,121 @@ satellite strength set by the on-screen slider · pins and corrections synced
 across the owner's own devices · phone actions in a bottom bar with Export in
 thumb reach · all 1,027 pre-built map cells published.
 
-### THE THING THAT MATTERS MOST
+### THE THING THAT MATTERS MOST — FIXED 2026-08-23 (later that day)
 
-**Our finite-radius analysis does not mean what depthmapX's does.** Proven with
-the oracle rig on the real Alabang network, both sides holding identical segment
-maps:
+**The finite-radius defect is closed, and choice closed with it.** Both sides
+holding identical segment maps on the real Alabang network, 14,656 segments,
+all matched:
 
-| radius | NC | TD |
-|---|---|---|
-| **Rn** | **PASS** exact | **PASS** exact (Spearman 1.000000000) |
-| R1200 | FAIL | FAIL |
+| radius | NC | TD | CH | verdict |
+|---|---|---|---|---|
+| **Rn** | PASS exact | 9.7e-08 | 5.9e-08 | **ACCEPTED** |
+| **R1200** | PASS exact | 6.4e-05 | **0.000e+00** | **ACCEPTED** |
+| **R400** | PASS exact | 6.4e-05 | **0.000e+00** | **ACCEPTED** |
 
-depthmapX applies the radius to the whole ROUTE — it carries a per-radius
-coverage mask through the traversal and finds the least-turning route *among
-routes that stay within r*. We compute one unrestricted least-turning route and
-then discard destinations beyond r. Where a street is reachable within r by a
-turnier route, depthmapX counts it and we do not.
+Spearman 1.000000000 on every measure at every radius. All four synthetic
+fixtures (tee, line, grid, irregular) ACCEPTED at Rn, R100 and R250 — twelve
+runs, thirty-six measures, no failures.
 
-Confirmed directionally, not inferred: at R1200 our node count is LOWER for
-13,390 segments and HIGHER for ZERO; mean 883 vs 966, about 9% of reachable
-streets missing.
+This is the first full pass on real data at a finite radius, and the first pass
+of any kind for CH on a network with cycles.
 
-**This affects R400 through R2000 and therefore NAIN and NACH at every finite
-radius — which is most of what anyone looks at. Rn is unaffected.**
+**What the defect was.** depthmapX applies a metric radius to the whole ROUTE:
+it carries a per-radius coverage bitmask through the traversal and finds the
+least-turning route *among routes that stay within r*. We computed one
+unrestricted least-turning route and then discarded destinations beyond r, so
+every street reachable within r only by a turnier way round was thrown away —
+9% of them at R1200, low for 13,390 segments and high for none.
 
-Fix: a per-radius constrained traversal. It will change every finite-radius
-number the app has produced. Owner has approved aligning with the oracle in
-principle ("we need to align w the oracle", 2026-08-23).
+**What fixed it.** `core/ss-core/src/analyze.rs` is now a port of
+`salalib/segmmodules/segmtulip.cpp`, not a reimplementation of the idea: the
+bucket queue indexed by whole angular bins, the coverage/uncovered bitmasks, the
+`audittrail` fields, salalib's direction semantics, its within-bin ordering
+(descending metric distance, popped from the back, last-in first among exact
+ties), and its leaf-walk choice accumulation. The rule is written up as spec
+§8.1a. `segment.rs` now also sorts each junction's arms by target index, which
+is the order salalib's `std::map` gives it — that is the last tie-break.
 
-### Choice (CH) — second, smaller, separate problem
+**CH was downstream of the radius, as suspected.** The handoff's own guess was
+right: "suspect this is downstream of the radius bug and should be re-measured
+AFTER that is fixed". The 1.60x at Rn was the traversal, not the accumulation,
+and porting the traversal fixed both at once. No change was needed to the
+counting rule.
 
-Still diverges after the radius issue is set aside. At Rn on the real network
-ours is ~1.60x depthmapX on the high-choice streets, with rank order close
-(Spearman 0.979). On a TREE fixture (`tools/fixtures-tee.json`) all three
-measures PASS exactly, so the counting rule is right — the difference is which
-route is credited when alternatives exist.
+**The angular-quantisation suspicion was WRONG — closed.** The handoff suspected
+our `floor((theta/90) * 256.5) / 256` differed from salalib's
+`floor(angle_units * bins * 0.5)` at non-right angles. It does not. segmtulip.cpp
+line 302 does `tulip_bins /= 2; tulip_bins += 1;` BEFORE using it, so with
+tulip-1024 the working bin count is **513**, and `floor(x * 513 * 0.5)` IS
+`floor(x * 256.5)`. Same formula. Verified against the source; also confirmed by
+the real-network passes, which contain thousands of oblique junctions. Do not
+re-open this.
 
-Total choice equals the sum of tree depths, so a 1.6x ratio means our
-route-trees are ~1.6x deeper in steps. Suspect this is downstream of the radius
-bug and should be re-measured AFTER that is fixed, not before.
+### Two rig defects this uncovered — both fixed, both were hiding real precision
 
-### Hypotheses already tested and REJECTED (do not repeat)
+The engine reached the oracle only after these; they are worth knowing because
+each made a correct engine look wrong.
+
+1. **The DXF hand-off was rounding coordinates to 6 decimals** (`{:.6}`).
+   depthmapX's `Point2f` is double, so it was reconstructing our geometry a
+   micron out — invisible until a segment sits on a radius boundary or two
+   routes tie on distance, and then it decides the tie the other way. At R1200
+   that was one destination missing from one origin, which cost 51 segments one
+   unit of choice each; at R400, twenty segments. Writing `{}` (Rust's shortest
+   exact round-trip) took CH from 51 wrong segments to **zero**.
+2. **The geometry matcher assumed 2-decimal inputs.** It bucketed on all four
+   rounded coordinates and probed ±1 cm on both points together, so raising our
+   export precision lost 2,800 pairs. It now buckets one endpoint on a 1 m grid,
+   checks both cells, and tries both orientations — because `endpoints()` orders
+   the two ends by coordinate, and where the ends differ only in the micron the
+   two sides round that comparison opposite ways and list the same street back
+   to front. That last one was the final 2 unmatched segments.
+
+Also: `results_vehicular.csv` was writing `length_m` to **one decimal place**, so
+the rig could not see the engine's real lengths at all (it looked like a 5 cm
+disagreement that did not exist). Now 3 dp, coordinates likewise.
+
+### Performance: no regression — it got FASTER
+
+Same machine, same extract, 9 radii (400–5000 + Rn), old engine from 9601b76
+against new:
+
+| network | radii | old | new |
+|---|---|---|---|
+| 5,137 segments | 9 | 1.1 s pipeline | **0.7 s** |
+| 14,656 segments | 9 | 7.9 s pipeline | **4.6 s** |
+| 33,230 segments | 6 | 56.8 s pipeline | **36.7 s** |
+
+The last row is the device workload (issue #6's ~6 min stage 3), so expect
+roughly 4 minutes on the phone rather than 6.
+
+The traversal does more work — each street can be settled once per radius — but
+the accumulation does far less. salalib rescans all n segments per radius per
+origin; we keep the reached set per radius as the traversal fills it, and for
+small radii that set is tiny. The coverage mask is also why the extra radii are
+nearly free: a route valid for six radii is carried once and splits only where a
+radius boundary cuts it.
+
+### Choice (CH) — the old second problem, now closed
+
+Was ~1.60x depthmapX at Rn on the real network with Spearman 0.979. Now exact.
+Nothing in the accumulation changed. Delete any plan to fix it separately.
+
+### Hypotheses tested and REJECTED (do not repeat)
 
 1. Per-direction trees (one node per segment per direction of approach):
    Spearman fell to 0.935, magnitudes inflated ~2.6x. Count over SEGMENTS.
-2. Insertion-order tie-breaking (oldest-first among full ties): no change at all.
+2. Insertion-order tie-breaking (oldest-first among full ties): no change.
+   Note the reading was backwards anyway — `insert_sorted` uses `upper_bound`,
+   so a new equal entry goes AFTER the existing ones and, popped from the back,
+   the LAST discovered settles first. The engine now does that.
 3. Far-end vs centre distance for queue ordering: no change on right-angled
-   fixtures. Kept anyway — faithful to salalib, and untested where turns are
-   oblique.
+   fixtures. It is nonetheless correct and the engine now carries both — far end
+   for ordering and accumulation, centre for the radius test.
 4. Chord-flattening to match depthmapX's straight segments: WRONG DIRECTION. It
-   destroyed 105 pairs of streets that bow apart (they became coincident) and 30
-   closed loops (zero-length chords). Split at bends instead — `--straight` now
-   does that.
-
-That two tie-break changes moved nothing is itself evidence the residue is not
-tie-breaking.
+   destroyed 105 pairs of streets that bow apart and 30 closed loops. Split at
+   bends instead — `--straight` does that.
+5. Angular quantisation differing at oblique angles: WRONG, see above.
 
 ### The oracle rig
 
@@ -98,16 +164,27 @@ methods-spec §12.2 test. depthmapXcli is at `~/.local/bin` (macos_arm64, sha256
   depthmapX's segment definition: `Net::split_at_bends` cuts every polyline at
   its bends and dedupes coincident legs. Without it, 2,422 of Alabang's 5,137
   segments are bent and the two tools analyse different networks.
-- Fixtures: `tools/fixtures-tee.json` (tree — PASSES fully),
-  `fixtures-grid.json`, `fixtures-irregular.json` (cyclic — CH fails),
-  `tools/make-atlas-fixture.sh` builds a real-network fixture from the cells.
-- The rig matches segments by geometry with a 5 cm tolerance: both sides
-  disagree in the last centimetre through the CSV round-trip.
+- A finite radius is now testable and MUST be tested: pass it as the last
+  argument and the rig asks the engine for exactly that radius. Rn passing is
+  NOT evidence the finite radii are right — that is precisely how the radius
+  defect hid for eleven builds.
+- Fixtures: `fixtures-tee.json` (tree), `fixtures-line.json`,
+  `fixtures-grid.json`, `fixtures-irregular.json` (cyclic). All four ACCEPTED at
+  Rn, R100 and R250. `tools/make-atlas-fixture.sh` builds a real-network fixture
+  from the cells.
+- The rig matches segments by geometry with a 5 cm tolerance, bucketing one
+  endpoint on a 1 m grid and trying both orientations. It no longer assumes
+  either side's decimal precision — it did, and silently lost 2,800 pairs when
+  ours improved.
+- It skips segments where depthmapX writes total depth −1, which is its way of
+  saying "this street reaches nothing but itself" (segmtulip.cpp:614), not a
+  depth. We report the real 0.
 
-**Every fixture so far is right-angled.** Our angular quantisation
-`floor((theta/90) * 256.5) / 256` and salalib's `floor(angle_units * bins * 0.5)`
-agree at 90 degrees and provably differ at some other angles — a fixture with
-oblique junctions has never been run and could expose that.
+**Oblique junctions are now covered.** The real-network runs contain thousands
+of them and pass exactly, which retires the old worry about angular
+quantisation at non-right angles (see above — it was never a real difference).
+What is still NOT covered by any fixture: one-way streets, and networks with
+disconnected components larger than a single stub.
 
 ### Things that will bite whoever picks this up
 
@@ -129,11 +206,29 @@ oblique junctions has never been run and could expose that.
 - **`git add -A` after a docs edit will sweep up unrelated source changes.** It
   did, and a substantive commit went in labelled "Docs".
 
-### Roadmap after the radius fix
+### The community write-up
 
-R16/issue #1 (this rig) is no longer "not started" — it is built and has found a
-real defect. After the radius fix and re-measuring CH: R1 gate counts and
-best-fit radius (#20), R2 attraction reach (#22), R3 more measures (#19).
+`docs/porting-depthmapx.md` (+ PDF, + a shareable HTML version) explains the port
+in plain terms for the Space Syntax community — the two readings of a radius, how
+salalib's traversal actually works, the five traps, and what the change does to a
+foreground network. Owner intends it as the basis of a Space Syntax Symposium
+paper. Keep it current with the engine; it is the public face of the validation.
+
+### Roadmap now the radius is fixed
+
+R16/issue #1 (the rig) is built, found a real defect, and has now signed the
+engine off against the oracle on real data at three radii. Next: R1 gate counts
+and best-fit radius (#20), R2 attraction reach (#22), R3 more measures (#19).
+
+**Before any of that, two things need the owner:**
+
+1. **Old studies still hold pre-25 numbers.** Build 25 fixes the engine but does
+   not migrate anything already saved. Someone has to decide whether old studies
+   are marked stale, re-run silently on open, or left alone.
+2. **Licence.** Owner has decided: free app, GPLv3, source opened. That resolves
+   the copyleft question. What remains is the narrow App Store / GPLv3 conflict —
+   methods-spec §0.3. Recommended: write to Tasos Varoudis for an App Store
+   exception. Not yet done.
 
 ### Known stale
 

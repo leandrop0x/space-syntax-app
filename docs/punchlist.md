@@ -1,4 +1,4 @@
-# SpaceSyntaxApp — Punchlist (build 24)
+# SpaceSyntaxApp — Punchlist (build 25)
 
 **What has been done, in plain English.** Updated 2026-08-23.
 Build 24 = version 1.0.0(24), all nine engine entry points verified present in the binary that actually shipped;
@@ -23,6 +23,7 @@ the wrong version number.
 | 22 | Satellite underlay lifted so the aerial is readable |
 | 23 | **The satellite slider on screen now sets what prints** |
 | 24 | Phone actions in a bottom bar; choice recalculated depthmapX's way |
+| 25 | **The radius fix** — every finite-radius number now means what depthmapX's means, and choice matches exactly. Faster, too. |
 
 ---
 
@@ -167,12 +168,14 @@ the wrong version number.
 | # | Item | What it means in plain English | Status |
 |---|---|---|---|
 | 85 | **The checking rig exists and works** | One command runs this app's engine and depthmapX — the software the whole field treats as the reference — over the same street network and reports where they disagree. This is the thing that decides whether our numbers can be cited. | Done |
-| 86 | **Two of the three core numbers now match exactly** | On your real Alabang network, 14,656 streets: how many streets are reachable, and how far everything is in turning, both match depthmapX exactly when no radius limit is applied. | Done |
+| 86 | **All three core numbers now match exactly, at every radius tested** | On your real Alabang network, all 14,656 streets: how many streets are reachable, how far everything is in turning, and choice — all three match depthmapX at R400, at R1200 and with no radius limit. Choice matches to the last digit at both finite radii. Every synthetic test network passes too. This is the sign-off the engine needed before anyone can cite its numbers. | Done |
 | 87 | **Phone actions moved into reach** | Six controls in the top row overflowed the screen and pushed Export off the right edge. Everything you press now sits in a bar along the bottom, with Export as a labelled button. | Done |
-| 88 | **Choice now follows depthmapX's rule** | Where two routes are equally simple, depthmapX gives one the whole journey rather than splitting it. Ours now does the same. Closer, but not yet identical — see the limitation below. | Done |
+| 88 | **Choice now follows depthmapX's rule** | Where two routes are equally simple, depthmapX gives one the whole journey rather than splitting it. Ours now does the same. | Done |
+| 89 | **The radius now limits the route, not just the destination** | This was the big one. When you set R800, the question is no longer "which streets lie within 800 m by the straightest route" but "which streets can I reach without ever going more than 800 m" — which is what depthmapX has always meant and what the literature means. A street reachable in 800 m by a turnier way round now counts. Every finite-radius number in the app changes as a result. | Done |
+| 90 | **The engine got faster while getting more correct** | Same machine, same network: 14,656 streets with nine radii went from 7.9 s to 4.6 s. The new method does more route-finding but far less bookkeeping. | Done |
 
 
-> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 23 are comparable to each other. **Build 24 changed how choice is calculated, so its numbers differ from 11–23.**
+> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 23 are comparable to each other. **Build 24 changed how choice is calculated, so its numbers differ from 11–23. The next build changes every finite-radius number again — this time to match depthmapX — so nothing before it is comparable at R400 to R5000.**
 
 ---
 
@@ -180,10 +183,10 @@ the wrong version number.
 
 | # | Limitation | Plain English |
 |---|---|---|
-| L1 | **Finite-radius numbers do not yet mean what depthmapX's mean** | The checking rig found this on 2026-08-23 and it is the most important open issue. When you set a radius — R400, R800, R1200 — depthmapX asks "which streets can I reach *by a route that stays inside this radius*". We ask "which streets are within this radius by the straightest route". Those differ: a street reachable within 1200 m by a turnier route is one depthmapX counts and we miss. Measured on Alabang, we miss about 9% of reachable streets at R1200, never the reverse. **This affects every radius you use, and therefore NACH and NAIN at those radii.** Analysis at Rn (whole network) is unaffected and matches depthmapX exactly. |
-| L2 | **Choice is close but not exact** | After the radius issue, choice still differs — roughly 1.6× depthmapX on the busiest streets, with the ranking of streets close (0.98). On a network with no loops it matches exactly, so the rule is right; the difference is which route gets credited where alternatives exist. Best re-measured after the radius fix. |
-| L2 | **Corrections are not in the export bundle** | They are saved with the study, replayed on every run and audit-logged, but not yet written into the exported files, so a reviewer cannot reproduce them from the export alone. |
-| L3 | **Gates can still be placed on the results screen** | They should live only in the cleanup stage. Both work; it is untidy. |
-| L4 | **Route tracing needs a fresh run** | Studies reopened from the library cannot trace routes yet. |
-| L5 | **No orphan checkpoint step** | The stepped analysis does not stop to show you stranded fragments for repair. |
-| L6 | **No rotunda-undo tool** | If the simplified preset over-collapses a roundabout there is no one-tap undo. Use the conservative preset. |
+| L1 | **Every study run on build 24 or earlier has wrong finite-radius numbers** | Fixed in the engine, but nothing has shipped yet. Any study already on your phone was computed the old way and needs re-running. Rn results are unaffected. How much does it matter? On Alabang the overall pattern survives — the ranking of streets correlates 0.96–0.98 with the old one — but the **foreground network moves**: of the top 10% of streets by NACH, **19% are different at R400, 16% at R800, 13% at R1200**. About one street in six changes in or out of the foreground at the pedestrian radii. At Rn the map is essentially unchanged. |
+| L2 | **The engine is now a port of GPL-licensed code, and the licence question is open** | To match depthmapX exactly, the analysis follows its source closely enough that the file says so. depthmapX is GPLv3. This is a decision for you, not a technical problem — see methods-spec §0.3. The recommendation is to write to Tasos Varoudis, who has maintained depthmapX since 2011 and holds copyright on most of the library, explain what the app is, and ask. It costs nothing and it is the courteous thing to do given how much this project owes him. |
+| L3 | **Corrections are not in the export bundle** | They are saved with the study, replayed on every run and audit-logged, but not yet written into the exported files, so a reviewer cannot reproduce them from the export alone. |
+| L4 | **Gates can still be placed on the results screen** | They should live only in the cleanup stage. Both work; it is untidy. |
+| L5 | **Route tracing needs a fresh run** | Studies reopened from the library cannot trace routes yet. |
+| L6 | **No orphan checkpoint step** | The stepped analysis does not stop to show you stranded fragments for repair. |
+| L7 | **No rotunda-undo tool** | If the simplified preset over-collapses a roundabout there is no one-tap undo. Use the conservative preset. |
