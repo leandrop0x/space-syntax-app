@@ -735,7 +735,7 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
 
   if (tiles.isNotEmpty) {
     g.saveContext();
-    g.setGraphicState(const PdfGraphicState(opacity: 0.45));
+    g.setGraphicState(const PdfGraphicState(opacity: 0.62));
     for (final t in tiles) {
       final x0 = px(t.mx0 - res.pinMx);
       final y1 = py(t.myTop - res.pinMy);
@@ -847,12 +847,15 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
   // Satellite underlay, faded back so the network reads over it.
   if (tiles.isNotEmpty) {
     g.saveContext();
-    // Imagery at full strength, then knocked back with a black wash. Fading the
-    // photo towards WHITE (which is what a low opacity over a white page does)
-    // leaves a pale ground that yellow and green cannot survive on. Darkening
-    // instead gives the spectrum something to sit against, which is why every
-    // published space syntax map is drawn on a dark ground.
-    g.setGraphicState(const PdfGraphicState(opacity: 0.45));
+    // Imagery over a dark ground. Fading a photo towards WHITE -- which is what
+    // low opacity over a white page does -- leaves a ground yellow and pale
+    // green cannot survive on, so it is darkened instead.
+    //
+    // 0.62 is a judgement, not a default: at 0.45 the aerial was too suppressed
+    // to place anything by, and by 0.75 roof texture starts competing with the
+    // violet and indigo classes. This keeps the photograph legible while the
+    // low end of the spectrum still separates from it.
+    g.setGraphicState(const PdfGraphicState(opacity: 0.62));
     for (final t in tiles) {
       final x0 = px(t.mx0 - res.pinMx);
       final y1 = py(t.myTop - res.pinMy);
