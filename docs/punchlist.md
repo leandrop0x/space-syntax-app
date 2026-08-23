@@ -1,7 +1,7 @@
-# SpaceSyntaxApp — Punchlist (build 23)
+# SpaceSyntaxApp — Punchlist (build 24)
 
 **What has been done, in plain English.** Updated 2026-08-23.
-Build 23 = version 1.0.0(23), all nine engine entry points verified present in the binary that actually shipped;
+Build 24 = version 1.0.0(24), all nine engine entry points verified present in the binary that actually shipped;
 23 engine tests and 4 app tests passing.
 
 Builds 12 to 18 were all cut across 22-23 August. Only builds 11, 14, 15, 16, 17 and 18 ever
@@ -22,6 +22,7 @@ the wrong version number.
 | 21 | Atlas page furniture: floating legends, a constant map frame, white north arrow and scale bar |
 | 22 | Satellite underlay lifted so the aerial is readable |
 | 23 | **The satellite slider on screen now sets what prints** |
+| 24 | Phone actions in a bottom bar; choice recalculated depthmapX's way |
 
 ---
 
@@ -161,15 +162,26 @@ the wrong version number.
 | 84 | **Zero means no imagery** | A slider at zero prints a clean network map on a dark ground. That is a real choice and it is honoured rather than overridden. | Done |
 
 
-> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 23 are comparable to each other.
+### Checking our numbers against depthmapX (build 24)
+
+| # | Item | What it means in plain English | Status |
+|---|---|---|---|
+| 85 | **The checking rig exists and works** | One command runs this app's engine and depthmapX — the software the whole field treats as the reference — over the same street network and reports where they disagree. This is the thing that decides whether our numbers can be cited. | Done |
+| 86 | **Two of the three core numbers now match exactly** | On your real Alabang network, 14,656 streets: how many streets are reachable, and how far everything is in turning, both match depthmapX exactly when no radius limit is applied. | Done |
+| 87 | **Phone actions moved into reach** | Six controls in the top row overflowed the screen and pushed Export off the right edge. Everything you press now sits in a bar along the bottom, with Export as a labelled button. | Done |
+| 88 | **Choice now follows depthmapX's rule** | Where two routes are equally simple, depthmapX gives one the whole journey rather than splitting it. Ours now does the same. Closer, but not yet identical — see the limitation below. | Done |
+
+
+> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 23 are comparable to each other. **Build 24 changed how choice is calculated, so its numbers differ from 11–23.**
 
 ---
 
-## Part 2 — Known limitations in build 23
+## Part 2 — Known limitations in build 24
 
 | # | Limitation | Plain English |
 |---|---|---|
-| L1 | **Numbers are "plausible, not validated"** | Until the depthmapX checking rig runs, values are internally consistent but unverified against the oracle. **This remains the credibility gate** — it matters more than anything else on the roadmap. |
+| L1 | **Finite-radius numbers do not yet mean what depthmapX's mean** | The checking rig found this on 2026-08-23 and it is the most important open issue. When you set a radius — R400, R800, R1200 — depthmapX asks "which streets can I reach *by a route that stays inside this radius*". We ask "which streets are within this radius by the straightest route". Those differ: a street reachable within 1200 m by a turnier route is one depthmapX counts and we miss. Measured on Alabang, we miss about 9% of reachable streets at R1200, never the reverse. **This affects every radius you use, and therefore NACH and NAIN at those radii.** Analysis at Rn (whole network) is unaffected and matches depthmapX exactly. |
+| L2 | **Choice is close but not exact** | After the radius issue, choice still differs — roughly 1.6× depthmapX on the busiest streets, with the ranking of streets close (0.98). On a network with no loops it matches exactly, so the rule is right; the difference is which route gets credited where alternatives exist. Best re-measured after the radius fix. |
 | L2 | **Corrections are not in the export bundle** | They are saved with the study, replayed on every run and audit-logged, but not yet written into the exported files, so a reviewer cannot reproduce them from the export alone. |
 | L3 | **Gates can still be placed on the results screen** | They should live only in the cleanup stage. Both work; it is untidy. |
 | L4 | **Route tracing needs a fresh run** | Studies reopened from the library cannot trace routes yet. |

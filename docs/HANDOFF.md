@@ -10,68 +10,137 @@ tests on real devices quickly, sends screenshots.
 
 ---
 
-## 0a. CURRENT STATE — 2026-08-23 (read this before anything below)
+## 0a. CURRENT STATE — end of 2026-08-23 (read this first)
 
-**Build 18 is VALID on TestFlight.** Public invite:
-https://testflight.apple.com/join/PHDjM1YS
+**Build 24 is VALID on TestFlight.** Invite: https://testflight.apple.com/join/PHDjM1YS
 
-Builds 14-18 shipped on 2026-08-22/23. What landed:
+Eleven builds shipped on 22–23 August (14–24). Builds 12 and 13 never reached
+TestFlight — 12 was blocked on a locked machine, 13 was rejected for a stale
+version number.
 
-- **14** first-run goes to the pin screen; library thumbnails, list/sort toggle;
-  NACH foreground-network filter (default: must clear the threshold at EVERY
-  radius, so what survives is scale-independent structure).
-- **15** straighten tool (R-STRAIGHTEN); atlas "Network as mapped" and "Network
-  after cleaning" pages; all 1,027 pre-built cells published.
-- **16** atlas export OOM fixed; thumbnails redone.
-- **17** pins and corrections sync across the owner's own devices via iCloud.
-- **18** SHARING ON iPAD. Every Share.shareXFiles omitted `sharePositionOrigin`,
-  which UIActivityViewController requires as a popover anchor on iPad. Exports
-  had NEVER reached the owner: the atlas was built correctly every time and
-  discarded at the final step. A source-level test now fails the build if any
-  share ships without an anchor. **Lesson: ask for the on-screen error text
-  before diagnosing.** The build-16 memory work was real but was not the cause,
-  and cost a build to learn that.
+### What the app does now
+
+Library with thumbnails, sorting and first-run pin screen · foreground-network
+filter (NACH threshold across all radii) · straighten tool · atlas with
+before/after cleaning pages showing every rule action and the editor's own
+symbols · 7-class spectrum with real value ranges · dark map ground with the
+satellite strength set by the on-screen slider · pins and corrections synced
+across the owner's own devices · phone actions in a bottom bar with Export in
+thumb reach · all 1,027 pre-built map cells published.
+
+### THE THING THAT MATTERS MOST
+
+**Our finite-radius analysis does not mean what depthmapX's does.** Proven with
+the oracle rig on the real Alabang network, both sides holding identical segment
+maps:
+
+| radius | NC | TD |
+|---|---|---|
+| **Rn** | **PASS** exact | **PASS** exact (Spearman 1.000000000) |
+| R1200 | FAIL | FAIL |
+
+depthmapX applies the radius to the whole ROUTE — it carries a per-radius
+coverage mask through the traversal and finds the least-turning route *among
+routes that stay within r*. We compute one unrestricted least-turning route and
+then discard destinations beyond r. Where a street is reachable within r by a
+turnier route, depthmapX counts it and we do not.
+
+Confirmed directionally, not inferred: at R1200 our node count is LOWER for
+13,390 segments and HIGHER for ZERO; mean 883 vs 966, about 9% of reachable
+streets missing.
+
+**This affects R400 through R2000 and therefore NAIN and NACH at every finite
+radius — which is most of what anyone looks at. Rn is unaffected.**
+
+Fix: a per-radius constrained traversal. It will change every finite-radius
+number the app has produced. Owner has approved aligning with the oracle in
+principle ("we need to align w the oracle", 2026-08-23).
+
+### Choice (CH) — second, smaller, separate problem
+
+Still diverges after the radius issue is set aside. At Rn on the real network
+ours is ~1.60x depthmapX on the high-choice streets, with rank order close
+(Spearman 0.979). On a TREE fixture (`tools/fixtures-tee.json`) all three
+measures PASS exactly, so the counting rule is right — the difference is which
+route is credited when alternatives exist.
+
+Total choice equals the sum of tree depths, so a 1.6x ratio means our
+route-trees are ~1.6x deeper in steps. Suspect this is downstream of the radius
+bug and should be re-measured AFTER that is fixed, not before.
+
+### Hypotheses already tested and REJECTED (do not repeat)
+
+1. Per-direction trees (one node per segment per direction of approach):
+   Spearman fell to 0.935, magnitudes inflated ~2.6x. Count over SEGMENTS.
+2. Insertion-order tie-breaking (oldest-first among full ties): no change at all.
+3. Far-end vs centre distance for queue ordering: no change on right-angled
+   fixtures. Kept anyway — faithful to salalib, and untested where turns are
+   oblique.
+4. Chord-flattening to match depthmapX's straight segments: WRONG DIRECTION. It
+   destroyed 105 pairs of streets that bow apart (they became coincident) and 30
+   closed loops (zero-length chords). Split at bends instead — `--straight` now
+   does that.
+
+That two tie-break changes moved nothing is itself evidence the residue is not
+tie-breaking.
+
+### The oracle rig
+
+```
+tools/oracle-run.sh <extract.json> <lat> <lon> <study_m> [radius]
+```
+
+Runs this engine and depthmapXcli v0.9.1 on the same segment map and applies the
+methods-spec §12.2 test. depthmapXcli is at `~/.local/bin` (macos_arm64, sha256
+070ffa04c923508cd101ff349a56632b8bffc7a4d59ae5ac735cb9e5f48e4704).
+
+- `ss-cli --straight` (rig only, never the app) makes the engine adopt
+  depthmapX's segment definition: `Net::split_at_bends` cuts every polyline at
+  its bends and dedupes coincident legs. Without it, 2,422 of Alabang's 5,137
+  segments are bent and the two tools analyse different networks.
+- Fixtures: `tools/fixtures-tee.json` (tree — PASSES fully),
+  `fixtures-grid.json`, `fixtures-irregular.json` (cyclic — CH fails),
+  `tools/make-atlas-fixture.sh` builds a real-network fixture from the cells.
+- The rig matches segments by geometry with a 5 cm tolerance: both sides
+  disagree in the last centimetre through the CSV round-trip.
+
+**Every fixture so far is right-angled.** Our angular quantisation
+`floor((theta/90) * 256.5) / 256` and salalib's `floor(angle_units * bins * 0.5)`
+agree at 90 degrees and provably differ at some other angles — a fixture with
+oblique junctions has never been run and could expose that.
 
 ### Things that will bite whoever picks this up
 
-- **Uploading needs nothing from the owner any more.** `./tools/build-ios.sh`
-  then `./tools/upload-ios.sh`. The API key lives in
-  `~/.appstoreconnect/private_keys/` with its issuer id. Check a build with
-  `python3 tools/asc-status.py <n>`. Capabilities and profiles are scriptable
-  via `tools/asc-api.py` — do NOT send the owner to the portal (see the
-  never-delegate-technical-steps memory).
-- **Release signs MANUALLY** against the profile "SpaceSyntaxApp App Store"
-  (dateless name, deliberately). `flutter build ipa` archives under AUTOMATIC
-  signing by default and will grab a wildcard dev profile with no iCloud
-  capability; that is why manual signing is pinned in the Release config.
-- **The build gates have caught more real defects than Apple has.** They exist
-  because a build-8 binary was nearly shipped as build 13, and a build-16
-  archive was nearly shipped as 17. Both from stale artefacts surviving a failed
-  step. `build-ios.sh` now clears `build/ios/ipa` AND `build/ios/archive` first.
-  Never weaken these.
-- **Studies carry sidecars** (`atlas.bin` ~3 MB, `thumb.json` ~15 KB,
-  `raw_network.json`). The library and the atlas read those and must NEVER
-  reopen `engine_out.json`: parsing a 33k-segment payload costs a transient
-  345 MB, and doing it in the atlas isolate while the results screen holds its
-  own copy is what got the app killed. Measured, not guessed.
+- **Uploading needs nothing from the owner.** `./tools/build-ios.sh` then
+  `./tools/upload-ios.sh`. API key in `~/.appstoreconnect/private_keys/`. Check a
+  build with `python3 tools/asc-status.py <n>`. Capabilities and profiles are
+  scriptable via `tools/asc-api.py` — do NOT send the owner to the portal.
+- **Release signs MANUALLY** against profile "SpaceSyntaxApp App Store".
+  `flutter build ipa` archives under AUTOMATIC signing by default and will grab a
+  wildcard dev profile with no iCloud capability.
+- **The build gates have caught more real defects than Apple has.** A build-8
+  binary nearly shipped as 13; a build-16 archive nearly shipped as 17. Both from
+  stale artefacts surviving a failed step. Never weaken them.
+- **Studies carry sidecars** (`atlas.bin`, `thumb.json`, `raw_network.json`,
+  `cleaning_marks.json`). The library and atlas read those and must NEVER reopen
+  `engine_out.json`: parsing a 33k-segment payload costs a transient 345 MB.
 - **Map cells are sharded by latitude band** (`extracts-b5/-b10/-b15`) because a
-  GitHub release caps at 1000 assets and coverage is 1,027 cells. The app
-  derives the band from the cell's own coordinate — no probe requests.
-- **Sync carries the pin, settings, name and corrections only** (~2 KB/study),
-  never results. It never deletes. iCloud off = app stays local, silently.
+  GitHub release caps at 1000 assets.
+- **`git add -A` after a docs edit will sweep up unrelated source changes.** It
+  did, and a substantive commit went in labelled "Docs".
 
-### Top of the roadmap, unchanged
+### Roadmap after the radius fix
 
-**R16 / issue #1 — the depthmapX checking rig.** Every number the app produces
-is "plausible, not validated" until it runs. It outranks every feature on the
-list. After that: R1 (gate counts + best-fit radius, #20), R2 (attraction
-reach, #22).
+R16/issue #1 (this rig) is no longer "not started" — it is built and has found a
+real defect. After the radius fix and re-measuring CH: R1 gate counts and
+best-fit radius (#20), R2 attraction reach (#22), R3 more measures (#19).
 
 ### Known stale
 
-This document below section 0a is from 2026-08-21 and describes an older state.
-`cleanup-corpus-survey.md` predates the straighten work. The punchlist, roadmap,
-user guide, methods spec and architecture doc are all current as of build 17.
+Everything below section 0a describing pre-build-14 state. `cleanup-corpus-survey.md`
+predates the straighten work. punchlist, roadmap, user-guide, methods-spec and
+architecture are current to build 23; the build-24 UI change and the oracle
+findings are NOT yet in them.
 
 ---
 

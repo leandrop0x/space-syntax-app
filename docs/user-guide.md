@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Feature and User Guide
 
-**Build 23 (1.0.0/23).** Updated 2026-08-23.
+**Build 24 (1.0.0/24).** Updated 2026-08-23.
 
 This app runs a full space syntax analysis on your phone: it downloads the
 street network around a point, repairs it, computes angular segment analysis
@@ -327,9 +327,15 @@ All exports carry OpenStreetMap attribution under the Open Database License.
   where you are, so distances are always metres on the ground rather than map
   units. This has been checked worldwide; the worst round-trip error is under a
   millimetre.
-- **Numbers are plausible, not yet validated.** Until the depthmapX checking
-  rig runs, treat the values as internally consistent but unverified against
-  the reference implementation.
+- **What has now been checked, and what has not.** The app's numbers are now
+  compared directly against depthmapX, the reference implementation the field
+  uses. With no radius limit (Rn), two of the three core numbers — how many
+  streets are reachable, and how far everything is in turning — match it
+  **exactly** on your own Alabang network. With a radius set (R400 to R2000)
+  they do not yet: depthmapX counts streets reachable *by a route staying inside
+  the radius*, while we count streets within the radius by the straightest
+  route, and we miss roughly 9% of what it finds. Treat finite-radius NACH and
+  NAIN as indicative until that is corrected; Rn is on firmer ground.
 - **Builds 11–23 differ from builds 7–9** — the cleaning rules, the NAIN
   formula and the angular arithmetic all changed for the better. Re-run old
   studies rather than comparing across builds. Builds 11 to 23 are
