@@ -14,6 +14,7 @@ import '../mercator.dart' as merc;
 import 'dart:ui' as ui;
 import 'package:file_selector/file_selector.dart';
 import '../transfer.dart';
+import '../share_anchor.dart';
 import 'credits_screen.dart';
 import 'regions_screen.dart';
 import 'onboarding_screen.dart';
@@ -277,7 +278,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
             onTap: () async {
               Navigator.pop(ctx);
               try {
-                await shareStudy(_docs, id, name);
+                await shareStudy(_docs, id, name,
+                    origin: shareAnchor(context));
               } catch (e) {
                 _snack('$e');
               }
@@ -302,7 +304,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                           .toList(),
                       includePrivate: m['include_private'] == true,
                       name: name,
-                    ));
+                    ),
+                    origin: shareAnchor(context));
               } catch (e) {
                 _snack('$e');
               }

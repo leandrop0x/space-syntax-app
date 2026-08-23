@@ -12,6 +12,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Rect;
 
 import 'package:archive/archive_io.dart';
 import 'package:share_plus/share_plus.dart';
@@ -62,7 +63,7 @@ class SharedPin {
 }
 
 /// Write a pin file and hand it to the share sheet.
-Future<void> sharePin(String docs, SharedPin pin) async {
+Future<void> sharePin(String docs, SharedPin pin, {Rect? origin}) async {
   final safe = (pin.name ?? '${pin.lat.toStringAsFixed(4)}_${pin.lon.toStringAsFixed(4)}')
       .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
   final path = '$docs/pin_$safe.sspin';
@@ -71,6 +72,7 @@ Future<void> sharePin(String docs, SharedPin pin) async {
     [XFile(path, mimeType: 'application/json')],
     subject: 'Space syntax pin${pin.name != null ? ' - ${pin.name}' : ''}',
     text: 'Open in SpaceSyntaxApp to run the same study on another device.',
+    sharePositionOrigin: origin,
   );
 }
 
@@ -107,7 +109,8 @@ Future<String> writeStudyTransfer({
   return outPath;
 }
 
-Future<void> shareStudy(String docs, String studyId, String? name) async {
+Future<void> shareStudy(String docs, String studyId, String? name,
+    {Rect? origin}) async {
   final safe = (name ?? studyId).replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
   final out = '$docs/study_transfer_$safe.zip';
   await writeStudyTransfer(docs: docs, studyId: studyId, outPath: out);
@@ -116,6 +119,7 @@ Future<void> shareStudy(String docs, String studyId, String? name) async {
     subject: 'Space syntax study${name != null ? ' - $name' : ''}',
     text: 'Open in SpaceSyntaxApp on another device to read this study '
         'without recomputing it. Data (c) OpenStreetMap contributors, ODbL.',
+    sharePositionOrigin: origin,
   );
 }
 

@@ -11,6 +11,10 @@ void main() {
   final dir = Platform.environment['ATLAS_DIR'] ?? '/tmp/ssatlas/big';
 
   test('build the sidecar from the payload (save-time cost)', () {
+    if (!File('$dir/engine_out.json').existsSync()) {
+      markTestSkipped('no fixture in $dir — run tools/make-atlas-fixture.sh');
+      return;
+    }
     final base = ProcessInfo.currentRss;
     final res = AtlasData.load('$dir/engine_out.json', 14.42, 121.02);
     res.writeBinary(dir);
@@ -23,8 +27,10 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 5)));
 
   test('load via the sidecar (export-time cost)', () {
-    expect(File('$dir/atlas.bin').existsSync(), isTrue,
-        reason: 'run the previous test first');
+    if (!File('$dir/atlas.bin').existsSync()) {
+      markTestSkipped('no fixture — run tools/make-atlas-fixture.sh');
+      return;
+    }
     final base = ProcessInfo.currentRss;
     final res = AtlasData.loadFor(dir, 14.42, 121.02);
     // ignore: avoid_print

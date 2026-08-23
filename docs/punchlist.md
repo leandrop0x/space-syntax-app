@@ -1,7 +1,7 @@
-# SpaceSyntaxApp — Punchlist (build 17)
+# SpaceSyntaxApp — Punchlist (build 18)
 
 **What has been done, in plain English.** Updated 2026-08-22.
-Build 17 = version 1.0.0(17), ship gate 9/9 symbols verified on the shipped binary, 23 engine tests plus 4 app tests green.
+Build 18 = version 1.0.0(18), ship gate 9/9 symbols verified on the shipped binary, 23 engine tests plus 4 app tests green.
 
 Builds 12, 13 and 14 were cut on the same day. Build 12 added the printed atlas; build 13 added
 cross-device transfer, regions, milestone saves and the route-rendering fix; build 14 adds the
@@ -91,11 +91,21 @@ library and filter work below.
 | 60 | **Works fine without iCloud** | If iCloud is off or the device is signed out, the app simply stays local. No warnings, nothing blocked. | Done |
 
 
-> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 17 are comparable to each other.
+### The export bug, found properly (build 18)
+
+| # | Item | What it means in plain English | Status |
+|---|---|---|---|
+| 61 | **Sharing works on iPad** | Exports had never once reached you on the iPad. On iPhone the share sheet is a card; on iPad it is a popover, and iOS refuses to open one without being told which part of the screen it points from. Every share in the app was missing that, so the atlas and the export bundle were both built correctly and then discarded at the final step. The file was always fine — it just never got handed over. | Done |
+| 62 | **A failed share now tells you where the file is** | The atlas is written before it is shared. If sharing ever fails again you are told it was built and where to find it (Files → On My iPad → SpaceSyntaxApp), instead of being shown a raw error after the wait. | Done |
+| 63 | **A test that cannot be forgotten** | The build now fails if any share is added without an anchor. It reads the source rather than running the app, so it cannot quietly stop working. | Done |
+| 64 | **Test fixtures rebuild in one command** | The atlas and thumbnail tests need a real study to run against, and that fixture lives in scratch space the system clears. It now rebuilds from real map data with `tools/make-atlas-fixture.sh`, and the tests skip honestly when it is absent rather than failing for the wrong reason. | Done |
+
+
+> **Important:** because of the cleanup and formula changes in build 11, numbers are **not comparable** with studies run on builds 7–9. Re-run rather than compare. Builds 11 → 18 are comparable to each other.
 
 ---
 
-## Part 2 — Known limitations in build 17
+## Part 2 — Known limitations in build 18
 
 | # | Limitation | Plain English |
 |---|---|---|

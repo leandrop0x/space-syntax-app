@@ -7,6 +7,7 @@
 
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:ui' show Rect;
 import 'package:archive/archive_io.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -28,12 +29,15 @@ Future<String> _zipBundle(String docs, String label) async {
   return zipPath;
 }
 
-Future<void> shareExportBundle(String docs, String label) async {
+Future<void> shareExportBundle(String docs, String label,
+    {Rect? origin}) async {
   final zipPath = await Isolate.run(() => _zipBundle(docs, label));
   await Share.shareXFiles(
     [XFile(zipPath, mimeType: 'application/zip')],
     subject: 'SpaceSyntaxApp study $label',
     text: 'Space syntax study bundle (CSV, GeoJSON, cleaning log, manifest). '
         'Data (c) OpenStreetMap contributors, ODbL.',
+    // required on iPad: the share sheet is a popover and must be anchored
+    sharePositionOrigin: origin,
   );
 }

@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Feature and User Guide
 
-**Build 17 (1.0.0/17).** Updated 2026-08-23.
+**Build 18 (1.0.0/18).** Updated 2026-08-23.
 
 This app runs a full space syntax analysis on your phone: it downloads the
 street network around a point, repairs it, computes angular segment analysis
@@ -317,9 +317,9 @@ All exports carry OpenStreetMap attribution under the Open Database License.
 - **Numbers are plausible, not yet validated.** Until the depthmapX checking
   rig runs, treat the values as internally consistent but unverified against
   the reference implementation.
-- **Builds 11–17 differ from builds 7–9** — the cleaning rules, the NAIN
+- **Builds 11–18 differ from builds 7–9** — the cleaning rules, the NAIN
   formula and the angular arithmetic all changed for the better. Re-run old
-  studies rather than comparing across builds. Builds 11 to 17 are
+  studies rather than comparing across builds. Builds 11 to 18 are
   comparable with each other.
 
 ---

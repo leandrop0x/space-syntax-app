@@ -13,6 +13,10 @@ void main() {
   final dir = Platform.environment['ATLAS_DIR'] ?? '/tmp/ssatlas/big';
 
   test('thumbnail sketch builds and renders', () async {
+    if (!File('$dir/engine_out.json').existsSync()) {
+      markTestSkipped('no fixture in $dir — run tools/make-atlas-fixture.sh');
+      return;
+    }
     writeThumbnail(dir, File('$dir/engine_out.json').readAsStringSync());
     final f = File('$dir/thumb.json');
     expect(f.existsSync(), isTrue, reason: 'no sketch written');

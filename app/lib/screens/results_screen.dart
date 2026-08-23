@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import '../atlas_pdf.dart';
 import '../export_share.dart';
+import '../share_anchor.dart';
 import '../pipeline.dart' show studyIdOf;
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart';
@@ -619,7 +620,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
     try {
       final docs = '${Directory.systemTemp.parent.path}/Documents';
       await shareExportBundle(
-          docs, widget.place.replaceAll(RegExp(r'[^0-9.]'), '_'));
+          docs, widget.place.replaceAll(RegExp(r'[^0-9.]'), '_'),
+          origin: shareAnchor(context));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
@@ -631,9 +633,11 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
   Future<void> _shareAtlas() async {
     setState(() => _sharing = true);
+    final docsPath = '${Directory.systemTemp.parent.path}/Documents';
+    final studyId = studyIdOf(res.pinLat, res.pinLon);
     try {
-      final docs = '${Directory.systemTemp.parent.path}/Documents';
-      final id = studyIdOf(res.pinLat, res.pinLon);
+      final docs = docsPath;
+      final id = studyId;
       final payload = '$docs/studies/$id/engine_out.json';
       if (!File(payload).existsSync()) {
         throw Exception('No saved study data - run Normalisation first.');
@@ -696,13 +700,26 @@ class _ResultsScreenState extends State<ResultsScreen> {
         epsg: epsg,
         tilesDir: '$docs/tiles',
       );
+      if (!mounted) return;
       await Share.shareXFiles(
         [XFile(out, mimeType: 'application/pdf')],
         subject: 'Space syntax atlas ${widget.place}',
+        // iPad presents this as a popover and throws without an anchor
+        sharePositionOrigin: shareAnchor(context),
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        // The atlas is written before it is shared, so if only the share failed
+        // the file is still there. Say where, rather than leaving the analyst
+        // with an exception and nothing to show for the wait.
+        final built = File('$docsPath/atlas_$studyId.pdf').existsSync();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          duration: const Duration(seconds: 8),
+          content: Text(built
+              ? 'Could not open the share sheet, but the atlas was built: '
+                  'Files > On My iPad > SpaceSyntaxApp > atlas_$studyId.pdf'
+              : '$e'),
+        ));
       }
     } finally {
       if (mounted) setState(() => _sharing = false);
