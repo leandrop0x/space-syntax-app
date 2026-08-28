@@ -30,7 +30,9 @@ class DeviceBudget {
   });
 
   static Future<DeviceBudget> read() async {
-    if (!Platform.isIOS) {
+    // macOS reports a real budget too now — without it the Mac was warning
+    // against a phantom 1.2 GB fallback on a 16 GB machine.
+    if (!Platform.isIOS && !Platform.isMacOS) {
       return const DeviceBudget(
           availableBytes: 0, physicalBytes: 0, processors: 4, lowPower: false);
     }

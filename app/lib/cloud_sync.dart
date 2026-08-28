@@ -81,7 +81,9 @@ class CloudSync {
   /// iCloud can be off, or the device signed out. Then the app is simply local
   /// — never an error, and never a reason to block anything.
   static Future<bool> available() async {
-    if (!Platform.isIOS) return false;
+    // iOS and macOS share the same iCloud key-value channel (level-1 sync,
+    // owner-directed 2026-08-28); everywhere else the app is simply local.
+    if (!Platform.isIOS && !Platform.isMacOS) return false;
     try {
       return (await _channel.invokeMethod<bool>('available')) ?? false;
     } catch (_) {

@@ -27,14 +27,44 @@ echo "== app"
 cd app && ~/dev/flutter/bin/flutter build macos --release
 APP=build/macos/Build/Products/Release/SpaceSyntaxApp.app
 
-echo "== embed engine + re-sign"
+echo "== embed engine + provisioning, sign with Developer ID"
+# Developer ID signing (level-1 iCloud sync, 2026-08-28): the kvstore
+# entitlement is a restricted entitlement — it needs a real identity and an
+# embedded provisioning profile; an ad-hoc signature gets the app killed at
+# launch. The profile is created via the ASC API ("SpaceSyntaxApp Developer
+# ID", MAC_APP_DIRECT) and lives in the repo beside the entitlements.
+IDENTITY="Developer ID Application: LEANDRO NICHOLAS POCO (34HB2Y7F9A)"
 mkdir -p "$APP/Contents/Frameworks"
 cp "$ROOT/$DYLIB" "$APP/Contents/Frameworks/"
-codesign --force --sign - "$APP/Contents/Frameworks/libss_ffi.dylib"
-# keep the entitlements the build baked in (sandbox, network, location)
+cp "$ROOT/app/macos/Runner/SpaceSyntaxApp_DeveloperID.provisionprofile" \
+   "$APP/Contents/embedded.provisionprofile"
+# concrete entitlements: codesign does no variable substitution, so the
+# xcconfig-style $(...) forms in Runner/*.entitlements cannot be used here
 ENT=$(mktemp).plist
-codesign -d --entitlements "$ENT" --xml "$APP" 2>/dev/null
-codesign --force --sign - --entitlements "$ENT" "$APP"
+cat > "$ENT" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.application-identifier</key>
+	<string>34HB2Y7F9A.dev.leandrop0x.foreground</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>34HB2Y7F9A</string>
+	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
+	<string>34HB2Y7F9A.dev.leandrop0x.foreground</string>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.personal-information.location</key>
+	<true/>
+</dict>
+</plist>
+PLIST
+find "$APP/Contents/Frameworks" -name '*.dylib' -o -name '*.framework' -maxdepth 1 | while read -r fw; do
+  codesign --force --options runtime --sign "$IDENTITY" "$fw"
+done
+codesign --force --options runtime --entitlements "$ENT" --sign "$IDENTITY" "$APP"
 rm -f "$ENT"
 
 echo "== verify"
