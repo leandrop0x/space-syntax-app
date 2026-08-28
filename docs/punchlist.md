@@ -197,6 +197,10 @@ and 13 (rejected for a stale version number).
 
 ---
 
+| P4 | **Someday: R20k, the whole-metropolis run** (owner, 2026-08-28, "not yet hahaha") | Feasible since the P3 engineering: an 80 km window, ~500-700k segments, roughly 300 CPU-hours (~a day and a half on the M4, CLI under caffeinate, progress heartbeat on). Batching bounds the memory; results.bin keeps the open fast. Worth pairing with Rn when it happens: where R20k and Rn diverge IS the metropolitan edge structure. Mac only — never the iPad. |
+
+---
+
 ## Part 2 — Known limitations in build 25
 
 | # | Limitation | Plain English |
