@@ -222,9 +222,99 @@ and best-fit radius (#20), R2 attraction reach (#22), R3 more measures (#19).
 
 **Before any of that, two things need the owner:**
 
-1. **Old studies still hold pre-25 numbers.** Build 25 fixes the engine but does
-   not migrate anything already saved. Someone has to decide whether old studies
-   are marked stale, re-run silently on open, or left alone.
+1. **Old studies still hold pre-25 numbers.** ~~Someone has to decide whether old
+   studies are marked stale, re-run silently on open, or left alone.~~
+   **DECIDED 2026-08-27: mark them.** Implemented (uncut, for build 26):
+   meta.json now carries `engine_build` (see `engineNumbersBuild` in
+   pipeline.dart — bump ONLY when engine changes make saved numbers
+   non-comparable); studies with results and no/lower stamp show "re-run
+   needed" in the library and get a re-run/open-anyway dialog on open, with
+   re-run routed through the pin screen so fetching works anywhere on earth.
+   The stamp does NOT travel over iCloud sync (CloudStudy carries setup only),
+   so each device keeps its own truth about its own results. Same session
+   (2026-08-27): GPS "use my location" buttons on the pin screen and region
+   downloader (new lib/location.dart, geolocator dep,
+   NSLocationWhenInUseUsageDescription added), motivated by owner running
+   studies in Chicago — which otherwise already works via the Overpass
+   fallback and auto-UTM. Chicago field-testing build 25 also surfaced two pin
+   screen defects, both fixed for 26: typed coordinates never moved the map
+   (one-way binding — looked like a fetch failure), and an all-empty Overpass
+   result reached the engine instead of a plain "check the coordinates" error.
+
+   **BUILD 26 SHIPPED 2026-08-27 FROM THE MACBOOK AIR (LRP-MBAir-M4-2),
+   owner-directed.** The Air is now a full build machine: Xcode 26.6 +
+   iOS 26.5 platform, Flutter 3.47.2 at ~/dev/flutter, ASC API key "MBAir
+   2026" (XN2N734Y8J, App Manager) in ~/.appstoreconnect/private_keys/ with
+   upload.json. Signing story, important for whoever ships next: each machine
+   holds its OWN Apple Distribution certificate (new tools/asc-make-cert.py
+   creates one via the API — CSR generated locally, private key never leaves
+   the machine; App Manager role sufficed). The profile "SpaceSyntaxApp App
+   Store" was REGENERATED 2026-08-27 to include every distribution cert on
+   the account, so the mini's manual-signing flow still works unchanged.
+   Upload was fully headless at last: archive with CLI overrides
+   (CODE_SIGN_STYLE=Automatic 'CODE_SIGN_IDENTITY=Apple Development'
+   DEVELOPMENT_TEAM=34HB2Y7F9A -allowProvisioningUpdates -authenticationKey*),
+   ship gate 9/9 on the archive binary, iCloud entitlement verified, then
+   -exportArchive with signingStyle manual + signingCertificate "Apple
+   Distribution" + the named profile, destination upload. Cloud-managed
+   DISTRIBUTION signing via API key needs Admin role and fails with an App
+   Manager key ("Cloud signing permission error") — the per-machine
+   certificate route above is the one that works.
+
+   **MEMORY ENGINEERING (2026-08-28, owner-directed after the Chicago R10k
+   OOM at 211k segments — "engineer this to sip ram").** stage_normalize now
+   accepts `payload_path` in its opts: the engine streams engine_out.json to
+   disk one segment at a time (write_payload_streaming in ss-ffi/lib.rs,
+   sharing seg_feature with the in-memory path so they cannot drift) and
+   returns only the header. Without payload_path the old full-string return
+   still works (ss_run_study, tests). The sealed stage_analyze now returns
+   counts only — it used to build the entire payload so the app could read
+   two integers. Dart side: pipeline + both re-run paths pass payload_path
+   and parse from the file (parseStudyFileBg); saveStudy takes null payload
+   when the engine wrote the file. Measured at 211k x 11 radii on the Air:
+   engine RSS 1.1-2.3 GB, fully parallel (~900% CPU). Numbers untouched —
+   no analyze.rs changes; all 27 Rust + 6 app tests green. Remaining P3
+   items in the punchlist (radius batching, binary results format, extract
+   streaming). tools/cli2study.py packages a ss-cli output directory as a
+   saved app study — same engine, so a desktop run IS an app run; built to
+   deliver the Chicago R10k+Rn result the app could not yet survive.
+
+   **macOS BUILD EXISTS (2026-08-28, owner-directed).** `tools/build-macos.sh`
+   builds foreground.app with the engine as a dylib in Contents/Frameworks
+   (engine.dart tries that path first), gates the same 9 symbols, and
+   re-signs preserving entitlements. The macOS sandbox is ON deliberately —
+   it gives the app an iOS-like container so every storage path works
+   unchanged; turning it off would put studies in purgeable system temp.
+   Location + network entitlements and purpose strings added. Verified: app
+   launches, container created, and the FFI bridge test passes on the host
+   (real extract through the dylib). Known gaps: pin/correction iCloud sync
+   is iOS-native code, so the Mac app is local-only for now (degrades
+   gracefully; port the channel to MainFlutterWindow/AppDelegate to fix);
+   the ad-hoc signature runs on the building Mac only — sign with the
+   Developer ID identity (already in this keychain) to copy to other Macs.
+   Installed at /Applications/foreground.app on the Air.
+
+   **BUILD 27 SHIPPED 2026-08-28 (same machine, owner-approved).** Foreground
+   filter became a switch (tap toggles at 75%-of-range default, long-press
+   opens the tuning sheet; sheet no longer stretches full-height — the panel
+   Column needed mainAxisSize.min); radius chips R4000 and R10000 added (the
+   engine takes radii as data, no engine change). GATE LESSON, do not
+   relearn: raw `xcodebuild archive` does NOT re-read pubspec.yaml — the
+   build number comes from ios/Flutter/Generated.xcconfig, refreshed only by
+   a flutter tool run. A version-27 pubspec archived as CFBundleVersion 26
+   and was uploaded before the gate caught it. Apple does NOT refuse
+   duplicates: Xcode's exportOptions default `manageAppVersionAndBuildNumber`
+   silently RENUMBERS them — the stale archive became build 27 and the
+   correctly-stamped re-cut became build 28, so ASC holds 27 and 28 with
+   IDENTICAL code (verified via the builds API). ExportUpload.plist must
+   carry `manageAppVersionAndBuildNumber = false` so a numbering mistake
+   fails loudly instead. After ANY pubspec version bump run
+   `flutter build ios --config-only`, and the gate checks CFBundleVersion
+   equals the intended build BEFORE export, alongside the 9-symbol count and
+   the iCloud entitlement. Apple's ITMS-90683 advisory (geolocator's SDK
+   references the Always-location API) is fixed by the
+   NSLocationAlwaysAndWhenInUseUsageDescription key added to Info.plist for
+   the next build — the app never requests Always.
 2. **Licence.** Owner has decided: free app, GPLv3, source opened. That resolves
    the copyleft question. What remains is the narrow App Store / GPLv3 conflict —
    methods-spec §0.3. Recommended: write to Tasos Varoudis for an App Store

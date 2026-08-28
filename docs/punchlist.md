@@ -1,12 +1,11 @@
 # SpaceSyntaxApp — Punchlist (build 25)
 
-**What has been done, in plain English.** Updated 2026-08-23.
-Build 24 = version 1.0.0(24), all nine engine entry points verified present in the binary that actually shipped;
-23 engine tests and 4 app tests passing.
+**What has been done, in plain English.** Updated 2026-08-27.
+Build 25 = version 1.0.0(25), all nine engine entry points verified present in the binary that actually shipped.
 
-Builds 12 to 18 were all cut across 22-23 August. Only builds 11, 14, 15, 16, 17 and 18 ever
-reached TestFlight: 12 was blocked on a locked machine, and 13 was rejected by Apple for carrying
-the wrong version number.
+Builds 12 to 25 were all cut across 22-23 August. All of them reached TestFlight except two:
+12 was blocked on a locked machine, and 13 was rejected by Apple for carrying the wrong
+version number.
 
 | Build | What it added |
 |---|---|
@@ -24,6 +23,10 @@ the wrong version number.
 | 23 | **The satellite slider on screen now sets what prints** |
 | 24 | Phone actions in a bottom bar; choice recalculated depthmapX's way |
 | 25 | **The radius fix** — every finite-radius number now means what depthmapX's means, and choice matches exactly. Faster, too. |
+| 26 | **Old studies say so** — anything computed before the radius fix shows "re-run needed" and offers a one-tap re-run. Plus GPS: a "use my location" button on the pin screen and the region downloader, typed coordinates now move the map, and a pin with no streets explains itself. First build cut away from the build machine (owner in Chicago). |
+| 27 | **The foreground filter is a switch** — tap toggles it at a demanding default, long-press tunes it; the broken full-height empty sheet is a compact card. New radius chips: R4000 and R10km. |
+| 28 | Accidental twin of 27 — the uploader renumbered a stale-stamped archive of the same code. Either installs; nothing differs. |
+| 29 | **The foreground panel is back** — tap opens the slider and the every-radius/this-radius choice (drawn correctly now); long-press is the quick on/off switch. Apple's location-string warning closed. |
 
 ---
 
@@ -179,11 +182,22 @@ the wrong version number.
 
 ---
 
-## Part 2 — Known limitations in build 24
+## Part 1a — Logged for later (owner requests, not yet started)
+
+| # | Item | Plain English |
+|---|---|---|
+| P1 | **Side-panel layout for the study pipeline on big screens** (owner, 2026-08-28, from Chicago R10k field use) | On the Mac and iPad the pipeline screen still stacks everything vertically — warning, map, then the four stage cards — so the map is squeezed and the stages scroll. On wide screens the stage cards should live in a side rail and the map should own the canvas, the way the pin screen already does it. Phone keeps the vertical layout. While in there: the memory warning says "iOS will stop the run" even when it is shown on a Mac — the wording should know where it is. |
+| P2 | **Buffer-network layers + the edge drawn honestly** (owner, 2026-08-28) | The analysis already computes the whole fetched network (every segment is an origin — 211k in the Chicago run), but the results screen only shows NACH/NAIN inside the study circle and crops the rest. Instead: (a) add the raw measures — node count, total depth, choice — as selectable layers per radius, shown for the FULL fetched network, so the computation already paid for is not thrown away; (b) stop cropping the display — draw the whole network, and mark the effective-analysis boundary (Rmax inside the 2xRmax fetch, e.g. the 10k circle within the 20k map) as a broken white line, so how edge effects build up toward the fetch boundary at high radii becomes something you can SEE and teach, rather than something the crop hides. Feasibility RESOLVED (2026-08-28, from reading seg_features in ss-ffi): the payload ALREADY carries NC, TD and CH per radius for every segment, buffer included — no engine change needed; this is purely display work in the results screen. |
+
+| P3 | **Memory-bounded runs: fit the device instead of warning and dying** (owner, 2026-08-28, after the Chicago R10k crash at 211k segments) | PARTIALLY DONE same day — the biggest spike is gone: (1) ✅ the engine now STREAMS engine_out.json to disk itself (stage_normalize takes payload_path; one segment in memory at a time), so the payload no longer exists four times over at the end of a run — that fourfold peak is what killed the R10k after 88 minutes; (1b) ✅ the sealed analyze stage returns counts only, instead of building the entire payload so the app could read two integers. Still open: (2) radius batching in the engine — the "memory budget knob" where the app estimates and SPLITS the radius set to fit the device (engine working memory scales with segments x radii x 2; measured 1.1-2.3 GB engine-side at 211k x 11); (3) display-open still costs one full JSON decode (~2 GB transient at 211k) — the deeper fix is a binary results format read lazily per layer, the atlas.bin pattern applied to the main payload; (4) the 123 MB extract JSON parsed in one piece — stream it. iOS has no swap ever (1-3 GB, then killed), so peak reduction is the only lever there; macOS swap is capped and self-reclaiming. Also: (5) the run-time estimator badly underestimates at metropolitan scale — it told the owner 88 minutes per attempt for a study that consumed 17+ CPU-hours (2+ hours wall on a 10-core M4); its cost model needs the real Chicago timing as calibration once the run completes. |
+
+---
+
+## Part 2 — Known limitations in build 25
 
 | # | Limitation | Plain English |
 |---|---|---|
-| L1 | **Every study run on build 24 or earlier has wrong finite-radius numbers** | Fixed in the engine, but nothing has shipped yet. Any study already on your phone was computed the old way and needs re-running. Rn results are unaffected. How much does it matter? On Alabang the overall pattern survives — the ranking of streets correlates 0.96–0.98 with the old one — but the **foreground network moves**: of the top 10% of streets by NACH, **19% are different at R400, 16% at R800, 13% at R1200**. About one street in six changes in or out of the foreground at the pedestrian radii. At Rn the map is essentially unchanged. |
+| L1 | **Every study run on build 24 or earlier has wrong finite-radius numbers** | The engine fix shipped in build 25, but any study already on your device was computed the old way and needs re-running. Rn results are unaffected. Owner decision 2026-08-27: mark them. The next build stamps every saved study with the engine that computed it, shows "re-run needed" on old ones in the library, and offers a one-tap re-run when you open one. How much does it matter? On Alabang the overall pattern survives — the ranking of streets correlates 0.96–0.98 with the old one — but the **foreground network moves**: of the top 10% of streets by NACH, **19% are different at R400, 16% at R800, 13% at R1200**. About one street in six changes in or out of the foreground at the pedestrian radii. At Rn the map is essentially unchanged. |
 | L2 | **The engine is now a port of GPL-licensed code, and the licence question is open** | To match depthmapX exactly, the analysis follows its source closely enough that the file says so. depthmapX is GPLv3. This is a decision for you, not a technical problem — see methods-spec §0.3. The recommendation is to write to Tasos Varoudis, who has maintained depthmapX since 2011 and holds copyright on most of the library, explain what the app is, and ask. It costs nothing and it is the courteous thing to do given how much this project owes him. |
 | L3 | **Corrections are not in the export bundle** | They are saved with the study, replayed on every run and audit-logged, but not yet written into the exported files, so a reviewer cannot reproduce them from the export alone. |
 | L4 | **Gates can still be placed on the results screen** | They should live only in the cleanup stage. Both work; it is untidy. |
