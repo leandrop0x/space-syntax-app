@@ -175,8 +175,9 @@ class _StudiesScreenState extends State<StudiesScreen> {
       final dir = m['_dir'] as String;
       // StudyThumb.read rejects the older normalised sketches, which carried no
       // geography and so cannot be placed against imagery — those get rebuilt.
-      if (StudyThumb.read(dir) != null &&
-          File('$dir/atlas.bin').existsSync()) continue;
+      // The atlas sidecar is likewise version-checked, not just present: a
+      // pre-v2 sidecar lacks the raw measures the atlas now prints.
+      if (StudyThumb.read(dir) != null && _atlasSidecarCurrent(dir)) continue;
       final src = File('$dir/engine_out.json');
       if (!src.existsSync()) continue;
       try {
@@ -190,6 +191,22 @@ class _StudiesScreenState extends State<StudiesScreen> {
       }
     }
     _backfilling = false;
+  }
+
+  /// True when atlas.bin exists AND carries the current format version.
+  static bool _atlasSidecarCurrent(String dir) {
+    try {
+      final f = File('$dir/atlas.bin');
+      if (!f.existsSync()) return false;
+      final raf = f.openSync();
+      final head = raf.readSync(4);
+      raf.closeSync();
+      // 'ATL2' — must match AtlasData's magic
+      return head.length == 4 &&
+          head[0] == 0x41 && head[1] == 0x54 && head[2] == 0x4C && head[3] == 0x32;
+    } catch (_) {
+      return false;
+    }
   }
 
   String _titleOf(Map<String, dynamic> m) {

@@ -24,9 +24,10 @@ import 'dart:ui' show Offset, Rect;
 
 import 'mercator.dart' as merc;
 
-/// The measures the atlas actually prints. CH, TD and NC are in the payload
-/// and are deliberately left there.
-const atlasMeasures = ['NACH', 'NAIN'];
+/// The measures the atlas prints. All five since 2026-08-28 (owner request):
+/// the raw CH/TD/NC pages show the whole fetched network, buffer included,
+/// so the computation already paid for reaches the printed page too.
+const atlasMeasures = ['NACH', 'NAIN', 'CH', 'TD', 'NC'];
 
 class AtlasData {
   /// All vertices, concatenated, in local display metres relative to the pin.
@@ -75,7 +76,8 @@ class AtlasData {
 
   /// Magic + version for the sidecar. Any mismatch means "rebuild from JSON"
   /// rather than "fail": the sidecar is a cache, never the source of truth.
-  static const _magic = 0x41544C31; // 'ATL1'
+  /// v2: carries all five measures for the raw-layer atlas pages.
+  static const _magic = 0x41544C32; // 'ATL2'
 
   /// Prefer the compact sidecar; fall back to the study payload.
   ///

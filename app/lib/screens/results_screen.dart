@@ -792,6 +792,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
         outPath: out,
         studyName: name,
         epsg: epsg,
+        studyM: widget.studyM,
         tilesDir: '$docs/tiles',
         // What is on screen is what prints. The slider is the preview: only the
         // eye can judge whether violet and indigo still separate from a

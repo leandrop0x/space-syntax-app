@@ -73,6 +73,7 @@ Future<String> buildAtlasPdf({
   int? epsg,
   String tilesDir = '',
   double satOpacity = 0.62,
+  double? studyM,
 }) =>
     Isolate.run(() => _buildSync(
           enginePayloadPath: enginePayloadPath,
@@ -84,7 +85,13 @@ Future<String> buildAtlasPdf({
           epsg: epsg,
           tilesDir: tilesDir,
           satOpacity: satOpacity,
+          studyM: studyM,
         ));
+
+/// The NACH value a street must clear to join the printed foreground-network
+/// pages. 1.35 sits in the 1.3-1.4 band the literature treats as the
+/// foreground threshold (owner request 2026-08-28).
+const foregroundNachThreshold = 1.35;
 
 Future<String> _buildSync({
   required String enginePayloadPath,
@@ -96,6 +103,7 @@ Future<String> _buildSync({
   int? epsg,
   String tilesDir = '',
   double satOpacity = 0.62,
+  double? studyM,
 }) async {
   // Compact, atlas-only view of the study: flat typed arrays, drawn measures
   // only, decoded without materialising the JSON as a string. See atlas_data.dart
@@ -164,9 +172,14 @@ Future<String> _buildSync({
     }
   } catch (_) {}
 
-  // cover + as-mapped (when we kept it) + after-cleaning + one per measure/radius
-  final totalPages =
-      2 + (rawLines != null ? 1 : 0) + res.radii.length * 2;
+  // cover + as-mapped (when we kept it) + after-cleaning + one per
+  // measure/radius (five measures) + the foreground-network section
+  // (one per radius, plus the at-every-radius page)
+  final totalPages = 2 +
+      (rawLines != null ? 1 : 0) +
+      res.radii.length * 5 +
+      res.radii.length +
+      1;
   var pageNo = 1;
 
   // ---- cover ----
@@ -184,7 +197,11 @@ Future<String> _buildSync({
             'Angular segment analysis (tulip 1024) on OpenStreetMap road-centre lines.\n'
             'NACH - normalised angular choice - through-movement potential.\n'
             'NAIN - normalised angular integration - to-movement potential.\n'
-            'One map per measure and radius; colours are quantiles within the study area.',
+            'CH / TD / NC - raw choice, total depth and node count, before normalisation.\n'
+            'One map per measure and radius; colours are quantiles within the study area, '
+            'and the analysed buffer beyond the broken circle keeps the same colour scale, faded. '
+            'The closing pages isolate the foreground network: streets with '
+            'NACH ≥ $foregroundNachThreshold, per radius and at every radius.',
             style: const pw.TextStyle(fontSize: 11, lineSpacing: 2)),
         pw.SizedBox(height: 16),
         _coverRow('Location', coords),
@@ -297,8 +314,11 @@ Future<String> _buildSync({
           '${edits.isEmpty ? "No manual corrections were made." : "${edits.length} correction(s) in total."}',
       false);
 
-  // ---- map pages: all NACH radii, then all NAIN (owner ruling) ----
-  for (final measure in ['NACH', 'NAIN']) {
+  // ---- map pages: all NACH radii, then all NAIN (owner ruling), then the
+  // raw layers CH / TD / NC, drawn for the WHOLE fetched network — the
+  // buffer in a faded spectrum, the broken circle marking the effective
+  // analysis edge (P2 print parity, owner request 2026-08-28) ----
+  for (final measure in ['NACH', 'NAIN', 'CH', 'TD', 'NC']) {
     for (final radius in res.radii) {
       final key = '${measure}_R$radius';
       final classes = res.quantileClasses(key);
@@ -331,7 +351,7 @@ Future<String> _buildSync({
                     pw.Positioned.fill(
                       child: pw.CustomPaint(
                         painter: (PdfGraphics g, PdfPoint size) => _paintMap(g, size, res, classes, tiles,
-                            font, siteLabel, satOpacity),
+                            font, siteLabel, satOpacity, studyM: studyM),
                         child: pw.SizedBox.expand(),
                       ),
                     ),
@@ -342,8 +362,10 @@ Future<String> _buildSync({
               ),
               pw.SizedBox(height: 4),
               _footer(
-                  'Quantile classes within the study area; grey = context network beyond '
-                  'the study radius. $attribution',
+                  'Quantile classes within the study area; the faded spectrum '
+                  'beyond the broken circle is the analysed buffer — values '
+                  'there increasingly miss the network past the map edge. '
+                  '$attribution',
                   myPage,
                   totalPages),
             ],
@@ -351,6 +373,108 @@ Future<String> _buildSync({
         },
       ));
     }
+  }
+
+  // ---- foreground network: NACH >= threshold, one page per radius, then
+  // the streets that clear it at EVERY radius — the scale-independent
+  // structure the app is named for (owner request 2026-08-28) ----
+  Uint8List survivorsFor(String radius) {
+    final k = res.keys.indexOf('NACH_R$radius');
+    final out = Uint8List(res.segmentCount);
+    if (k < 0) return out;
+    for (var i = 0; i < res.segmentCount; i++) {
+      if (res.inStudy[i] == 0) continue;
+      final v = res.values[i * res.keys.length + k];
+      if (!v.isNaN && v >= foregroundNachThreshold) out[i] = 1;
+    }
+    return out;
+  }
+
+  final fgPages = <({String title, String radius, Uint8List survivors})>[
+    for (final radius in res.radii)
+      (
+        title: 'Foreground network - NACH ≥ $foregroundNachThreshold - '
+            '${radius == 'n' ? 'Rn' : 'R$radius m'}',
+        radius: radius,
+        survivors: survivorsFor(radius),
+      ),
+  ];
+  // at every radius: the intersection of all the per-radius networks
+  final everywhere = Uint8List(res.segmentCount)..fillRange(0, res.segmentCount, 1);
+  for (final p in fgPages) {
+    for (var i = 0; i < res.segmentCount; i++) {
+      if (p.survivors[i] == 0) everywhere[i] = 0;
+    }
+  }
+  fgPages.add((
+    title: 'Foreground network - NACH ≥ $foregroundNachThreshold at EVERY radius',
+    radius: res.radii.last,
+    survivors: everywhere,
+  ));
+
+  for (final page in fgPages) {
+    final classes = res.quantileClasses('NACH_R${page.radius}');
+    final kept = page.survivors.where((s) => s == 1).length;
+    final share = res.inStudyCount == 0
+        ? 0
+        : (100 * kept / res.inStudyCount).round();
+    final myPage = pageNo++;
+    doc.addPage(pw.Page(
+      pageTheme: _theme(const pw.EdgeInsets.fromLTRB(24, 20, 24, 14)),
+      build: (ctx) {
+        return pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+              pw.Text(page.title,
+                  style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
+              pw.SizedBox(width: 10),
+              pw.Text(subject,
+                  style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700)),
+            ]),
+            pw.SizedBox(height: 5),
+            pw.Expanded(
+              child: pw.Container(
+                decoration: pw.BoxDecoration(
+                    border: pw.Border.all(color: PdfColors.grey400, width: 0.5)),
+                child: pw.Stack(children: [
+                  pw.Positioned.fill(
+                    child: pw.CustomPaint(
+                      painter: (PdfGraphics g, PdfPoint size) => _paintMap(
+                          g, size, res, classes, tiles, font, siteLabel,
+                          satOpacity,
+                          studyM: studyM, survivors: page.survivors),
+                      child: pw.SizedBox.expand(),
+                    ),
+                  ),
+                  pw.Positioned(
+                    left: 14,
+                    bottom: 34,
+                    child: pw.Container(
+                      padding: const pw.EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 6),
+                      color: const PdfColor.fromInt(0xD9101418),
+                      child: pw.Text(
+                          '$kept of ${res.inStudyCount} streets clear '
+                          '$foregroundNachThreshold ($share%)',
+                          style: const pw.TextStyle(
+                              fontSize: 8, color: PdfColors.grey300)),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+            pw.SizedBox(height: 4),
+            _footer(
+                'Streets at or above NACH $foregroundNachThreshold keep their '
+                'spectrum colour; everything below recedes as context. '
+                '$attribution',
+                myPage,
+                totalPages),
+          ],
+        );
+      },
+    ));
   }
 
   final bytes = await doc.save();
@@ -825,9 +949,22 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
   g.restoreContext();
 }
 
+/// Each spectrum colour blended toward the dark ground, for the analysed
+/// buffer beyond the study circle — coloured, but clearly secondary.
+int _dimmedHex(int hex) {
+  const g = 0xFF0E1116;
+  int mix(int shift) {
+    final a = (hex >> shift) & 0xFF, b = (g >> shift) & 0xFF;
+    return (a * 0.42 + b * 0.58).round();
+  }
+
+  return 0xFF000000 | (mix(16) << 16) | (mix(8) << 8) | mix(0);
+}
+
 void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
     Uint8List classes, List<_Tile> tiles, PdfFont font, String siteLabel,
-    double satOpacity) {
+    double satOpacity,
+    {double? studyM, Uint8List? survivors}) {
   final b = res.bounds;
   if (b.width <= 0 || b.height <= 0) return;
   g.saveContext();
@@ -867,23 +1004,67 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
     g.restoreContext();
   }
 
-  // context first (pale), then classes ascending so high values sit on top
-  g.setStrokeColor(_c(0xFF5A646E));
-  g.setLineWidth(0.35);
-  for (var i = 0; i < res.segmentCount; i++) {
-    if (res.inStudy[i] == 1) continue;
-    _poly(g, res, i, px, py);
-    g.strokePath();
-  }
-  for (var klass = 0; klass < _rampHex.length; klass++) {
-    g.setStrokeColor(_c(_rampHex[klass]));
-    // weight rises with class so the foreground network carries at print size
-    g.setLineWidth(0.45 + klass * 0.28);
+  if (survivors != null) {
+    // Foreground-network page: everything below the threshold recedes to one
+    // pale context weight — buffer included — and only the survivors keep
+    // their spectrum class. The discarded network stays visible because its
+    // shape is the context the foreground is read against.
+    g.setStrokeColor(_c(0xFF39424E));
+    g.setLineWidth(0.3);
     for (var i = 0; i < res.segmentCount; i++) {
-      if (res.inStudy[i] == 0 || classes[i] != klass) continue;
+      if (res.inStudy[i] == 1 && survivors[i] == 1) continue;
       _poly(g, res, i, px, py);
       g.strokePath();
     }
+    for (var klass = 0; klass < _rampHex.length; klass++) {
+      g.setStrokeColor(_c(_rampHex[klass]));
+      g.setLineWidth(0.55 + klass * 0.28);
+      for (var i = 0; i < res.segmentCount; i++) {
+        if (res.inStudy[i] == 0 || survivors[i] == 0 || classes[i] != klass) {
+          continue;
+        }
+        _poly(g, res, i, px, py);
+        g.strokePath();
+      }
+    }
+  } else {
+    // The analysed buffer first, in the same spectrum but blended toward the
+    // ground and thinner (P2 print parity: the class breaks come from the
+    // study area, so a colour means the same thing on both sides of the
+    // broken circle); then the study area ascending so high values sit on top.
+    for (var klass = 0; klass < _rampHex.length; klass++) {
+      g.setStrokeColor(_c(_dimmedHex(_rampHex[klass])));
+      g.setLineWidth(0.3 + klass * 0.18);
+      for (var i = 0; i < res.segmentCount; i++) {
+        if (res.inStudy[i] == 1 || classes[i] != klass) continue;
+        _poly(g, res, i, px, py);
+        g.strokePath();
+      }
+    }
+    for (var klass = 0; klass < _rampHex.length; klass++) {
+      g.setStrokeColor(_c(_rampHex[klass]));
+      // weight rises with class so the foreground network carries at print size
+      g.setLineWidth(0.45 + klass * 0.28);
+      for (var i = 0; i < res.segmentCount; i++) {
+        if (res.inStudy[i] == 0 || classes[i] != klass) continue;
+        _poly(g, res, i, px, py);
+        g.strokePath();
+      }
+    }
+  }
+
+  // The broken white circle at the study radius: inside it every value has
+  // its full context; outside, edge effects grow toward the map edge.
+  if (studyM != null && studyM > 0) {
+    final rPx =
+        (studyM / math.cos(res.pinLat * math.pi / 180.0)) * scale;
+    g.saveContext();
+    g.setStrokeColor(_c(0xCCFFFFFF));
+    g.setLineWidth(0.8);
+    g.setLineDashPattern([4, 3], 0);
+    g.drawEllipse(px(0.0), py(0.0), rPx, rPx);
+    g.strokePath();
+    g.restoreContext();
   }
 
   // the study pin sits at local (0,0) by construction
