@@ -31,6 +31,8 @@ and 13 (rejected for a stale version number).
 | 30 | **The engine sips RAM** — results stream to disk instead of existing in memory four times at the end of a run (what killed the Chicago R10k). The mid-run counts step no longer builds the whole payload to report two numbers. |
 | 31 | **The buffer made visible** — CH/TD/NC layers for the whole fetched network, a broken white circle at the analysis edge, buffer streets tappable. Wide pipeline layout on Mac/iPad. Exports stream (byte-identical, minus a measured 12.7 GB spike). Time estimates recalibrated on the Chicago benchmark — big runs now honestly say hours. |
 | 32 | **Runs fit the device** — radii traversed in passes sized to the device budget (numerically identical, proven twice), the extract read off disk instead of held as three strings, and every new study saves a results.bin that opens in about a second instead of tens. Long CLI runs report progress every 30 s. |
+| 33 | **The app is SpaceSyntaxApp** on every home screen; the Mac gained pin/correction sync over iCloud, a real memory budget, and Developer ID signing (runs on any Mac now). |
+| 34 | **The full atlas** — CH, TD and NC pages join NACH and NAIN; every map page shows the analysed buffer in a faded spectrum with the broken circle at the analysis edge; and a closing foreground-network section prints the streets clearing NACH ≥ 1.35, per radius and at every radius, with counts. |
 
 ---
 
