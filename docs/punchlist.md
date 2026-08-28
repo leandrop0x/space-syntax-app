@@ -1,11 +1,12 @@
-# SpaceSyntaxApp — Punchlist (build 25)
+# SpaceSyntaxApp — Punchlist (build 31)
 
-**What has been done, in plain English.** Updated 2026-08-27.
-Build 25 = version 1.0.0(25), all nine engine entry points verified present in the binary that actually shipped.
+**What has been done, in plain English.** Updated 2026-08-28.
+Every build passes the ship gate: all nine engine entry points verified in the binary,
+CFBundleVersion checked, iCloud entitlement checked.
 
-Builds 12 to 25 were all cut across 22-23 August. All of them reached TestFlight except two:
-12 was blocked on a locked machine, and 13 was rejected by Apple for carrying the wrong
-version number.
+Builds 12-25 were cut on 22-23 August from the Mac mini; builds 26-31 on 27-28 August
+from the MacBook Air in Chicago. All reached TestFlight except 12 (locked machine)
+and 13 (rejected for a stale version number).
 
 | Build | What it added |
 |---|---|
@@ -27,6 +28,8 @@ version number.
 | 27 | **The foreground filter is a switch** — tap toggles it at a demanding default, long-press tunes it; the broken full-height empty sheet is a compact card. New radius chips: R4000 and R10km. |
 | 28 | Accidental twin of 27 — the uploader renumbered a stale-stamped archive of the same code. Either installs; nothing differs. |
 | 29 | **The foreground panel is back** — tap opens the slider and the every-radius/this-radius choice (drawn correctly now); long-press is the quick on/off switch. Apple's location-string warning closed. |
+| 30 | **The engine sips RAM** — results stream to disk instead of existing in memory four times at the end of a run (what killed the Chicago R10k). The mid-run counts step no longer builds the whole payload to report two numbers. |
+| 31 | **The buffer made visible** — CH/TD/NC layers for the whole fetched network, a broken white circle at the analysis edge, buffer streets tappable. Wide pipeline layout on Mac/iPad. Exports stream (byte-identical, minus a measured 12.7 GB spike). Time estimates recalibrated on the Chicago benchmark — big runs now honestly say hours. |
 
 ---
 
