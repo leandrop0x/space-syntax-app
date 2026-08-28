@@ -669,6 +669,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
                   '${widget.params.lat.toStringAsFixed(4)}, ${widget.params.lon.toStringAsFixed(4)}',
               gates: widget.gates,
               canRoute: true,
+              studyM: widget.params.studyM,
               onRerun: (g, onProgress) async {
                 widget.onGatesSaved?.call(g);
                 final p = widget.params;
@@ -695,13 +696,59 @@ class _PipelineScreenState extends State<PipelineScreen> {
     return Scaffold(
       backgroundColor: _bg,
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
+        child: LayoutBuilder(builder: (context, c) {
+          // Wide screens (Mac, iPad): the map owns the canvas and the stages
+          // live in a side rail, the way the pin screen already does it.
+          return c.maxWidth >= 700 ? _buildWide() : _buildCompact();
+        }),
+      ),
+    );
+  }
+
+  Widget _buildCompact() => Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _headerRow(),
+              const SizedBox(height: 12),
+              ..._banners(),
+              Expanded(child: _mapPanel()),
+              ..._tailCards(),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _buildWide() => Row(children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 8, 16),
+            child: _mapPanel(),
+          ),
+        ),
+        SizedBox(
+          width: 400,
+          child: Container(
+            decoration: const BoxDecoration(
+                border: Border(left: BorderSide(color: _border))),
+            padding: const EdgeInsets.all(16),
+            child: SingleChildScrollView(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _headerRow(),
+                    const SizedBox(height: 12),
+                    ..._banners(),
+                    ..._tailCards(),
+                  ]),
+            ),
+          ),
+        ),
+      ]);
+
+  Widget _headerRow() => Row(children: [
                   InkWell(
                     onTap: () => Navigator.of(context).pop(),
                     child: Container(
@@ -725,8 +772,9 @@ class _PipelineScreenState extends State<PipelineScreen> {
                           style: const TextStyle(fontSize: 12, fontFamily: 'monospace', color: _dim)),
                     ]),
                   ),
-                ]),
-                const SizedBox(height: 12),
+                ]);
+
+  List<Widget> _banners() => [
                 if (_hasCheckpoint && st[2] != _St.done)
                   Container(
                     margin: const EdgeInsets.only(bottom: 10),
@@ -775,8 +823,9 @@ class _PipelineScreenState extends State<PipelineScreen> {
                       ),
                     ]),
                   ),
-                Expanded(
-                  child: Container(
+              ];
+
+  Widget _mapPanel() => Container(
                     width: double.infinity,
                     decoration: BoxDecoration(
                       color: _mapBg,
@@ -857,8 +906,9 @@ class _PipelineScreenState extends State<PipelineScreen> {
                           ),
                       ]),
                     ),
-                  ),
-                ),
+                  );
+
+  List<Widget> _tailCards() => [
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Container(
@@ -893,13 +943,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
                     ),
                   ),
                 ],
-              ]),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+              ];
 
   Widget _stageCard(int i) {
     final enabled = i == 0 || st[i - 1] == _St.done;

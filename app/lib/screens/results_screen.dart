@@ -46,13 +46,18 @@ class ResultsScreen extends StatefulWidget {
       void Function(int done, int total) onProgress)? onRerun;
   /// engine session is alive, so least-angle routes can be traced (§8.5)
   final bool canRoute;
+
+  /// Study radius in metres — draws the broken white circle that marks the
+  /// edge of the effective analysis area (Rmax inside the 2xRmax fetch).
+  final double? studyM;
   const ResultsScreen(
       {super.key,
       required this.results,
       required this.place,
       this.gates = const [],
       this.onRerun,
-      this.canRoute = false});
+      this.canRoute = false,
+      this.studyM});
 
   @override
   State<ResultsScreen> createState() => _ResultsScreenState();
@@ -294,7 +299,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
             size: _mapSize,
             painter: _NetworkPainter(res, classes, selected, showNames,
                 _transform, _tiles, satOpacity, routePts, depthVals, metricPts,
-                mask),
+                mask, widget.studyM),
           ),
         ),
       );
@@ -405,8 +410,9 @@ class _ResultsScreenState extends State<ResultsScreen> {
     final fit = _NetworkPainter.fitFor(res, _mapSize);
     SegmentResult? best;
     var bestD = 14.0 / _transform.value.getMaxScaleOnAxis();
+    // buffer segments are tappable too — inspecting how values decay toward
+    // the fetch boundary is the point of showing them (P2)
     for (final s in res.segments) {
-      if (!s.inStudy) continue;
       for (var i = 0; i + 1 < s.pts.length; i++) {
         final a = fit.toCanvas(s.pts[i]);
         final b = fit.toCanvas(s.pts[i + 1]);
@@ -1021,12 +1027,16 @@ class _ResultsScreenState extends State<ResultsScreen> {
           border: Border.all(color: _border),
           borderRadius: BorderRadius.circular(22),
         ),
+        // NC / TD / CH are the raw layers (P2): the same analysis, before
+        // normalisation — and they exist for the whole fetched network, so
+        // the buffer is inspectable instead of cropped away.
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          for (final m in ['NACH', 'NAIN'])
+          for (final m in ['NACH', 'NAIN', 'CH', 'TD', 'NC'])
             GestureDetector(
               onTap: () => setState(() => measure = m),
               child: Container(
-                width: 76,
+                padding: EdgeInsets.symmetric(
+                    horizontal: m.length > 2 ? 13 : 10),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: m == measure ? _text : Colors.transparent,
@@ -1034,7 +1044,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
                 ),
                 child: Text(m,
                     style: TextStyle(
-                        fontSize: 14,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w600,
                         color: m == measure ? _bg : _dim)),
               ),
@@ -1271,11 +1281,41 @@ class _NetworkPainter extends CustomPainter {
   final List<double?>? depthVals; // angular depth per segment, or null
   final List<Offset>? metricPts; // shortest-distance route, for comparison
   final List<bool>? highlight; // foreground-network filter (§ threshold)
+  final double? studyM; // effective-analysis radius, for the broken circle
   // repaints on pinch (constant screen widths) and on tile arrival
   _NetworkPainter(this.res, this.classes, this.selected, this.showNames, this.transform,
       this.tiles, this.satOpacity,
-      [this.routePts, this.depthVals, this.metricPts, this.highlight])
+      [this.routePts, this.depthVals, this.metricPts, this.highlight, this.studyM])
       : super(repaint: Listenable.merge([transform, tiles]));
+
+  /// The broken white circle at the study radius: everything inside was
+  /// analysed with its full context; outside, values increasingly miss the
+  /// network beyond the fetch edge. Making that boundary visible is what
+  /// lets edge effects be read instead of suspected.
+  void _paintStudyCircle(Canvas canvas, _Fit fit, double z) {
+    final r = studyM;
+    if (r == null || r <= 0) return;
+    // ground metres -> display (web mercator) metres at the pin's latitude
+    final lat = merc.latFromMercY(res.pinMy);
+    final rDisp = r / math.cos(lat * math.pi / 180.0);
+    final centre = fit.toCanvas(Offset.zero);
+    final radiusPx = rDisp * fit.scale;
+    final circle = Path()
+      ..addOval(Rect.fromCircle(center: centre, radius: radiusPx));
+    final paint = Paint()
+      ..color = const Color(0xCCFFFFFF)
+      ..strokeWidth = 1.4 / z
+      ..style = PaintingStyle.stroke;
+    final dash = 9.0 / z, gap = 7.0 / z;
+    for (final metric in circle.computeMetrics()) {
+      var d = 0.0;
+      while (d < metric.length) {
+        canvas.drawPath(
+            metric.extractPath(d, math.min(d + dash, metric.length)), paint);
+        d += dash + gap;
+      }
+    }
+  }
 
   static _Fit fitFor(StudyResults res, Size size) {
     final b = res.bounds;
@@ -1378,11 +1418,29 @@ class _NetworkPainter extends CustomPainter {
         ..strokeWidth = 0.7 / z
         ..strokeCap = StrokeCap.round
         ..style = PaintingStyle.stroke;
+      // The buffer (analysed but outside the study circle) is drawn in the
+      // same spectrum, faded and thinner — it was computed, so it can be
+      // inspected, and how its values decay toward the fetch boundary is
+      // exactly what edge effects look like (P2). The class breaks still
+      // come from in-study segments only, so colours mean the same thing on
+      // both sides of the broken circle.
+      final buffer = Paint()
+        ..color = _ramp[klass].withValues(alpha: 0.4)
+        ..strokeWidth = (0.9 + klass * 0.32) * 0.7 / z
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      final filterOn = highlight != null;
       for (var i = 0; i < res.segments.length; i++) {
         final s = res.segments[i];
-        if (!s.inStudy) continue;
-        final passes = highlight?[i] ?? true;
-        if (passes ? classes[i] != klass : klass != 0) continue;
+        final passes = s.inStudy && (highlight?[i] ?? true);
+        // buffer keeps its spectrum class unless the foreground filter is on,
+        // in which case it recedes with everything else below the threshold
+        final colouredBuffer = !s.inStudy && !filterOn;
+        if (passes || colouredBuffer) {
+          if (classes[i] != klass) continue;
+        } else if (klass != 0) {
+          continue;
+        }
         final path = Path();
         for (var j = 0; j < s.pts.length; j++) {
           final p = fit.toCanvas(s.pts[j]);
@@ -1392,9 +1450,11 @@ class _NetworkPainter extends CustomPainter {
             path.lineTo(p.dx, p.dy);
           }
         }
-        canvas.drawPath(path, passes ? paint : dim);
+        canvas.drawPath(path,
+            passes ? paint : (colouredBuffer ? buffer : dim));
       }
     }
+    _paintStudyCircle(canvas, fit, z);
     if (selected != null) {
       final glow = Paint()
         ..color = Colors.white

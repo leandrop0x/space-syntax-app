@@ -21,32 +21,32 @@ pub fn write_csv(
     in_study: &[bool],
     variant: &str,
 ) -> std::io::Result<()> {
-    let mut s = String::new();
+    // Streamed line by line: a metropolitan CSV is >100 MB and building it as
+    // one String is exactly the kind of end-of-run spike that kills phones.
+    use std::io::Write as IoWrite;
+    let mut w = std::io::BufWriter::with_capacity(1 << 20, fs::File::create(path)?);
     let mut head =
         "segment_id,osm_way_ids,graph_variant,in_study_area,length_m,x1,y1,x2,y2".to_string();
     for rr in &out.per_radius {
         let l = radius_label(rr.radius);
         write!(head, ",NC_R{l},TD_R{l},CH_R{l},NACH_R{l},NAIN_R{l}").unwrap();
     }
-    s.push_str(&head);
-    s.push('\n');
+    writeln!(w, "{head}")?;
     for (i, seg) in segs.iter().enumerate() {
         let ids = seg.way_ids.iter().map(|w| w.to_string()).collect::<Vec<_>>().join(";");
         let (a, b) = (seg.poly[0], *seg.poly.last().unwrap());
         write!(
-            s,
+            w,
             "{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3}",
             seg.id, ids, variant, in_study[i], seg.len, a.x, a.y, b.x, b.y
-        )
-        .unwrap();
+        )?;
         for rr in &out.per_radius {
             let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
-            write!(s, ",{:.0},{:.6},{:.4},{:.6},{:.6}", nc, td, ch, nach(ch, td), nain(nc, td))
-                .unwrap();
+            write!(w, ",{:.0},{:.6},{:.4},{:.6},{:.6}", nc, td, ch, nach(ch, td), nain(nc, td))?;
         }
-        s.push('\n');
+        writeln!(w)?;
     }
-    fs::write(path, s)
+    w.flush()
 }
 
 pub fn write_geojson(
@@ -57,42 +57,51 @@ pub fn write_geojson(
     zone: UtmZone,
     variant: &str,
 ) -> std::io::Result<()> {
-    let features: Vec<Value> = segs
-        .iter()
-        .enumerate()
-        .map(|(i, seg)| {
-            let coords: Vec<Value> = seg
-                .poly
-                .iter()
-                .map(|p| {
-                    let (lat, lon) = zone.unproject(*p);
-                    json!([(lon * 1e7).round() / 1e7, (lat * 1e7).round() / 1e7])
-                })
-                .collect();
-            let mut props = serde_json::Map::new();
-            props.insert("segment_id".into(), json!(seg.id));
-            props.insert("name".into(), json!(seg.name));
-            props.insert("length_m".into(), json!((seg.len * 1000.0).round() / 1000.0));
-            props.insert("in_study_area".into(), json!(in_study[i]));
-            for rr in &out.per_radius {
-                let l = radius_label(rr.radius);
-                let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
-                props.insert(format!("NACH_R{l}"), json!((nach(ch, td) * 1e6).round() / 1e6));
-                props.insert(format!("NAIN_R{l}"), json!((nain(nc, td) * 1e6).round() / 1e6));
-                props.insert(format!("CH_R{l}"), json!(ch));
-                props.insert(format!("TD_R{l}"), json!((td * 1e6).round() / 1e6));
-                props.insert(format!("NC_R{l}"), json!(nc));
-            }
-            json!({"type": "Feature", "properties": props,
-                   "geometry": {"type": "LineString", "coordinates": coords}})
-        })
-        .collect();
-    let fc = json!({"type": "FeatureCollection",
-        "name": format!("ss_results_{variant}"),
-        "crs_note": format!("coordinates WGS84; analysis in EPSG:{}", zone.epsg()),
-        "attribution": "(c) OpenStreetMap contributors, ODbL 1.0",
-        "features": features});
-    fs::write(path, serde_json::to_string(&fc).unwrap())
+    // Streamed one feature at a time. Building the whole FeatureCollection as
+    // a Value tree cost a measured ~12.7 GB peak on the 202k-segment Chicago
+    // run — survivable on a Mac, fatal on any phone.
+    use std::io::Write as IoWrite;
+    let mut w = std::io::BufWriter::with_capacity(1 << 20, fs::File::create(path)?);
+    write!(
+        w,
+        "{{\"type\":\"FeatureCollection\",\"name\":{},\"crs_note\":{},\"attribution\":{},\"features\":[",
+        json!(format!("ss_results_{variant}")),
+        json!(format!("coordinates WGS84; analysis in EPSG:{}", zone.epsg())),
+        json!("(c) OpenStreetMap contributors, ODbL 1.0"),
+    )?;
+    for (i, seg) in segs.iter().enumerate() {
+        let coords: Vec<Value> = seg
+            .poly
+            .iter()
+            .map(|p| {
+                let (lat, lon) = zone.unproject(*p);
+                json!([(lon * 1e7).round() / 1e7, (lat * 1e7).round() / 1e7])
+            })
+            .collect();
+        let mut props = serde_json::Map::new();
+        props.insert("segment_id".into(), json!(seg.id));
+        props.insert("name".into(), json!(seg.name));
+        props.insert("length_m".into(), json!((seg.len * 1000.0).round() / 1000.0));
+        props.insert("in_study_area".into(), json!(in_study[i]));
+        for rr in &out.per_radius {
+            let l = radius_label(rr.radius);
+            let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
+            props.insert(format!("NACH_R{l}"), json!((nach(ch, td) * 1e6).round() / 1e6));
+            props.insert(format!("NAIN_R{l}"), json!((nain(nc, td) * 1e6).round() / 1e6));
+            props.insert(format!("CH_R{l}"), json!(ch));
+            props.insert(format!("TD_R{l}"), json!((td * 1e6).round() / 1e6));
+            props.insert(format!("NC_R{l}"), json!(nc));
+        }
+        let feat = json!({"type": "Feature", "properties": props,
+               "geometry": {"type": "LineString", "coordinates": coords}});
+        if i > 0 {
+            w.write_all(b",")?;
+        }
+        serde_json::to_writer(&mut w, &feat)
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+    }
+    write!(w, "]}}")?;
+    w.flush()
 }
 
 /// Quantile-classed dark map of one measure at one radius (classic 5-step ramp).

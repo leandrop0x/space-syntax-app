@@ -462,6 +462,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
               results: results,
               place: '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}',
               gates: const [],
+              studyM: (m['study_m'] as num?)?.toDouble(),
               onRerun: (gates, onProgress) async {
                 final extract = File('$_docs/extract.json').readAsStringSync();
                 final p = StudyParams(

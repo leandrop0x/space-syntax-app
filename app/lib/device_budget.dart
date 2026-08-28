@@ -10,6 +10,7 @@
 // actually scale, and refuse — or warn about — studies that cannot fit.
 
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 
@@ -82,27 +83,35 @@ String _k(int n) => n >= 1000
 /// Peak memory for a study, from the parts that actually scale with size.
 /// Calibrated against the Alabang reference run: 32,871 segments x 6 radii
 /// completes on an iPhone, and its result payload is ~26 MB.
+/// Calibrated against the Chicago R10k benchmark (2026-08-28): 202,137
+/// segments x 11 radii measured ~2.3 GB engine-resident on a 10-core M4.
+/// The per-radius traversal state was the missing term — it scales with
+/// radii, and at metropolitan size it dominates.
 int estimatePeakBytes(int segments, int radii, int threads) {
   final n = segments.toDouble();
   final t = threads.clamp(2, 8).toDouble();
   // per-thread accumulators: radii x segments x (nc, td, ch) doubles
   final acc = t * radii * n * 3 * 8;
-  // per-thread shortest-path state: 2 states per segment, ~60 B each
-  final sssp = t * 2 * n * 60;
-  // the segment graph itself (geometry + connections)
-  final graph = n * 400;
-  // the result payload, and the Dart objects parsed out of it (~3x the JSON)
-  final payload = n * 800 * (1 + 3);
+  // per-thread traversal state: 2 states per segment PER RADIUS, ~30 B each
+  final sssp = t * 2 * n * radii * 30;
+  // the segment graph itself (geometry + connections), plus the extract
+  final graph = n * 1000;
+  // display parse of the streamed payload (~3x the JSON), which overlaps
+  // the live engine session (route tracing keeps the graph alive)
+  final payload = n * 800 * 3;
   return (acc + sssp + graph + payload).round();
 }
 
-/// Rough wall-clock, from the measured reference: ~6 minutes for
-/// 32,871 segments x 6 radii on an iPhone.
+/// Wall-clock from two measured points: 32,871 segs x 6 radii ~6 min on an
+/// iPhone, and the Chicago benchmark — 202,137 segs x 11 radii, 24 CPU-hours
+/// (~2.7 h wall on a 10-core M4, so roughly 8 h of iPhone). Cost grows
+/// steeply with network size (~n^2.3); extra radii are nearly free because
+/// the coverage mask shares routes between them (~radii^0.3).
 double estimateMinutes(int segments, int radii, int threads) {
   const refSegs = 32871.0, refRadii = 6.0, refMinutes = 6.0;
-  final scale = (segments / refSegs) * (radii / refRadii);
-  // traversal cost grows a little faster than linearly with network size
-  return refMinutes * scale * (segments > refSegs ? 1.25 : 1.0);
+  return refMinutes *
+      math.pow(segments / refSegs, 2.3) *
+      math.pow(radii / refRadii, 0.3);
 }
 
 SizeEstimate assessStudy({
@@ -129,11 +138,13 @@ SizeEstimate assessStudy({
       minutes: minutes,
       verdict: Verdict.tooBig,
       headline: 'High crash risk on this device',
-      detail: '$size $needs, so iOS will probably stop the run before it '
-          'finishes — likely more than once. Progress is saved as it goes and '
-          'you can resume, so you may still get there; each attempt takes '
-          'about ${minutes.round()} minutes. Fewer radii (dropping Rn helps '
-          'most) or a smaller largest radius would make it comfortable.',
+      detail: '$size $needs, so '
+          '${Platform.isMacOS ? 'the system will be under heavy memory pressure and may stop the run' : 'iOS will probably stop the run'} '
+          'before it finishes — likely more than once. Progress is saved as '
+          'it goes and you can resume, so you may still get there; each '
+          'attempt takes about ${minutes.round()} minutes. Fewer radii '
+          '(dropping Rn helps most) or a smaller largest radius would make '
+          'it comfortable.',
     );
   }
   if (ratio >= 0.55 || minutes >= 12) {
