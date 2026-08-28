@@ -13,15 +13,19 @@ typedef _Arg0Native = Pointer<Utf8> Function();
 typedef _FreeNative = Void Function(Pointer<Utf8>);
 typedef _FreeDart = void Function(Pointer<Utf8>);
 
-/// Locations tried in order for the engine library (dev then bundled).
+/// Locations tried in order for the engine library (bundled then dev).
 List<String> _libCandidates() {
   const name = 'libss_ffi.dylib';
+  // Inside a built .app the dylib lives in Contents/Frameworks, two levels
+  // up from the executable (tools/build-macos.sh puts it there).
+  final exeDir = File(Platform.resolvedExecutable).parent;
   return [
+    '${exeDir.parent.path}/Frameworks/$name',
     // dev: repo checkout relative to the app bundle's cwd
     '../core/target/release/$name',
     '${Directory.current.path}/../core/target/release/$name',
-    '/Users/lrplocalai/Dropbox/LRP48GBMiniWorking/space-syntax-app/core/target/release/$name',
-    name, // bundled / loader path
+    '${Platform.environment['HOME'] ?? ''}/Dropbox/LRP48GBMiniWorking/space-syntax-app/core/target/release/$name',
+    name, // loader path
   ];
 }
 
