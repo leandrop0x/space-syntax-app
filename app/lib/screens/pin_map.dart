@@ -18,10 +18,10 @@ class PinMapView extends StatefulWidget {
       required this.onMoved});
 
   @override
-  State<PinMapView> createState() => _PinMapViewState();
+  State<PinMapView> createState() => PinMapViewState();
 }
 
-class _PinMapViewState extends State<PinMapView> {
+class PinMapViewState extends State<PinMapView> {
   late double cx = merc.mercX(widget.initialLon); // centre, mercator metres
   late double cy = merc.mercY(widget.initialLat);
   double mPerPx = 8.0; // zoom level as resolution
@@ -30,6 +30,18 @@ class _PinMapViewState extends State<PinMapView> {
 
   void _report() =>
       widget.onMoved(merc.latFromMercY(cy), merc.lonFromMercX(cx));
+
+  /// Jump the crosshair to a coordinate (the "use my location" button).
+  /// Zooms in to street level if the map was zoomed out past it — arriving
+  /// at your own position shown as a whole continent helps nobody.
+  void moveTo(double lat, double lon) {
+    setState(() {
+      cx = merc.mercX(lon);
+      cy = merc.mercY(lat);
+      if (mPerPx > 16.0) mPerPx = 8.0;
+    });
+    _report();
+  }
 
   @override
   Widget build(BuildContext context) {

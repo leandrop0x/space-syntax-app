@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../location.dart';
 import '../mercator.dart' as merc;
 import '../regions.dart';
 import '../tiles.dart';
@@ -32,6 +33,7 @@ class _RegionsScreenState extends State<RegionsScreen> {
   double _sizeKm = 20;
   final _nameCtl = TextEditingController();
   bool _downloading = false;
+  bool _locating = false;
   RegionProgress? _progress;
   late final TileProvider _tiles =
       TileProvider(esriWorldImagery, Directory('$_docs/tiles'));
@@ -42,6 +44,27 @@ class _RegionsScreenState extends State<RegionsScreen> {
     final dLon =
         (_sizeKm * 1000) / 2 / (111320.0 * math.cos(_lat * math.pi / 180));
     return (_lat - dLat, _lon - dLon, _lat + dLat, _lon + dLon);
+  }
+
+  /// Centre the region square on where the device is now — the natural first
+  /// step when downloading the area you are standing in, anywhere on earth.
+  Future<void> _locate() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    try {
+      final (lat, lon) = await currentLatLon();
+      setState(() {
+        _lat = lat;
+        _lon = lon;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
+      }
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
   }
 
   Future<void> _download() async {
@@ -129,17 +152,41 @@ class _RegionsScreenState extends State<RegionsScreen> {
                   height: 240,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(14),
-                    child: GestureDetector(
-                      onTapUp: (d) {
-                        final box = context.findRenderObject() as RenderBox?;
-                        if (box == null) return;
-                        setState(() {}); // panning handled by the arrows below
-                      },
-                      child: CustomPaint(
-                        painter: _RegionPainter(_lat, _lon, _sizeKm, _tiles),
-                        size: Size.infinite,
+                    child: Stack(children: [
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _RegionPainter(_lat, _lon, _sizeKm, _tiles),
+                          size: Size.infinite,
+                        ),
                       ),
-                    ),
+                      Positioned(
+                        right: 10,
+                        bottom: 10,
+                        child: Tooltip(
+                          message: 'Use my location',
+                          child: InkWell(
+                            onTap: _locating ? null : _locate,
+                            borderRadius: BorderRadius.circular(22),
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: const Color(0xE6161B22),
+                                border: Border.all(color: _border),
+                                borderRadius: BorderRadius.circular(22),
+                              ),
+                              child: _locating
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(12),
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2, color: _dim))
+                                  : const Icon(Icons.my_location,
+                                      size: 18, color: Color(0xFFB8C2CE)),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ]),
                   ),
                 ),
                 const SizedBox(height: 10),

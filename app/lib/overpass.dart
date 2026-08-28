@@ -107,6 +107,16 @@ Future<String> fetchExtract({
     client.close();
   }
 
+  // A fetch that finds nothing is almost never a data gap — it is a pin in
+  // the sea or a coordinate typo (a dropped minus sign puts Chicago in a
+  // Chinese desert). Say so, instead of handing the engine an empty network.
+  if (ways.isEmpty) {
+    throw Exception(
+        'No streets found at this pin. Check the coordinates — west '
+        'longitudes and south latitudes are negative (Chicago is about '
+        '41.88, -87.63).');
+  }
+
   return jsonEncode({
     'source': 'overpass (tiled x${tiles.length})',
     'timestamp': timestamp,

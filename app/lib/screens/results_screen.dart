@@ -207,7 +207,12 @@ class _ResultsScreenState extends State<ResultsScreen> {
         border: Border.all(color: on ? const Color(0xFF3A4552) : const Color(0xFF232A33)),
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      // min, or the phone sheet stretches this card into an empty full-height
+      // page with the title buried under the status bar
+      child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
         Row(children: [
           Expanded(
             child: Text('Foreground network',
@@ -614,6 +619,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
               _circleButton(
                   threshold == null ? Icons.filter_alt_outlined : Icons.filter_alt,
                   _showFilterSheet,
+                  onLongPress: _toggleForeground,
                   active: threshold != null),
               const SizedBox(width: 7),
               _gateButton(),
@@ -959,9 +965,11 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
   // ---------- shared widgets ----------
 
-  Widget _circleButton(IconData icon, VoidCallback onTap, {bool active = false}) =>
+  Widget _circleButton(IconData icon, VoidCallback onTap,
+          {bool active = false, VoidCallback? onLongPress}) =>
       InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Container(
           width: 44,
           height: 44,
@@ -976,12 +984,24 @@ class _ResultsScreenState extends State<ResultsScreen> {
         ),
       );
 
-  /// Phone layout has no sidebar, so the filter panel gets a sheet of its own.
+  /// Owner call 2026-08-28 (second pass): tap opens the panel — the slider
+  /// and the every-radius/this-radius choice are the feature, and hiding
+  /// them behind a long-press buried it. Long-press is the quick switch,
+  /// toggling the filter at the default demanding threshold.
+  void _toggleForeground() => setState(() {
+        if (threshold != null) {
+          threshold = null;
+        } else {
+          final (lo, hi) = _measureRange();
+          threshold = lo + (hi - lo) * 0.75;
+        }
+      });
+
+  /// Phone layout has no sidebar, so the tuning panel gets a sheet of its own.
   void _showFilterSheet() {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => SafeArea(
           child: Padding(

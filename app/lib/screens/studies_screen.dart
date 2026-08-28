@@ -407,6 +407,53 @@ class _StudiesScreenState extends State<StudiesScreen> {
           .then((_) => setState(() {}));
       return;
     }
+    // Old numbers deserve a warning BEFORE they are read, not after. A study
+    // computed before build 25 holds finite-radius values the engine no longer
+    // stands behind (the radius bounded the destination, not the route).
+    if (studyNeedsRerun(m, m['_dir'] as String)) {
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: _surface,
+          title: const Text('This study needs re-running',
+              style: TextStyle(color: _text, fontSize: 17)),
+          content: const Text(
+              'It was computed before the radius fix (build 25). Its numbers '
+              'at every finite radius were measured the old way and no longer '
+              'match depthmapX; Rn is unaffected. Re-running takes the same '
+              'time as the original run and replaces the results in place.',
+              style: TextStyle(color: _dim, fontSize: 13.5, height: 1.45)),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, 'open'),
+                child: const Text('Open anyway',
+                    style: TextStyle(color: _dim))),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, 'rerun'),
+                child: const Text('Re-run now',
+                    style: TextStyle(color: _text))),
+          ],
+        ),
+      );
+      if (choice == null) return;
+      if (choice == 'rerun') {
+        if (!mounted) return;
+        // the pin screen owns fetching (region / pre-built / OSM), so a
+        // re-run from anywhere in the world gets the right map
+        await Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => PinScreen(
+                  initialLat: lat,
+                  initialLon: lon,
+                  initialRadii: ((m['radii'] as List?) ?? const [])
+                      .map((r) => (r as num).toDouble())
+                      .toList(),
+                  initialIncludePrivate: m['include_private'] == true,
+                )));
+        if (mounted) setState(() {});
+        return;
+      }
+    }
+    if (!mounted) return;
     // read + decode off the UI thread: big studies are 25-100 MB of JSON
     final results = await parseStudyFileBg(path, lat, lon);
     if (!mounted) return;
@@ -426,10 +473,14 @@ class _StudiesScreenState extends State<StudiesScreen> {
                   includePrivate: m['include_private'] == true,
                   docs: _docs,
                 );
-                final o = await runFullPipeline(p, extract, gates,
+                // the engine streams engine_out.json into the study folder
+                // itself; nothing metropolitan-sized passes through Dart
+                await runFullPipeline(p, extract, gates,
                     onProgress: onProgress);
-                File('${m['_dir']}/engine_out.json').writeAsStringSync(o);
-                return parseResultsBg(o, lat, lon);
+                // recomputed by the current engine — clear any re-run notice
+                stampEngineBuild(m['_dir'] as String);
+                return parseStudyFileBg(
+                    '${m['_dir']}/engine_out.json', lat, lon);
               },
             )));
   }
@@ -465,6 +516,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
     final name = (m['name'] as String?)?.trim();
     final named = name != null && name.isNotEmpty;
     final thumb = StudyThumb.read(m['_dir'] as String);
+    final stale = studyNeedsRerun(m, m['_dir'] as String);
     return InkWell(
       onTap: () => _open(m),
       onLongPress: () => _studyMenu(m),
@@ -503,12 +555,14 @@ class _StudiesScreenState extends State<StudiesScreen> {
               Text(
                   m['from_cloud'] == true
                       ? '${((m['study_m'] as num?) ?? 2000) ~/ 1000} km - tap to run'
-                      : '${((m['study_m'] as num?) ?? 2000) ~/ 1000} km - $saved',
+                      : stale
+                          ? '${((m['study_m'] as num?) ?? 2000) ~/ 1000} km - re-run needed'
+                          : '${((m['study_m'] as num?) ?? 2000) ~/ 1000} km - $saved',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       fontSize: 11,
-                      color: m['from_cloud'] == true
+                      color: m['from_cloud'] == true || stale
                           ? const Color(0xFFE8A28A)
                           : _dim)),
             ]),
@@ -642,6 +696,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                             final saved =
                                 (m['saved'] ?? '').toString().split('T').first;
                             final name = (m['name'] as String?)?.trim();
+                            final stale =
+                                studyNeedsRerun(m, m['_dir'] as String);
                             return InkWell(
                               onTap: () => _open(m),
                               onLongPress: () => _studyMenu(m),
@@ -678,6 +734,14 @@ class _StudiesScreenState extends State<StudiesScreen> {
                                               '${((m['study_m'] as num?) ?? 2000) ~/ 1000} km - ${m['gates'] ?? 0} gates - $saved${m['include_private'] == true ? ' - private roads in' : ''}',
                                               style: const TextStyle(
                                                   fontSize: 12, color: _dim)),
+                                          if (stale) ...[
+                                            const SizedBox(height: 3),
+                                            const Text(
+                                                'Computed before the radius fix - re-run needed',
+                                                style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    color: Color(0xFFE8A28A))),
+                                          ],
                                         ]),
                                   ),
                                   const Icon(Icons.chevron_right, color: _dim, size: 18),

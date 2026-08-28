@@ -116,6 +116,36 @@ void saveEdits(String docs, String studyId, List<NetEdit> edits) {
 String studyIdOf(double lat, double lon) =>
     '${lat.toStringAsFixed(4)}_${lon.toStringAsFixed(4)}';
 
+/// The build whose engine last changed what the numbers MEAN — build 25's
+/// route-bounded radius (spec §8.1a). Stamped into meta.json when results are
+/// saved; a study with results and a lower stamp (or none, which is every
+/// study saved before this field existed) was computed the old way and its
+/// finite-radius numbers need re-running. Bump ONLY when an engine change
+/// makes saved numbers non-comparable, and update the punchlist note when
+/// you do.
+const int engineNumbersBuild = 25;
+
+/// Does this saved study predate the current engine numbers? Only studies
+/// that actually hold results can be stale — a pin synced from another device
+/// has nothing to re-run yet and already says "tap to run".
+bool studyNeedsRerun(Map<String, dynamic> meta, String dir) {
+  if (!File('$dir/engine_out.json').existsSync()) return false;
+  return ((meta['engine_build'] as num?)?.toInt() ?? 0) < engineNumbersBuild;
+}
+
+/// Record that a study's results were just recomputed by the current engine
+/// (used by re-run paths that write engine_out.json without going through
+/// saveStudy).
+void stampEngineBuild(String dir) {
+  final f = File('$dir/meta.json');
+  if (!f.existsSync()) return;
+  try {
+    final m = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+    m['engine_build'] = engineNumbersBuild;
+    f.writeAsStringSync(jsonEncode(m));
+  } catch (_) {}
+}
+
 /// Headless full pipeline (gate re-runs, saved-study re-runs). Analysis runs
 /// chunked so callers can show real progress — a silent multi-minute rerun
 /// read as a hang in the field (issue #10).
@@ -151,14 +181,24 @@ Future<String> runFullPipeline(
     onProgress?.call((v['done'] as num).toInt(), total);
   }
   check(await engine.stageAnalyze()); // sealed - fetches payload only
-  final out = await engine.stageNormalize(
-      jsonEncode({'export_dir': '${p.docs}/export_latest'}));
+  // The engine streams the payload straight into the study folder — at
+  // metropolitan scale it is hundreds of MB, and holding it as a Dart string
+  // (let alone twice, write-then-parse) is what killed the Chicago R10k run.
+  final sdir =
+      Directory('${p.docs}/studies/${studyIdOf(p.lat, p.lon)}')..createSync(recursive: true);
+  final out = await engine.stageNormalize(jsonEncode({
+    'export_dir': '${p.docs}/export_latest',
+    'payload_path': '${sdir.path}/engine_out.json',
+  }));
   check(out);
   await engine.stageFree();
   return out;
 }
 
-void saveStudy(StudyParams p, List<Map<String, double>> gates, String finalPayload,
+/// Pass null as [finalPayload] when the engine has already streamed
+/// engine_out.json to disk itself (the payload_path flow) — then only the
+/// metadata is written here.
+void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayload,
     {int? epsg}) {
   final id = '${p.lat.toStringAsFixed(4)}_${p.lon.toStringAsFixed(4)}';
   final dir = Directory('${p.docs}/studies/$id')..createSync(recursive: true);
@@ -172,7 +212,9 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String finalPaylo
               as String?;
     } catch (_) {}
   }
-  File('${dir.path}/engine_out.json').writeAsStringSync(finalPayload);
+  if (finalPayload != null) {
+    File('${dir.path}/engine_out.json').writeAsStringSync(finalPayload);
+  }
   metaFile.writeAsStringSync(jsonEncode({
     if (existingName != null && existingName.isNotEmpty) 'name': existingName,
     'lat': p.lat,
@@ -182,6 +224,7 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String finalPaylo
     'radii': p.radii,
     'gates': gates.length,
     if (epsg != null) 'epsg': epsg,
+    'engine_build': engineNumbersBuild,
     'saved': DateTime.now().toIso8601String(),
   }));
 }
@@ -315,7 +358,6 @@ class _PipelineScreenState extends State<PipelineScreen> {
   String? error;
   _NetPreview? preview;
   bool previewIsCleaned = false;
-  String? finalPayload;
   StudyResults? results;
   // Live stage-3 state: NC at the smallest radius per origin (== preview line
   // index), quantile cuts for coloring, and progress counters.
@@ -529,12 +571,19 @@ class _PipelineScreenState extends State<PipelineScreen> {
                 '${counts['segments']} segments - ${counts['in_study']} in study area - NC/TD/CH computed';
           });
         case 3:
-          final out = await engine.stageNormalize(
-              jsonEncode({'export_dir': '${widget.params.docs}/export_latest'}));
+          // Engine streams the payload to disk; Dart never holds it as a
+          // string. Display parses it back from the file, off the UI thread.
+          final sid0 = studyIdOf(la, lo);
+          final sdir = Directory('${widget.params.docs}/studies/$sid0')
+            ..createSync(recursive: true);
+          final payloadPath = '${sdir.path}/engine_out.json';
+          final out = await engine.stageNormalize(jsonEncode({
+            'export_dir': '${widget.params.docs}/export_latest',
+            'payload_path': payloadPath,
+          }));
           _check(out);
-          final res = await parseResultsBg(out, la, lo);
-          finalPayload = out;
-          saveStudy(widget.params, widget.gates, out, epsg: _epsg);
+          final res = await parseStudyFileBg(payloadPath, la, lo);
+          saveStudy(widget.params, widget.gates, null, epsg: _epsg);
           final sid = studyIdOf(la, lo);
           final mine = localStudy(widget.params.docs, sid);
           if (mine != null) unawaited(CloudSync.push(mine));
@@ -605,7 +654,6 @@ class _PipelineScreenState extends State<PipelineScreen> {
       ncLive = null;
       ncCuts = null;
       results = null;
-      finalPayload = null;
     });
     await engine.stageFree();
     await _runStage(0);
@@ -624,12 +672,12 @@ class _PipelineScreenState extends State<PipelineScreen> {
               onRerun: (g, onProgress) async {
                 widget.onGatesSaved?.call(g);
                 final p = widget.params;
-                final out = await runFullPipeline(p, widget.extract, g,
+                await runFullPipeline(p, widget.extract, g,
                     onProgress: onProgress);
-                saveStudy(p, g, out);
-                unawaited(buildStudySidecars(
-                    '${p.docs}/studies/${studyIdOf(p.lat, p.lon)}'));
-                return parseResultsBg(out, p.lat, p.lon);
+                final sdir = '${p.docs}/studies/${studyIdOf(p.lat, p.lon)}';
+                saveStudy(p, g, null);
+                unawaited(buildStudySidecars(sdir));
+                return parseStudyFileBg('$sdir/engine_out.json', p.lat, p.lon);
               },
             )));
   }

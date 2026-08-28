@@ -951,7 +951,7 @@ void _northArrow(PdfGraphics g, PdfPoint size, PdfFont font) {
 
 /// A bar in round numbers, sized from this page's own metres-per-point.
 void _scaleBar(PdfGraphics g, PdfPoint size, double scale, PdfFont font) {
-  const candidates = [100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0];
+  const candidates = [100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0];
   var metres = candidates.first;
   for (final c in candidates) {
     if (c * scale <= size.x * 0.22) metres = c;

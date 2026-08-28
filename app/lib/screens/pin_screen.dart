@@ -12,6 +12,7 @@ import '../tiles.dart';
 import 'pin_map.dart';
 import '../engine.dart';
 import '../extracts.dart';
+import '../location.dart';
 import '../pipeline.dart';
 import '../overpass.dart';
 
@@ -40,6 +41,8 @@ class PinScreen extends StatefulWidget {
 class _PinScreenState extends State<PinScreen> {
   final latCtl = TextEditingController(text: '14.4059');
   final lonCtl = TextEditingController(text: '121.0237');
+  final _mapKey = GlobalKey<PinMapViewState>();
+  bool _locating = false;
   late final tiles = TileProvider(
       esriWorldImagery, Directory('${Directory.systemTemp.parent.path}/Documents/tiles'));
 
@@ -73,7 +76,7 @@ class _PinScreenState extends State<PinScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _run());
     }
   }
-  static const allRadii = [400.0, 800.0, 1200.0, 1500.0, 2000.0, 2500.0, 3000.0, 5000.0];
+  static const allRadii = [400.0, 800.0, 1200.0, 1500.0, 2000.0, 2500.0, 3000.0, 4000.0, 5000.0, 10000.0];
   final Set<double> radiiSel = {400.0, 800.0, 1200.0, 1500.0, 2000.0};
   List<double> get radii => allRadii.where(radiiSel.contains).toList();
   double get rmax => radii.isEmpty ? 0 : radii.reduce((a, b) => a > b ? a : b);
@@ -321,8 +324,38 @@ class _PinScreenState extends State<PinScreen> {
         SizedBox(height: 16),
       ];
 
+  /// Typed coordinates move the map. Without this the binding is one-way
+  /// (map -> fields) and entering a far-away place leaves the satellite view
+  /// glued to wherever the map last was — which reads as a fetch failure.
+  void _applyTypedCoords() {
+    final lat = double.tryParse(latCtl.text.trim());
+    final lon = double.tryParse(lonCtl.text.trim());
+    if (lat == null || lon == null || lat.abs() > 85 || lon.abs() > 180) return;
+    _mapKey.currentState?.moveTo(lat, lon);
+  }
+
+  /// Centre the map and the coordinate fields on where the device is now.
+  Future<void> _locate() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    try {
+      final (lat, lon) = await currentLatLon();
+      latCtl.text = lat.toStringAsFixed(5);
+      lonCtl.text = lon.toStringAsFixed(5);
+      _mapKey.currentState?.moveTo(lat, lon);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
+      }
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
   Widget _mapView({bool rounded = true}) {
     final map = PinMapView(
+      key: _mapKey,
       initialLat: double.tryParse(latCtl.text) ?? 14.4059,
       initialLon: double.tryParse(lonCtl.text) ?? 121.0237,
       tiles: tiles,
@@ -331,8 +364,38 @@ class _PinScreenState extends State<PinScreen> {
         lonCtl.text = lon.toStringAsFixed(5);
       },
     );
-    return rounded ? map : ClipRRect(borderRadius: BorderRadius.zero, child: map);
+    final stack = Stack(children: [
+      Positioned.fill(child: map),
+      Positioned(
+        right: 10,
+        bottom: 10,
+        child: _locateButton(),
+      ),
+    ]);
+    return rounded ? stack : ClipRRect(borderRadius: BorderRadius.zero, child: stack);
   }
+
+  Widget _locateButton() => Tooltip(
+        message: 'Use my location',
+        child: InkWell(
+          onTap: _locating ? null : _locate,
+          borderRadius: BorderRadius.circular(22),
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: const Color(0xE6161B22),
+              border: Border.all(color: _border),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: _locating
+                ? const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: _dim))
+                : const Icon(Icons.my_location, size: 18, color: Color(0xFFB8C2CE)),
+          ),
+        ),
+      );
 
   List<Widget> _controls() => [
         Row(children: [
@@ -340,6 +403,9 @@ class _PinScreenState extends State<PinScreen> {
           const SizedBox(width: 12),
           Expanded(child: _field('Longitude', lonCtl)),
         ]),
+        const SizedBox(height: 4),
+        const Text('West and south are negative (Chicago: 41.88, -87.63)',
+            style: TextStyle(fontSize: 11, color: Color(0xFF6E7987))),
         const SizedBox(height: 16),
         const Text('Ranges of analysis (metric radii)',
             style: TextStyle(fontSize: 13, color: _dim)),
@@ -443,6 +509,11 @@ class _PinScreenState extends State<PinScreen> {
             controller: ctl,
             style: const TextStyle(fontFamily: 'monospace', color: _text, fontSize: 15),
             keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+            onSubmitted: (_) => _applyTypedCoords(),
+            onTapOutside: (_) {
+              _applyTypedCoords();
+              FocusManager.instance.primaryFocus?.unfocus();
+            },
             decoration: InputDecoration(
               filled: true,
               fillColor: _surface,
