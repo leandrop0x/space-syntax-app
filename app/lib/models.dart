@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'mercator.dart' as merc;
@@ -112,6 +113,99 @@ class StudyResults {
       (v['radii'] as List).cast<String>(),
       (v['cleaning'] as Map<String, dynamic>?) ?? {},
       (v['counts']?['in_study'] ?? 0) as int,
+      Rect.fromLTRB(minX, minY, maxX, maxY),
+      gates,
+      pinLat,
+      pinLon,
+      pinMx,
+      pinMy,
+    );
+  }
+
+  /// results.bin (P3): the same study, read as flat binary in about a
+  /// second instead of a metropolitan JSON decode's tens of seconds and
+  /// multi-GB transient. Written by the engine beside engine_out.json;
+  /// format documented at write_results_bin in ss-ffi. Field-for-field
+  /// equivalence with [parse] is covered by the results_bin test.
+  static StudyResults parseBin(Uint8List bytes, double pinLat, double pinLon) {
+    final d = ByteData.sublistView(bytes);
+    var o = 0;
+    int u8() => d.getUint8(o++);
+    int u16() {
+      final v = d.getUint16(o, Endian.little);
+      o += 2;
+      return v;
+    }
+    int u32() {
+      final v = d.getUint32(o, Endian.little);
+      o += 4;
+      return v;
+    }
+    double f64() {
+      final v = d.getFloat64(o, Endian.little);
+      o += 8;
+      return v;
+    }
+    String str(int len) {
+      final s = utf8.decode(Uint8List.sublistView(bytes, o, o + len));
+      o += len;
+      return s;
+    }
+
+    if (str(4) != 'SSRB' || u32() != 1) {
+      throw Exception('results.bin: unknown format');
+    }
+    final nSeg = u32(), nRad = u32();
+    final radii = [for (var r = 0; r < nRad; r++) str(u8())];
+    const measures = ['NACH', 'NAIN', 'CH', 'TD', 'NC'];
+
+    final pinMx = merc.mercX(pinLon), pinMy = merc.mercY(pinLat);
+    final segs = <SegmentResult>[];
+    var minX = double.infinity, minY = double.infinity;
+    var maxX = -double.infinity, maxY = -double.infinity;
+    var inCount = 0;
+    for (var i = 0; i < nSeg; i++) {
+      final id = str(u16());
+      final name = str(u16());
+      final highway = str(u16());
+      final lengthM = f64();
+      final inStudy = u8() != 0;
+      final nPts = u16();
+      final pts = <Offset>[];
+      for (var j = 0; j < nPts; j++) {
+        final lon = f64(), lat = f64();
+        final p = Offset(merc.mercX(lon) - pinMx, merc.mercY(lat) - pinMy);
+        pts.add(p);
+        if (inStudy) {
+          minX = math.min(minX, p.dx);
+          minY = math.min(minY, p.dy);
+          maxX = math.max(maxX, p.dx);
+          maxY = math.max(maxY, p.dy);
+        }
+      }
+      if (inStudy) inCount++;
+      final values = <String, double>{};
+      for (final r in radii) {
+        for (final m in measures) {
+          values['${m}_R$r'] = f64();
+        }
+      }
+      segs.add(SegmentResult(
+          id, name.isEmpty ? null : name, highway, lengthM, inStudy, pts, values));
+    }
+    final trailer = jsonDecode(str(u32())) as Map<String, dynamic>;
+    final gates = <GateMarker>[];
+    for (final g in (trailer['gates'] as List? ?? [])) {
+      final lat = (g['lat'] as num).toDouble(), lon = (g['lon'] as num).toDouble();
+      gates.add(GateMarker(
+          Offset(merc.mercX(lon) - pinMx, merc.mercY(lat) - pinMy),
+          lat, lon, g['applied'] == true));
+    }
+    return StudyResults(
+      segs,
+      radii,
+      (trailer['cleaning'] as Map<String, dynamic>?) ?? {},
+      inCount,
       Rect.fromLTRB(minX, minY, maxX, maxY),
       gates,
       pinLat,

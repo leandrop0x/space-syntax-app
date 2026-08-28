@@ -44,6 +44,12 @@ struct Session {
     cfg: StudyConfig,
     analyzed: usize,
     chunks_since_ckpt: usize,
+    /// Radius batching (P3): radii processed per traversal pass. 0 = all at
+    /// once. The per-thread traversal state scales with the radius count, so
+    /// splitting the radii is how a big study fits a small device — proven
+    /// numerically identical by batched_radii_groups_match_single_pass.
+    radii_per_pass: usize,
+    group_idx: usize,
     partial: Option<ss_core::analyze::Acc>,
     zone: UtmZone,
     build: BuildStats,
@@ -145,8 +151,17 @@ fn network_coords(net: &Net, zone: UtmZone) -> (serde_json::Value, serde_json::V
 fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
     let cfg_v: serde_json::Value =
         serde_json::from_str(cfg_json).map_err(|e| format!("config parse: {e}"))?;
-    let extract: Extract =
-        serde_json::from_str(extract_json).map_err(|e| format!("extract parse: {e}"))?;
+    // extract_path: read the extract straight off disk instead of receiving
+    // it as an FFI string — a metropolitan extract is >100 MB, and the
+    // string existed three times over (Dart, FFI copy, Rust) before this.
+    let extract: Extract = match cfg_v["extract_path"].as_str() {
+        Some(p) if extract_json.is_empty() => {
+            let f = std::fs::File::open(p).map_err(|e| format!("extract_path: {e}"))?;
+            serde_json::from_reader(std::io::BufReader::with_capacity(1 << 20, f))
+                .map_err(|e| format!("extract parse: {e}"))?
+        }
+        _ => serde_json::from_str(extract_json).map_err(|e| format!("extract parse: {e}"))?,
+    };
     let cfg = parse_cfg(&cfg_v)?;
     let zone = UtmZone::for_pin(cfg.pin_lat, cfg.pin_lon);
     let (net, build) = Net::from_extract(&extract, &cfg.params, zone);
@@ -179,6 +194,8 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
         cfg,
         analyzed: 0,
         chunks_since_ckpt: 0,
+        radii_per_pass: cfg_v["radii_per_pass"].as_u64().unwrap_or(0) as usize,
+        group_idx: 0,
         partial: None,
         zone,
         build,
@@ -384,11 +401,14 @@ fn variant_str(s: &Session) -> &'static str {
 /// starting over. Format is a plain little-endian dump - version, analyzed
 /// count, radii count, segment count, then the three f64 arrays - because
 /// this file is written repeatedly and must be cheap.
-const CKPT_MAGIC: u32 = 0x5353_4331; // "SSC1"
+// "SSC2": v2 adds the radius-group cursor for batched runs. A v1 checkpoint
+// is simply not resumed — one stale pre-batching run restarts, nothing worse.
+const CKPT_MAGIC: u32 = 0x5353_4332;
 
 fn checkpoint_write(
     path: &str,
     analyzed: usize,
+    group_idx: usize,
     nr: usize,
     n: usize,
     acc: &ss_core::analyze::Acc,
@@ -399,7 +419,7 @@ fn checkpoint_write(
         let f = std::fs::File::create(&tmp)?;
         let mut w = std::io::BufWriter::new(f);
         w.write_all(&CKPT_MAGIC.to_le_bytes())?;
-        for v in [analyzed as u64, nr as u64, n as u64] {
+        for v in [analyzed as u64, group_idx as u64, nr as u64, n as u64] {
             w.write_all(&v.to_le_bytes())?;
         }
         for arr in [&acc.nc, &acc.td, &acc.ch] {
@@ -417,7 +437,7 @@ fn checkpoint_read(
     path: &str,
     nr: usize,
     n: usize,
-) -> Option<(usize, ss_core::analyze::Acc)> {
+) -> Option<(usize, usize, ss_core::analyze::Acc)> {
     use std::io::Read;
     let f = std::fs::File::open(path).ok()?;
     let mut r = std::io::BufReader::new(f);
@@ -427,12 +447,12 @@ fn checkpoint_read(
         return None;
     }
     let mut u64b = [0u8; 8];
-    let mut head = [0usize; 3];
+    let mut head = [0usize; 4];
     for slot in head.iter_mut() {
         r.read_exact(&mut u64b).ok()?;
         *slot = u64::from_le_bytes(u64b) as usize;
     }
-    let (analyzed, ckpt_nr, ckpt_n) = (head[0], head[1], head[2]);
+    let (analyzed, group_idx, ckpt_nr, ckpt_n) = (head[0], head[1], head[2], head[3]);
     // a checkpoint from a different network or radius set is useless
     if ckpt_nr != nr || ckpt_n != n || analyzed > n {
         return None;
@@ -445,7 +465,16 @@ fn checkpoint_read(
             *slot = f64::from_le_bytes(u64b);
         }
     }
-    Some((analyzed, acc))
+    Some((analyzed, group_idx, acc))
+}
+
+/// Contiguous radius-index groups for batched analysis. `per` = 0 (or >= nr)
+/// means one group: the classic single pass.
+fn radius_groups(nr: usize, per: usize) -> Vec<std::ops::Range<usize>> {
+    if per == 0 || per >= nr {
+        return vec![0..nr];
+    }
+    (0..nr).step_by(per).map(|s| s..(s + per).min(nr)).collect()
 }
 
 fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
@@ -461,6 +490,7 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
         s.seg = Some(ss_core::segment::build(net, &s.cfg.params));
         s.net = None;
         s.analyzed = 0;
+        s.group_idx = 0;
         s.partial = None;
         s.chunks_since_ckpt = 0;
         phase = "segment_map";
@@ -471,40 +501,61 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
         return Ok(serde_json::json!({"stage":"analyze","phase":"done","done":n,"total":n,"complete":true}).to_string());
     }
     let nr = s.radii.len();
+    let groups = radius_groups(nr, s.radii_per_pass);
+    let ng = groups.len();
     // resume from a milestone save if one matches this network exactly
     let mut resumed = false;
-    if s.analyzed == 0 && s.partial.is_none() && !ckpt_path.is_empty() {
-        if let Some((done, acc)) = checkpoint_read(ckpt_path, nr, n) {
-            if done > 0 && done < n {
+    if s.analyzed == 0 && s.group_idx == 0 && s.partial.is_none() && !ckpt_path.is_empty() {
+        if let Some((done, gi, acc)) = checkpoint_read(ckpt_path, nr, n) {
+            if gi < ng && (done > 0 || gi > 0) && done < n {
                 s.analyzed = done;
+                s.group_idx = gi;
                 s.partial = Some(acc);
                 resumed = true;
             }
         }
     }
     let count = opts["count"].as_u64().unwrap_or(2000) as usize;
+    let grp = groups[s.group_idx].clone();
     let start = s.analyzed;
     let end = (start + count).min(n);
-    let chunk = ss_core::analyze::run_origin_range(seg, &s.radii, start, end);
-    // NC preview values for this chunk's origins at the first radius
-    let preview: Vec<serde_json::Value> = (start..end)
-        .map(|o| serde_json::json!([o, chunk.nc[o]]))
-        .collect();
-    s.partial = Some(match s.partial.take() {
-        Some(acc) => acc.merge(chunk),
-        None => chunk,
-    });
+    // Batched: this pass traverses only the current radius group, so the
+    // per-thread audit state — the dominant memory term at metropolitan
+    // size — is bounded by the group, not the full radius set.
+    let chunk = ss_core::analyze::run_origin_range(seg, &s.radii[grp.clone()], start, end);
+    // NC preview values for this chunk's origins at the first radius. Only
+    // the first group holds radius 0, so later passes send no preview and
+    // the live colouring simply stays as group one painted it.
+    let preview: Vec<serde_json::Value> = if s.group_idx == 0 {
+        (start..end).map(|o| serde_json::json!([o, chunk.nc[o]])).collect()
+    } else {
+        Vec::new()
+    };
+    let mut full = s
+        .partial
+        .take()
+        .unwrap_or_else(|| ss_core::analyze::Acc::new(n, nr));
+    ss_core::analyze::merge_group(&mut full, &chunk, grp.start, n);
+    s.partial = Some(full);
     s.analyzed = end;
-    let complete = end >= n;
+    let done_units = s.group_idx * n + end;
+    let group_done = end >= n;
+    let complete = group_done && s.group_idx + 1 >= ng;
+    if group_done && !complete {
+        s.group_idx += 1;
+        s.analyzed = 0;
+    }
     // milestone save every N chunks (and never at completion - the result
     // itself is about to be written, and a stale checkpoint would be worse
     // than none)
     let mut saved = false;
     if !ckpt_path.is_empty() {
         s.chunks_since_ckpt += 1;
-        if !complete && s.chunks_since_ckpt >= ckpt_every {
+        // a finished group is always worth a milestone — losing one would
+        // cost a whole pass over every origin
+        if !complete && (s.chunks_since_ckpt >= ckpt_every || group_done) {
             if let Some(acc) = s.partial.as_ref() {
-                if checkpoint_write(ckpt_path, s.analyzed, nr, n, acc).is_ok() {
+                if checkpoint_write(ckpt_path, s.analyzed, s.group_idx, nr, n, acc).is_ok() {
                     saved = true;
                     s.chunks_since_ckpt = 0;
                 }
@@ -523,8 +574,10 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
     Ok(serde_json::json!({
         "stage": "analyze",
         "phase": phase,
-        "done": end,
-        "total": n,
+        // work units are origins x radius groups, so a batched run's bar
+        // still moves monotonically to 100%
+        "done": done_units,
+        "total": ng * n,
         "complete": complete,
         "resumed": resumed,
         "checkpointed": saved,
@@ -562,6 +615,76 @@ fn stage_analyze() -> Result<String, String> {
     })
     .to_string();
     Ok(out)
+}
+
+/// results.bin (P3): the payload as flat binary, for fast study opens.
+///
+/// engine_out.json stays canonical (transfer, cloud, tooling); this sidecar
+/// exists because decoding a metropolitan JSON payload costs tens of seconds
+/// and a multi-GB transient, while this reads in about a second. Layout,
+/// little-endian: magic "SSRB" u32, version u32, n_segments u32, n_radii u32,
+/// per radius (label: u8 len + utf8), then per segment: id/name/highway
+/// (u16 len + utf8 each, name len 0 = none), length_m f64, in_study u8,
+/// n_pts u16, pts (lon f64, lat f64)..., then per radius x 5 values f64 in
+/// the order NACH, NAIN, CH, TD, NC — matching what the JSON payload holds.
+/// After the segments block: u32 length + JSON bytes for the small
+/// non-tabular remainder ({"gates":…,"cleaning":…}) — not worth a binary
+/// encoding of its own.
+fn write_results_bin(
+    path: &str,
+    seg: &SegGraph,
+    analysis: &AnalysisOutput,
+    zone: UtmZone,
+    in_study: &[bool],
+    trailer: &serde_json::Value,
+) -> Result<(), String> {
+    use std::io::Write;
+    let f = std::fs::File::create(path).map_err(|e| format!("results_bin: {e}"))?;
+    let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
+    let err = |e: std::io::Error| format!("results_bin write: {e}");
+    w.write_all(b"SSRB").map_err(err)?;
+    w.write_all(&1u32.to_le_bytes()).map_err(err)?;
+    w.write_all(&(seg.segs.len() as u32).to_le_bytes()).map_err(err)?;
+    w.write_all(&(analysis.per_radius.len() as u32).to_le_bytes()).map_err(err)?;
+    for rr in &analysis.per_radius {
+        let l = radius_label(rr.radius);
+        w.write_all(&[l.len() as u8]).map_err(err)?;
+        w.write_all(l.as_bytes()).map_err(err)?;
+    }
+    let wstr = |w: &mut std::io::BufWriter<std::fs::File>, s: &str| -> Result<(), String> {
+        w.write_all(&(s.len() as u16).to_le_bytes()).map_err(err)?;
+        w.write_all(s.as_bytes()).map_err(err)
+    };
+    for (i, sg) in seg.segs.iter().enumerate() {
+        wstr(&mut w, &sg.id)?;
+        wstr(&mut w, sg.name.as_deref().unwrap_or(""))?;
+        wstr(&mut w, &sg.highway)?;
+        // same roundings as the JSON payload, so the two never disagree
+        w.write_all(&((sg.len * 10.0).round() / 10.0).to_le_bytes()).map_err(err)?;
+        w.write_all(&[in_study[i] as u8]).map_err(err)?;
+        w.write_all(&(sg.poly.len() as u16).to_le_bytes()).map_err(err)?;
+        for p in &sg.poly {
+            let (lat, lon) = zone.unproject(*p);
+            w.write_all(&((lon * 1e6).round() / 1e6).to_le_bytes()).map_err(err)?;
+            w.write_all(&((lat * 1e6).round() / 1e6).to_le_bytes()).map_err(err)?;
+        }
+        for rr in &analysis.per_radius {
+            let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
+            for v in [
+                nach(ch, td),
+                nain(nc, td),
+                (ch * 1e4).round() / 1e4,
+                (td * 1e6).round() / 1e6,
+                nc,
+            ] {
+                w.write_all(&v.to_le_bytes()).map_err(err)?;
+            }
+        }
+    }
+    let tj = trailer.to_string();
+    w.write_all(&(tj.len() as u32).to_le_bytes()).map_err(err)?;
+    w.write_all(tj.as_bytes()).map_err(err)?;
+    w.flush().map_err(err)
 }
 
 fn stage_normalize(opts_json: &str) -> Result<String, String> {
@@ -618,6 +741,12 @@ fn stage_normalize(opts_json: &str) -> Result<String, String> {
     // Streaming path: write the payload straight to disk and hand back only
     // the header. The caller reads the file; nothing metropolitan-sized ever
     // crosses the FFI or sits in Dart as a string.
+    if let Some(bp) = opts["results_bin_path"].as_str() {
+        let trailer = serde_json::json!({
+            "gates": header["gates"], "cleaning": header["cleaning"],
+        });
+        write_results_bin(bp, seg, analysis, s.zone, &in_study, &trailer)?;
+    }
     if let Some(pp) = opts["payload_path"].as_str() {
         write_payload_streaming(pp, &header, seg, analysis, s.zone, &in_study, true)?;
         header.insert("payload_path".into(), pp.into());
@@ -840,6 +969,43 @@ pub unsafe extern "C" fn ss_free_string(ptr: *mut c_char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// End-to-end: the chunked pipeline with radius batching produces the
+    /// EXACT payload the single-pass pipeline does, on a real fixture —
+    /// including checkpoint-free resume across group boundaries.
+    #[test]
+    fn batched_chunked_pipeline_matches_single_pass() {
+        let extract = std::fs::read_to_string(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/fixtures-grid.json"),
+        )
+        .expect("grid fixture");
+        let run = |rpp: u64| -> String {
+            let cfg = serde_json::json!({
+                "pin_lat": 14.42, "pin_lon": 121.02,
+                "study_radius_m": 400.0,
+                "radii": [100.0, 250.0, 400.0],
+                "include_rn": true,
+                "radii_per_pass": rpp,
+            })
+            .to_string();
+            stage_load(&cfg, &extract).unwrap();
+            stage_clean().unwrap();
+            loop {
+                let out = stage_analyze_chunk("{\"count\": 3}").unwrap();
+                let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+                if v["complete"] == true {
+                    break;
+                }
+            }
+            let payload = stage_normalize("{}").unwrap();
+            *SESSION.lock().unwrap() = None;
+            payload
+        };
+        let single = run(0);
+        for rpp in [1u64, 2, 3] {
+            assert_eq!(single, run(rpp), "radii_per_pass={rpp} diverged");
+        }
+    }
 
     #[test]
     fn error_paths_are_json() {

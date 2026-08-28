@@ -38,6 +38,12 @@ class StudyParams {
   final List<double> radii;
   final bool includePrivate;
   final String docs;
+
+  /// Radius batching (P3): radii the engine traverses per pass, chosen from
+  /// the device budget so a big study fits instead of dying. 0 = all at once.
+  /// Numerically identical either way — proven by the engine's equivalence
+  /// tests, batched vs single-pass, bitwise.
+  final int radiiPerPass;
   StudyParams({
     required this.lat,
     required this.lon,
@@ -45,10 +51,11 @@ class StudyParams {
     required this.radii,
     required this.includePrivate,
     required this.docs,
+    this.radiiPerPass = 0,
   });
 
   String cfgJson(List<Map<String, double>> gates,
-          {List<Map<String, dynamic>> edits = const []}) =>
+          {List<Map<String, dynamic>> edits = const [], String? extractPath}) =>
       jsonEncode({
         'pin_lat': lat,
         'pin_lon': lon,
@@ -58,6 +65,8 @@ class StudyParams {
         'include_private_roads': includePrivate,
         'gates': gates,
         'edits': edits,
+        if (radiiPerPass > 0) 'radii_per_pass': radiiPerPass,
+        if (extractPath != null) 'extract_path': extractPath,
       });
 }
 
@@ -150,7 +159,7 @@ void stampEngineBuild(String dir) {
 /// chunked so callers can show real progress — a silent multi-minute rerun
 /// read as a hang in the field (issue #10).
 Future<String> runFullPipeline(
-    StudyParams p, String extract, List<Map<String, double>> gates,
+    StudyParams p, String extractPath, List<Map<String, double>> gates,
     {void Function(int done, int total)? onProgress,
     List<NetEdit>? edits}) async {
   await engine.stageFree();
@@ -161,7 +170,9 @@ Future<String> runFullPipeline(
 
   final eds = edits ?? loadEdits(p.docs, studyIdOf(p.lat, p.lon));
   check(await engine.stageLoad(
-      p.cfgJson(gates, edits: eds.map((e) => e.toJson()).toList()), extract));
+      p.cfgJson(gates,
+          edits: eds.map((e) => e.toJson()).toList(), extractPath: extractPath),
+      ''));
   // The clean payload is the ONLY place cleaning positions exist. Discarding it
   // here meant a re-run silently produced a study whose atlas could show no
   // cleaning at all, while its cover page reported hundreds of repairs.
@@ -189,6 +200,7 @@ Future<String> runFullPipeline(
   final out = await engine.stageNormalize(jsonEncode({
     'export_dir': '${p.docs}/export_latest',
     'payload_path': '${sdir.path}/engine_out.json',
+    'results_bin_path': '${sdir.path}/results.bin',
   }));
   check(out);
   await engine.stageFree();
@@ -328,6 +340,22 @@ Future<StudyResults> parseResultsBg(String payload, double lat, double lon) =>
 /// 100 MB study also blocks long enough to matter).
 Future<StudyResults> parseStudyFileBg(String path, double lat, double lon) =>
     Isolate.run(() {
+      // Prefer the binary sidecar: same study, read in about a second where
+      // a metropolitan JSON decode takes tens of seconds and a multi-GB
+      // transient. Any problem with it falls back to the canonical JSON.
+      final bin = File(path.replaceFirst(
+          RegExp(r'engine_out\.json$'), 'results.bin'));
+      if (bin.path != path && bin.existsSync()) {
+        try {
+          final js = File(path);
+          if (!js.existsSync() ||
+              !bin.lastModifiedSync().isBefore(js.lastModifiedSync())) {
+            return StudyResults.parseBin(bin.readAsBytesSync(), lat, lon);
+          }
+        } catch (_) {
+          // fall through to JSON
+        }
+      }
       final s = File(path).readAsStringSync();
       return StudyResults.parse(s, lat, lon);
     });
@@ -336,14 +364,17 @@ enum _St { idle, running, done, failed }
 
 class PipelineScreen extends StatefulWidget {
   final StudyParams params;
-  final String extract;
+
+  /// Path to the extract file. The engine reads it off disk itself — a
+  /// metropolitan extract is >100 MB and never belongs in a Dart string.
+  final String extractPath;
   final List<Map<String, double>> gates;
   final void Function(List<Map<String, double>>)? onGatesSaved;
   final bool autoRun;
   const PipelineScreen(
       {super.key,
       required this.params,
-      required this.extract,
+      required this.extractPath,
       this.gates = const [],
       this.onGatesSaved,
       this.autoRun = false});
@@ -447,8 +478,9 @@ class _PipelineScreenState extends State<PipelineScreen> {
         case 0:
           final out = await engine.stageLoad(
               widget.params.cfgJson(widget.gates,
-                  edits: edits.map((e) => e.toJson()).toList()),
-              widget.extract);
+                  edits: edits.map((e) => e.toJson()).toList(),
+                  extractPath: widget.extractPath),
+              '');
           _check(out);
           final pv = await _parsePreviewBg(out, la, lo);
           rawPreview = pv;
@@ -580,6 +612,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
           final out = await engine.stageNormalize(jsonEncode({
             'export_dir': '${widget.params.docs}/export_latest',
             'payload_path': payloadPath,
+            'results_bin_path': '${sdir.path}/results.bin',
           }));
           _check(out);
           final res = await parseStudyFileBg(payloadPath, la, lo);
@@ -673,7 +706,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
               onRerun: (g, onProgress) async {
                 widget.onGatesSaved?.call(g);
                 final p = widget.params;
-                await runFullPipeline(p, widget.extract, g,
+                await runFullPipeline(p, widget.extractPath, g,
                     onProgress: onProgress);
                 final sdir = '${p.docs}/studies/${studyIdOf(p.lat, p.lon)}';
                 saveStudy(p, g, null);

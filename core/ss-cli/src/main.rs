@@ -190,7 +190,34 @@ fn main() {
                 cfg.params.roundabout_max_d_m = v.parse().unwrap();
             }
             let t_parse = Instant::now();
+            // Progress heartbeat: a metropolitan run is hours, and hours of
+            // silence read as a hang (the Chicago R10k lesson). One line
+            // every 30 s, origins done — the counter is observational only.
+            ss_core::analyze::progress_reset();
+            let ticking = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let tick = {
+                let ticking = ticking.clone();
+                std::thread::spawn(move || {
+                    let started = Instant::now();
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_secs(30));
+                        if !ticking.load(std::sync::atomic::Ordering::Relaxed) {
+                            break;
+                        }
+                        let d = ss_core::analyze::progress();
+                        if d > 0 {
+                            eprintln!(
+                                "  origins {} done, {:.0} min elapsed",
+                                d,
+                                started.elapsed().as_secs_f64() / 60.0
+                            );
+                        }
+                    }
+                })
+            };
             let res = run_study(&ex, &cfg);
+            ticking.store(false, std::sync::atomic::Ordering::Relaxed);
+            drop(tick);
             let t_run = Instant::now();
 
             let n_study = res.in_study.iter().filter(|&&b| b).count();

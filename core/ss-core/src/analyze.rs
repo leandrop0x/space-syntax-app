@@ -373,10 +373,44 @@ impl Acc {
     }
 }
 
+/// Origins completed by run_origin_range since the last progress_reset —
+/// purely observational, so a long CLI run is not a black box. The chunked
+/// FFI path has its own progress and ignores this.
+pub static ORIGINS_DONE: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+pub fn progress_reset() {
+    ORIGINS_DONE.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn progress() -> usize {
+    ORIGINS_DONE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn run(g: &SegGraph, radii: &[f64]) -> AnalysisOutput {
     let n = g.segs.len();
     let acc = run_origin_range(g, radii, 0, n);
     finalize(acc, radii, n)
+}
+
+/// Fold a group accumulator (computed over the radius slice starting at
+/// `offset` within the full sorted radius list) into a full-width one.
+///
+/// This is what makes radius batching possible without touching the
+/// traversal: each radius's tree is independent — the coverage mask couples
+/// radii for SPEED, never for correctness — so running the radii in groups
+/// and stacking the accumulators is numerically identical to one pass
+/// (see the batched_radii_groups_match_single_pass test).
+pub fn merge_group(full: &mut Acc, group: &Acc, offset: usize, n: usize) {
+    let nr_g = group.nc.len() / n.max(1);
+    for ri in 0..nr_g {
+        let (src, dst) = (ri * n, (offset + ri) * n);
+        for i in 0..n {
+            full.nc[dst + i] += group.nc[src + i];
+            full.td[dst + i] += group.td[src + i];
+            full.ch[dst + i] += group.ch[src + i];
+        }
+    }
 }
 
 /// Process origins [start, end) into an accumulator (chunkable; NC/TD entries
@@ -408,6 +442,7 @@ pub fn run_origin_range(g: &SegGraph, radii: &[f64], start: usize, end: usize) -
             |(mut acc, mut tr), origin| {
                 tr.origin_pass(g, radii, &lens, origin, &mut acc, n);
                 tr.reset();
+                ORIGINS_DONE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 (acc, tr)
             },
         )
@@ -734,6 +769,34 @@ mod tests {
         let pts: Vec<Vec<Pt>> = polys.iter().map(|e| vec![verts[e[0]], verts[e[1]]]).collect();
         let net = net_from(verts, polys, pts);
         segment::build(&net, &Params::default())
+    }
+
+    fn batched_matches(g: &SegGraph, radii: &[f64], split: usize) {
+        let n = g.segs.len();
+        let single = run(g, radii);
+        let mut full = Acc::new(n, radii.len());
+        let mut off = 0;
+        while off < radii.len() {
+            let end = (off + split).min(radii.len());
+            let grp = run_origin_range(g, &radii[off..end], 0, n);
+            merge_group(&mut full, &grp, off, n);
+            off = end;
+        }
+        let batched = finalize(full, radii, n);
+        for (a, b) in single.per_radius.iter().zip(batched.per_radius.iter()) {
+            // bitwise, not approximate: batching must be the SAME computation
+            assert_eq!(a.node_count, b.node_count, "NC differs at R{}", a.radius);
+            assert_eq!(a.total_depth, b.total_depth, "TD differs at R{}", a.radius);
+            assert_eq!(a.choice, b.choice, "CH differs at R{}", a.radius);
+        }
+    }
+
+    #[test]
+    fn batched_radii_groups_match_single_pass() {
+        let radii = [100.0, 250.0, 400.0, f64::INFINITY];
+        for split in 1..=3 {
+            batched_matches(&grid3(), &radii, split);
+        }
     }
 
     #[test]

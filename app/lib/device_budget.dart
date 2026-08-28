@@ -114,6 +114,29 @@ double estimateMinutes(int segments, int radii, int threads) {
       math.pow(radii / refRadii, 0.3);
 }
 
+/// How many radii the engine should traverse per pass so the run FITS this
+/// device (P3 radius batching). The traversal's per-thread state is the term
+/// that scales with the radius count; the full-width accumulator, graph and
+/// display parse are paid regardless. Returns 0 for "all at once" when a
+/// single pass already fits. Batching is numerically identical to a single
+/// pass (engine equivalence tests); it only trades time for memory.
+int radiiPerPassFor(int segments, int radii, DeviceBudget budget) {
+  final n = segments.toDouble();
+  final t = budget.processors.clamp(2, 8).toDouble();
+  final avail =
+      (budget.availableBytes > 0 ? budget.availableBytes : 1200000000) * 0.7;
+  double peakWith(int per) =>
+      t * 2 * n * per * 30 + // traversal state, scales with the group
+      t * per * n * 3 * 8 + // per-thread group accumulators
+      n * radii * 3 * 8 + // the full-width partial, paid once
+      n * 1000 + // graph + extract
+      n * 800 * 3; // display parse overlapping the live session
+  for (var per = radii; per >= 1; per--) {
+    if (peakWith(per) <= avail) return per == radii ? 0 : per;
+  }
+  return 1;
+}
+
 SizeEstimate assessStudy({
   required int segments,
   required int radii,

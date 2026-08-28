@@ -161,18 +161,24 @@ class _PinScreenState extends State<PinScreen> {
       // Practice rule (spec S1): map extent = 2 x largest finite radius,
       // and never less than study area + Rmax of hinterland.
       final fetchR = math.max(2.0 * rmax, studyM + rmax);
-      // Offline mode (spec §S2): use a cached extract when present, else fetch.
+      // Offline mode (spec §S2): use a cached extract when present, else
+      // fetch. The extract always ends up in the cache FILE and travels as a
+      // path — the engine reads it off disk itself, so a metropolitan
+      // extract (>100 MB) never sits in Dart as a string.
       final container = Directory.systemTemp.parent.path;
       final cache = File('$container/Documents/extract.json');
-      String extract;
+      final meta = File('$container/Documents/extract.meta.json');
+      void writeMeta() => meta.writeAsStringSync(jsonEncode(
+          {'pin_lat': lat, 'pin_lon': lon, 'fetch_radius_m': fetchR}));
       // Cache is valid only for (approximately) the same pin and a fetch
-      // radius at least as large as this run needs.
+      // radius at least as large as this run needs. The tiny meta sidecar
+      // answers that without decoding the whole extract.
       var cacheOk = false;
-      String cached = '';
       if (cache.existsSync()) {
         try {
-          cached = cache.readAsStringSync();
-          final v = jsonDecode(cached) as Map<String, dynamic>;
+          final v = jsonDecode(meta.existsSync()
+              ? meta.readAsStringSync()
+              : cache.readAsStringSync()) as Map<String, dynamic>;
           final dLat = ((v['pin_lat'] as num).toDouble() - lat).abs() * 110600.0;
           final dLon = ((v['pin_lon'] as num).toDouble() - lon).abs() * 111320.0;
           final r = (v['fetch_radius_m'] as num).toDouble();
@@ -196,25 +202,23 @@ class _PinScreenState extends State<PinScreen> {
         );
       }
       if (fromRegion != null) {
-        extract = fromRegion;
+        cache.writeAsStringSync(fromRegion);
+        writeMeta();
       } else if (cacheOk) {
         setState(() => status = 'Using cached network extract…');
         // ignore: avoid_print
         print('foreground: using cached extract');
-        extract = cached;
       } else {
         // Prefer pre-built static extracts (seconds); Overpass is the fallback.
         // ignore: avoid_print
         print('foreground: fetching, radius=$fetchR');
-        final fast = await fetchStaticExtract(
+        var extract = await fetchStaticExtract(
           lat: lat,
           lon: lon,
           radiusM: fetchR,
           onStatus: (s) => setState(() => status = s),
         );
-        if (fast != null) {
-          extract = fast;
-        } else {
+        if (extract == null) {
           setState(() => status = 'Area not pre-built — fetching from OpenStreetMap…');
           extract = await fetchExtract(
             lat: lat,
@@ -224,6 +228,7 @@ class _PinScreenState extends State<PinScreen> {
           );
         }
         cache.writeAsStringSync(extract);
+        writeMeta();
       }
       final gates = _loadGates();
       final autoRun = File('${Directory.systemTemp.parent.path}/Documents/ss_autorun').existsSync();
@@ -237,8 +242,19 @@ class _PinScreenState extends State<PinScreen> {
                   radii: radii,
                   includePrivate: includePrivate,
                   docs: '${Directory.systemTemp.parent.path}/Documents',
+                  // split the radii into passes when a single pass would not
+                  // fit this device (0 = no split needed)
+                  radiiPerPass: radiiPerPassFor(
+                      estimateSegmentsForRadius(fetchR),
+                      radii.length + 1, // + Rn
+                      _budget ??
+                          const DeviceBudget(
+                              availableBytes: 0,
+                              physicalBytes: 0,
+                              processors: 4,
+                              lowPower: false)),
                 ),
-                extract: extract,
+                extractPath: cache.path,
                 gates: gates,
                 onGatesSaved: _saveGates,
                 autoRun: autoRun,

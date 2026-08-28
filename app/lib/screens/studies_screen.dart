@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../device_budget.dart';
 import '../pipeline.dart';
 import '../models.dart';
 import '../thumbnail.dart';
@@ -464,16 +465,25 @@ class _StudiesScreenState extends State<StudiesScreen> {
               gates: const [],
               studyM: (m['study_m'] as num?)?.toDouble(),
               onRerun: (gates, onProgress) async {
-                final extract = File('$_docs/extract.json').readAsStringSync();
+                final radii = ((m['radii'] as List?)
+                        ?.map((r) => (r as num).toDouble())
+                        .toList()) ??
+                    [400.0, 800.0, 1200.0, 2000.0];
+                final budget = await DeviceBudget.read();
                 final p = StudyParams(
                   lat: lat,
                   lon: lon,
                   studyM: (m['study_m'] as num?)?.toDouble() ?? 2000.0,
-                  radii: ((m['radii'] as List?)?.map((r) => (r as num).toDouble()).toList()) ??
-                      [400.0, 800.0, 1200.0, 2000.0],
+                  radii: radii,
                   includePrivate: m['include_private'] == true,
                   docs: _docs,
+                  radiiPerPass: radiiPerPassFor(
+                      estimateSegmentsForRadius(
+                          2.0 * radii.reduce((a, b) => a > b ? a : b)),
+                      radii.length + 1,
+                      budget),
                 );
+                final extract = '$_docs/extract.json';
                 // the engine streams engine_out.json into the study folder
                 // itself; nothing metropolitan-sized passes through Dart
                 await runFullPipeline(p, extract, gates,
