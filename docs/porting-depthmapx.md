@@ -39,7 +39,7 @@ most useful thing in this document is §3, and the single most useful test is
 
 ## 1. Why this document exists
 
-*Foreground* is an on-device space syntax application: drop a pin, it fetches
+*SpaceSyntaxApp* is an on-device space syntax application: drop a pin, it fetches
 OpenStreetMap road centre lines, cleans them automatically with a full audit
 log, runs tulip-1024 angular segment analysis at radii 400 m–5000 m and Rn, and
 draws NACH and NAIN over satellite imagery. It is free, and the source is open.

@@ -3,7 +3,7 @@
 #
 #   tools/build-macos.sh
 #
-# Output: app/build/macos/Build/Products/Release/foreground.app
+# Output: app/build/macos/Build/Products/Release/SpaceSyntaxApp.app
 #
 # The engine ships as a dylib in Contents/Frameworks (engine.dart looks there
 # first). Re-signing preserves the entitlements Xcode baked in — the sandbox
@@ -25,7 +25,7 @@ echo "   gate: $GATE/9"
 
 echo "== app"
 cd app && ~/dev/flutter/bin/flutter build macos --release
-APP=build/macos/Build/Products/Release/foreground.app
+APP=build/macos/Build/Products/Release/SpaceSyntaxApp.app
 
 echo "== embed engine + re-sign"
 mkdir -p "$APP/Contents/Frameworks"
@@ -40,4 +40,4 @@ rm -f "$ENT"
 echo "== verify"
 codesign -dv "$APP" 2>&1 | grep -E '^Identifier|^Signature'
 V=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")
-echo "   foreground.app build $V ready: app/$APP"
+echo "   SpaceSyntaxApp.app build $V ready: app/$APP"

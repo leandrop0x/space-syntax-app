@@ -1168,7 +1168,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
               ]),
             ),
           const SizedBox(height: 8),
-          const Text('Bundle exported to Files > Foreground > export_latest on every run.',
+          const Text('Bundle exported to Files > SpaceSyntaxApp > export_latest on every run.',
               style: TextStyle(fontSize: 11.5, color: _dim)),
         ]),
       ),

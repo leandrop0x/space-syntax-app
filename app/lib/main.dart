@@ -9,7 +9,7 @@ class ForegroundApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Foreground',
+      title: 'SpaceSyntaxApp',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.dark,

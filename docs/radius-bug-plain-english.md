@@ -1,6 +1,6 @@
 #TITLE What the radius bug was, in plain English
 
-#AUTHOR Foreground — engine note
+#AUTHOR SpaceSyntaxApp — engine note
 #AFFIL 23 August 2026 · written for a non-technical reader
 
 ## The short version

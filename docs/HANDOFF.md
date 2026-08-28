@@ -360,8 +360,12 @@ the full change summary.
 
 ## 1. What this project is
 
-On-device space syntax analysis app ("Foreground" internally; App Store Connect
-name **SpaceSyntaxApp**). Pin → OSM street network → automatic cleaning →
+On-device space syntax analysis app, named **SpaceSyntaxApp** everywhere
+user-visible (owner decision 2026-08-28 — "Foreground" was taken; the
+foreground network remains the FEATURE the filter is named for). The bundle id
+stays `dev.leandrop0x.foreground` FOREVER: it is invisible plumbing, and
+changing it would orphan the App Store record, the TestFlight history and the
+iCloud sync container. Pin → OSM street network → automatic cleaning →
 tulip-1024 angular segment analysis (NACH/NAIN, radii 400–5000 m + Rn) →
 results on satellite imagery → auditable exports. Rust engine + Flutter iOS.
 Goal: a hardcore MVP credible to the Space Syntax research community.

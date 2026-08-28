@@ -10,7 +10,7 @@
 
 I am writing partly to ask you something, and partly because I think the rest of it might interest you.
 
-I am an MSc Space Syntax alumnus of the Bartlett — 2019, Metro Manila's enclaves and their surrounding fabric — and I have since been practising as an architect and environmental planner here in Manila, presenting at 13SSS in Bergen on suburban gated villages and induced demand. Over the past months I have built a free application called *Foreground*: drop a pin, and it fetches OpenStreetMap road centre lines, cleans them automatically with a full audit log, runs tulip-1024 at radii from 400 metres to 5,000 metres and Rn, and draws NACH and NAIN over satellite imagery. All of it on a phone.
+I am an MSc Space Syntax alumnus of the Bartlett — 2019, Metro Manila's enclaves and their surrounding fabric — and I have since been practising as an architect and environmental planner here in Manila, presenting at 13SSS in Bergen on suburban gated villages and induced demand. Over the past months I have built a free application called *SpaceSyntaxApp*: drop a pin, and it fetches OpenStreetMap road centre lines, cleans them automatically with a full audit log, runs tulip-1024 at radii from 400 metres to 5,000 metres and Rn, and draws NACH and NAIN over satellite imagery. All of it on a phone.
 
 The reason for building it is local. The analysis is useful in cities like mine — Metro Manila is a patchwork of privatised enclaves whose configurational logic repays exactly this kind of measurement — whilst the desktop GIS workflow the analysis normally presupposes is not something most practitioners in this region have. The application is free, it will stay free, and the source is open.
 
