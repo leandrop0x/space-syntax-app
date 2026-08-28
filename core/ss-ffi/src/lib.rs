@@ -278,6 +278,44 @@ fn stage_clean() -> Result<String, String> {
     .to_string())
 }
 
+/// One segment's payload feature. Shared by the in-memory path and the
+/// streaming path so the two can never drift apart.
+fn seg_feature(
+    i: usize,
+    sg: &ss_core::segment::Segment,
+    analysis: &AnalysisOutput,
+    zone: UtmZone,
+    in_study: &[bool],
+    with_norm: bool,
+) -> serde_json::Value {
+    let coords: Vec<serde_json::Value> = sg
+        .poly
+        .iter()
+        .map(|p| {
+            let (lat, lon) = zone.unproject(*p);
+            serde_json::json!([(lon * 1e6).round() / 1e6, (lat * 1e6).round() / 1e6])
+        })
+        .collect();
+    let mut props = serde_json::Map::new();
+    props.insert("segment_id".into(), sg.id.clone().into());
+    props.insert("name".into(), serde_json::json!(sg.name));
+    props.insert("highway".into(), sg.highway.clone().into());
+    props.insert("length_m".into(), serde_json::json!((sg.len * 10.0).round() / 10.0));
+    props.insert("in_study_area".into(), serde_json::json!(in_study[i]));
+    for rr in &analysis.per_radius {
+        let l = radius_label(rr.radius);
+        let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
+        props.insert(format!("NC_R{l}"), serde_json::json!(nc));
+        props.insert(format!("TD_R{l}"), serde_json::json!((td * 1e6).round() / 1e6));
+        props.insert(format!("CH_R{l}"), serde_json::json!((ch * 1e4).round() / 1e4));
+        if with_norm {
+            props.insert(format!("NACH_R{l}"), serde_json::json!(nach(ch, td)));
+            props.insert(format!("NAIN_R{l}"), serde_json::json!(nain(nc, td)));
+        }
+    }
+    serde_json::json!({"props": props, "coords": coords})
+}
+
 fn seg_features(
     seg: &SegGraph,
     analysis: &AnalysisOutput,
@@ -285,36 +323,50 @@ fn seg_features(
     in_study: &[bool],
     with_norm: bool,
 ) -> Vec<serde_json::Value> {
-    let mut features = Vec::with_capacity(seg.segs.len());
-    for (i, sg) in seg.segs.iter().enumerate() {
-        let coords: Vec<serde_json::Value> = sg
-            .poly
-            .iter()
-            .map(|p| {
-                let (lat, lon) = zone.unproject(*p);
-                serde_json::json!([(lon * 1e6).round() / 1e6, (lat * 1e6).round() / 1e6])
-            })
-            .collect();
-        let mut props = serde_json::Map::new();
-        props.insert("segment_id".into(), sg.id.clone().into());
-        props.insert("name".into(), serde_json::json!(sg.name));
-        props.insert("highway".into(), sg.highway.clone().into());
-        props.insert("length_m".into(), serde_json::json!((sg.len * 10.0).round() / 10.0));
-        props.insert("in_study_area".into(), serde_json::json!(in_study[i]));
-        for rr in &analysis.per_radius {
-            let l = radius_label(rr.radius);
-            let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
-            props.insert(format!("NC_R{l}"), serde_json::json!(nc));
-            props.insert(format!("TD_R{l}"), serde_json::json!((td * 1e6).round() / 1e6));
-            props.insert(format!("CH_R{l}"), serde_json::json!((ch * 1e4).round() / 1e4));
-            if with_norm {
-                props.insert(format!("NACH_R{l}"), serde_json::json!(nach(ch, td)));
-                props.insert(format!("NAIN_R{l}"), serde_json::json!(nain(nc, td)));
-            }
-        }
-        features.push(serde_json::json!({"props": props, "coords": coords}));
+    (0..seg.segs.len())
+        .map(|i| seg_feature(i, &seg.segs[i], analysis, zone, in_study, with_norm))
+        .collect()
+}
+
+/// Stream the full normalize payload to a file, one segment at a time.
+///
+/// This exists because the payload for a metropolitan network is enormous —
+/// 211k segments is hundreds of MB of JSON — and building it as one in-memory
+/// tree, then a String, then an FFI copy, then a Dart decode held the whole
+/// thing in memory four times over. It is what killed the Chicago R10k run.
+/// Here the peak is one segment's feature plus a write buffer; the header
+/// fields (everything except "segments") are passed in as a Value and stay
+/// identical to the in-memory path.
+fn write_payload_streaming(
+    path: &str,
+    header: &serde_json::Map<String, serde_json::Value>,
+    seg: &SegGraph,
+    analysis: &AnalysisOutput,
+    zone: UtmZone,
+    in_study: &[bool],
+    with_norm: bool,
+) -> Result<(), String> {
+    use std::io::Write;
+    let f = std::fs::File::create(path).map_err(|e| format!("payload_path: {e}"))?;
+    let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
+    let err = |e: std::io::Error| format!("payload write: {e}");
+    w.write_all(b"{").map_err(err)?;
+    for (k, v) in header {
+        serde_json::to_writer(&mut w, k).map_err(|e| format!("payload write: {e}"))?;
+        w.write_all(b":").map_err(err)?;
+        serde_json::to_writer(&mut w, v).map_err(|e| format!("payload write: {e}"))?;
+        w.write_all(b",").map_err(err)?;
     }
-    features
+    w.write_all(b"\"segments\":[").map_err(err)?;
+    for i in 0..seg.segs.len() {
+        if i > 0 {
+            w.write_all(b",").map_err(err)?;
+        }
+        let feat = seg_feature(i, &seg.segs[i], analysis, zone, in_study, with_norm);
+        serde_json::to_writer(&mut w, &feat).map_err(|e| format!("payload write: {e}"))?;
+    }
+    w.write_all(b"]}").map_err(err)?;
+    w.flush().map_err(err)
 }
 
 fn variant_str(s: &Session) -> &'static str {
@@ -498,12 +550,15 @@ fn stage_analyze() -> Result<String, String> {
     let in_study = ss_core::export::in_study_flags(&seg.segs, pin, s.cfg.study_radius_m);
     let radii_labels: Vec<String> =
         analysis.per_radius.iter().map(|r| radius_label(r.radius)).collect();
+    // Counts only. This stage used to return every segment with every raw
+    // measure — a full metropolitan payload built, copied across the FFI and
+    // decoded in Dart so the caller could read two integers. The app's
+    // pipeline only ever used the counts; the real payload is normalize's.
     let out = serde_json::json!({
         "stage": "analyze",
         "radii": radii_labels,
         "counts": {"segments": seg.segs.len(),
                     "in_study": in_study.iter().filter(|&&b| b).count()},
-        "segments": seg_features(seg, analysis, s.zone, &in_study, false),
     })
     .to_string();
     Ok(out)
@@ -544,18 +599,35 @@ fn stage_normalize(opts_json: &str) -> Result<String, String> {
         .iter()
         .map(|g| serde_json::json!({"lat": g.lat, "lon": g.lon, "applied": g.applied}))
         .collect();
-    Ok(serde_json::json!({
-        "stage": "normalize",
-        "variant": variant_str(s),
-        "epsg": s.build.epsg,
-        "gates": gates_out,
-        "segments": seg_features(seg, analysis, s.zone, &in_study, true),
-        "radii": analysis.per_radius.iter().map(|r| radius_label(r.radius)).collect::<Vec<_>>(),
-        "cleaning": s.summary,
-        "counts": {"segments": seg.segs.len(),
-                    "in_study": in_study.iter().filter(|&&b| b).count()},
-    })
-    .to_string())
+    let mut header = serde_json::Map::new();
+    header.insert("stage".into(), "normalize".into());
+    header.insert("variant".into(), variant_str(s).into());
+    header.insert("epsg".into(), serde_json::json!(s.build.epsg));
+    header.insert("gates".into(), serde_json::json!(gates_out));
+    header.insert(
+        "radii".into(),
+        serde_json::json!(analysis.per_radius.iter().map(|r| radius_label(r.radius)).collect::<Vec<_>>()),
+    );
+    header.insert("cleaning".into(), serde_json::json!(s.summary));
+    header.insert(
+        "counts".into(),
+        serde_json::json!({"segments": seg.segs.len(),
+                    "in_study": in_study.iter().filter(|&&b| b).count()}),
+    );
+
+    // Streaming path: write the payload straight to disk and hand back only
+    // the header. The caller reads the file; nothing metropolitan-sized ever
+    // crosses the FFI or sits in Dart as a string.
+    if let Some(pp) = opts["payload_path"].as_str() {
+        write_payload_streaming(pp, &header, seg, analysis, s.zone, &in_study, true)?;
+        header.insert("payload_path".into(), pp.into());
+        return Ok(serde_json::Value::Object(header).to_string());
+    }
+
+    let mut full = header;
+    full.insert("segments".into(),
+        serde_json::json!(seg_features(seg, analysis, s.zone, &in_study, true)));
+    Ok(serde_json::Value::Object(full).to_string())
 }
 
 unsafe fn cstr<'a>(p: *const c_char) -> std::borrow::Cow<'a, str> {
