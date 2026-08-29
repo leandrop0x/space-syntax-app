@@ -303,9 +303,33 @@ and best-fit radius (#20), R2 attraction reach (#22), R3 more measures (#19).
    results screen with the five measures, the broken study circle and the
    faded buffer. Toolchain on the Air: JDK 17 at ~/dev, SDK at
    ~/Library/Android/sdk (NDK 28.2.13676358), AVD `ss_pixel`.
-   NOT done: signing (release APK still uses debug keys — fine for sideload,
-   wrong for Play), Play Store account, and iCloud sync has no Android
-   equivalent (the app stays local there, by design).
+   **PLAY INTERNAL TESTING PREPARED (2026-08-29).** Owner already holds a Play
+   developer account (fee + ID verification cleared). `tools/make-android-key.sh`
+   created the UPLOAD key at `~/keys/spacesyntaxapp-upload.jks` with its
+   password in `app/android/key.properties` — both gitignored, both outside
+   the Dropbox folder, neither ever committed (checked). build.gradle.kts
+   signs release with it when present and falls back to debug signing when
+   absent, so a fresh clone still builds something installable that Play will
+   correctly refuse. `tools/build-android.sh play` produces a signed AAB with
+   all three ABIs and gates it: INTERNET present, nine engine symbols per ABI,
+   jarsigner verified. NOTE the manifest check needs different readers per
+   format — an APK's manifest is binary XML with a UTF-16 pool (aapt2 decodes
+   it), an AAB's is protobuf with UTF-8 (strings finds it); one reader for both
+   silently passes the AAB and fails the APK.
+   Launcher icons are generated from the one source artwork
+   (ios/.../Icon-App-1024) into legacy mipmaps plus an adaptive icon
+   (full-bleed foreground over #0C1015), so iOS, macOS, Android and the Play
+   listing all show the same mark. Android launchers cache icons hard: after
+   changing one, `adb uninstall` before installing or you will keep seeing the
+   old icon and think the build is wrong.
+   `docs/play/` holds the listing copy, the recommended App-content and Data
+   safety answers with their reasoning, the 512 icon, the feature graphic and
+   four padded screenshots (the emulator's 9:20 is TALLER than Play's 9:16
+   limit, so they are padded sideways, never cropped).
+   STILL OWNER-ONLY: create the app in Play Console, complete App content,
+   upload the AAB, add internal testers — and host `docs/play/privacy-policy.md`
+   at a public URL, which the private repo cannot do.
+   iCloud sync has no Android equivalent; the app stays local there by design.
 
    **macOS BUILD EXISTS (2026-08-28, owner-directed).** `tools/build-macos.sh`
    builds foreground.app with the engine as a dylib in Contents/Frameworks

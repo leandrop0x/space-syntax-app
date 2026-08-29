@@ -1,0 +1,78 @@
+# SpaceSyntaxApp — Privacy Policy
+
+_Last updated: 29 August 2026_
+
+SpaceSyntaxApp is a space syntax analysis tool for street networks. It is
+made by Leandro Nicholas R. Poco (Consilio Operazioni Inc., Metro Manila,
+Philippines).
+
+**The short version: the app has no accounts, no analytics, no advertising and
+no tracking of any kind. Your studies stay on your device.**
+
+## What the app does with your location
+
+If you tap the location button on the pin screen or the map-region screen, the
+app asks Android or iOS for your current position and uses it to centre the
+map. That coordinate is used on the device to choose which part of the world
+to analyse. It is not stored by us, not attached to any identity, and not sent
+to us — we operate no servers and receive nothing.
+
+You never have to use it. You can type coordinates or pan the map instead, and
+the app works identically.
+
+## What leaves your device
+
+To draw a map and analyse a street network, the app requests data from public
+services, exactly as any map application does. Those requests necessarily
+reveal your device's IP address and the map area being requested to the
+service concerned:
+
+- **OpenStreetMap road-centre-line data**, from pre-built extracts hosted on
+  GitHub and, where no extract exists, from public Overpass API servers.
+- **Satellite imagery tiles**, from Esri's World Imagery service.
+
+These services have their own privacy practices, which we do not control. The
+requests carry the map area you are working in — which, if you used the
+location button, is derived from where you were standing.
+
+Nothing else leaves the device. The street networks you analyse, the results,
+your manual corrections and your notes are written to the app's private
+storage on the device.
+
+## Sync between your own devices
+
+On Apple devices, the app can copy a study's *setup* — its pin, radii and your
+manual corrections, around two kilobytes — through your own private iCloud
+account, so the same study appears on your other Apple devices. That data is
+held in your iCloud account, not by us, and we cannot see it. Results are
+never synced. This feature does not exist on Android, where studies remain
+local to the device.
+
+## Exports
+
+Exported files — analysis bundles, atlas PDFs, snapshots — are written to your
+device. They go somewhere else only when you deliberately share them.
+
+## Children
+
+The app is a professional research tool and is not directed at children.
+
+## Deletion
+
+Deleting a study inside the app deletes it from the device. Uninstalling the
+app removes everything it stored. As we hold no data about you, there is
+nothing for you to request from us.
+
+## Changes
+
+If this policy changes, the revised version will be published at this address
+with a new date at the top.
+
+## Contact
+
+Leandro Nicholas R. Poco — leandro.poco@gmail.com
+
+---
+
+Street network data © OpenStreetMap contributors, licensed under the Open
+Database License (ODbL). Imagery © Esri and its data providers.

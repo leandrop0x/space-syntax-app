@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the app's map ground; only shows at the edges under a launcher's
+         parallax, since the foreground artwork is full-bleed -->
+    <color name="ic_launcher_background">#0C1015</color>
+</resources>

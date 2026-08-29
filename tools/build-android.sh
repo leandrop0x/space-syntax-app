@@ -1,10 +1,12 @@
 #!/bin/zsh
 # Build the Android app with the Rust engine embedded.
 #
-#   tools/build-android.sh            # arm64 only (every real phone since 2016)
-#   tools/build-android.sh all        # + armv7 and x86_64 (old phones, emulator)
+#   tools/build-android.sh            # APK, arm64 only (every phone since 2016)
+#   tools/build-android.sh all        # APK, + armv7 and x86_64 (old phones, emulator)
+#   tools/build-android.sh play       # AAB for Play, all three ABIs
 #
-# Output: app/build/app/outputs/flutter-apk/app-release.apk
+# Output: app/build/app/outputs/flutter-apk/app-release.apk, or for `play`
+#         app/build/app/outputs/bundle/release/app-release.aab
 #
 # The engine is cross-compiled per ABI with cargo-ndk and dropped into
 # app/src/main/jniLibs/<abi>/, which is where Gradle packages native code from
@@ -19,7 +21,9 @@ export ANDROID_HOME=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$(ls -d $ANDROID_HOME/ndk/* 2>/dev/null | tail -1)}
 [ -d "$ANDROID_NDK_HOME" ] || { echo "no NDK under $ANDROID_HOME/ndk"; exit 1; }
 
-if [ "$1" = "all" ]; then
+# Play ships every ABI: the store slices the bundle per device, so a phone
+# still downloads only its own engine.
+if [ "$1" = "all" ] || [ "$1" = "play" ]; then
   TARGETS=(arm64-v8a armeabi-v7a x86_64)
 else
   TARGETS=(arm64-v8a)
@@ -46,14 +50,35 @@ for t in $TARGETS; do
 done
 
 echo "== app"
-cd app && ~/dev/flutter/bin/flutter build apk --release
-APK=build/app/outputs/flutter-apk/app-release.apk
+cd app
+if [ "$1" = "play" ]; then
+  [ -f android/key.properties ] || { echo "no upload key: run tools/make-android-key.sh"; exit 1; }
+  ~/dev/flutter/bin/flutter build appbundle --release
+  OUT=build/app/outputs/bundle/release/app-release.aab
+else
+  ~/dev/flutter/bin/flutter build apk --release
+  OUT=build/app/outputs/flutter-apk/app-release.apk
+fi
 
 echo "== verify"
 # INTERNET is the one permission Flutter does not inject into release builds;
 # without it every fetch fails silently, so the build asserts it is present.
-"$ANDROID_HOME"/build-tools/*/aapt2 dump permissions "$APK" | grep -q 'android.permission.INTERNET' \
-  || { echo "GATE FAILED: no INTERNET permission in the APK"; exit 1; }
+# The two formats need different readers: an APK's manifest is binary XML with
+# a UTF-16 string pool (aapt2 decodes it), an AAB's is protobuf with UTF-8.
+if [ "$1" = "play" ]; then
+  unzip -p "$OUT" base/manifest/AndroidManifest.xml | strings \
+    | grep -q 'android.permission.INTERNET'
+else
+  "$ANDROID_HOME"/build-tools/*/aapt2 dump permissions "$OUT" \
+    | grep -q 'android.permission.INTERNET'
+fi || { echo "GATE FAILED: no INTERNET permission in $OUT"; exit 1; }
 echo "   INTERNET permission present"
-unzip -l "$APK" | grep 'libss_ffi.so'
-echo "   $(cd "$ROOT/app" && ls -lh $APK | awk '{print $5}') ready: app/$APK"
+unzip -l "$OUT" | grep 'libss_ffi.so'
+if [ "$1" = "play" ]; then
+  # a debug-signed bundle is the one thing Play silently rejects later rather
+  # than here, so check the signer now
+  "$JAVA_HOME/bin/jarsigner" -verify -verbose:summary "$OUT" 2>/dev/null | grep -q 'jar verified' \
+    || { echo "GATE FAILED: $OUT is not signed"; exit 1; }
+  echo "   signed with the upload key"
+fi
+echo "   $(ls -lh $OUT | awk '{print $5}') ready: app/$OUT"
