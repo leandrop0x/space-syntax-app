@@ -2,6 +2,7 @@
 // every study inside it loads from disk instead of waiting on OSM servers.
 
 import 'dart:io';
+import '../paths.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -28,7 +29,7 @@ class RegionsScreen extends StatefulWidget {
 }
 
 class _RegionsScreenState extends State<RegionsScreen> {
-  String get _docs => '${Directory.systemTemp.parent.path}/Documents';
+  String get _docs => appDocs;
   late double _lat = widget.startLat, _lon = widget.startLon;
   double _sizeKm = 20;
   final _nameCtl = TextEditingController();

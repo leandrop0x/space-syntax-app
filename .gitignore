@@ -4,3 +4,6 @@ __pycache__/
 _*.frag.html
 target/
 *.lock.bak
+
+# cross-compiled engine, rebuilt by tools/build-android.sh
+app/android/app/src/main/jniLibs/

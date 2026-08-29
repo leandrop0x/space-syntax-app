@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import '../paths.dart';
 import 'dart:isolate';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -47,7 +48,7 @@ extension on StudySort {
 }
 
 class _StudiesScreenState extends State<StudiesScreen> {
-  String get _docs => '${Directory.systemTemp.parent.path}/Documents';
+  String get _docs => appDocs;
 
   bool _grid = true;
   StudySort _sort = StudySort.dateDesc;

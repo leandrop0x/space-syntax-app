@@ -4,6 +4,7 @@
 // stage 3 runs underneath (it works on its own snapshot of the network).
 
 import 'dart:io';
+import '../paths.dart';
 import 'dart:math' as math;
 import 'dart:ui' show Offset;
 
@@ -47,7 +48,7 @@ class InspectorScreen extends StatefulWidget {
 class _InspectorScreenState extends State<InspectorScreen> {
   final _transform = TransformationController();
   late final TileProvider _tiles = TileProvider(
-      esriWorldImagery, Directory('${Directory.systemTemp.parent.path}/Documents/tiles'));
+      esriWorldImagery, Directory('$appDocs/tiles'));
   double satOpacity = 0.5;
   int? selected;
   Size _mapSize = Size.zero;

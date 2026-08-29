@@ -15,6 +15,9 @@ typedef _FreeDart = void Function(Pointer<Utf8>);
 
 /// Locations tried in order for the engine library (bundled then dev).
 List<String> _libCandidates() {
+  // Android packages the engine as a .so per ABI in jniLibs; the dynamic
+  // loader finds it by bare name, so that is the whole search there.
+  if (Platform.isAndroid) return ['libss_ffi.so'];
   const name = 'libss_ffi.dylib';
   // Inside a built .app the dylib lives in Contents/Frameworks, two levels
   // up from the executable (tools/build-macos.sh puts it there).

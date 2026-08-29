@@ -188,6 +188,29 @@ and 13 (rejected for a stale version number).
 
 ---
 
+## Part 1b — Android (2026-08-29)
+
+The app now runs on Android as well as iPhone, iPad and Mac — same engine, same
+numbers. Verified end to end on a virtual Pixel 9: it fetches its map, cleans
+the network, runs the full angular analysis with milestone saves, and draws the
+results with all five measures and the analysis-edge circle.
+
+Four things had to be fixed that only Android would ever have shown:
+its release builds are not allowed onto the network unless the app says so
+explicitly (Flutter grants that only to test builds, so a released app would
+have failed every download in silence); studies would have been written into a
+folder Android is free to delete whenever it needs space; the engine is a
+differently-named file on Android and was not being found; and the app had no
+way to ask an Android phone how much memory it may use, so every size estimate
+would have been a guess.
+
+Not done yet: a proper signing key (the app installs by hand today, which is
+fine for testing and not enough for the Play Store), and pin sync — that runs
+on iCloud, which Android has no part in, so an Android device keeps its own
+work.
+
+---
+
 ## Part 1a — Logged for later (owner requests, not yet started)
 
 | # | Item | Plain English |

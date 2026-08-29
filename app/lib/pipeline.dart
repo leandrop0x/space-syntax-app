@@ -9,6 +9,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'paths.dart';
 import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:ui' show Offset;
@@ -408,7 +409,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
   /// cleanup views need imagery underneath)
   bool previewSat = false;
   late final TileProvider _tiles = TileProvider(esriWorldImagery,
-      Directory('${Directory.systemTemp.parent.path}/Documents/tiles'));
+      Directory('$appDocs/tiles'));
   /// analyst corrections, persisted per study and replayed on every run
   late List<NetEdit> edits =
       loadEdits(widget.params.docs, studyIdOf(widget.params.lat, widget.params.lon));

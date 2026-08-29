@@ -5,6 +5,7 @@
 // Rendering is custom-painted vector at every zoom.
 
 import 'dart:io';
+import '../paths.dart';
 import 'dart:math' as math;
 import '../atlas_pdf.dart';
 import '../export_share.dart';
@@ -75,7 +76,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
   SegmentResult? selected;
   final _transform = TransformationController();
   late final TileProvider _tiles = TileProvider(
-      esriWorldImagery, Directory('${Directory.systemTemp.parent.path}/Documents/tiles'));
+      esriWorldImagery, Directory('$appDocs/tiles'));
   Size _mapSize = Size.zero;
 
   String get key => '${measure}_R$radius';
@@ -712,7 +713,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
   Future<void> _shareBundle() async {
     setState(() => _sharing = true);
     try {
-      final docs = '${Directory.systemTemp.parent.path}/Documents';
+      final docs = appDocs;
       await shareExportBundle(
           docs, widget.place.replaceAll(RegExp(r'[^0-9.]'), '_'),
           origin: shareAnchor(context));
@@ -727,7 +728,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
   Future<void> _shareAtlas() async {
     setState(() => _sharing = true);
-    final docsPath = '${Directory.systemTemp.parent.path}/Documents';
+    final docsPath = appDocs;
     final studyId = studyIdOf(res.pinLat, res.pinLon);
     try {
       final docs = docsPath;

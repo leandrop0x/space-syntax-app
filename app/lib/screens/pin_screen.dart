@@ -5,6 +5,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:io';
+import '../paths.dart';
 import 'package:flutter/material.dart';
 import '../device_budget.dart';
 import '../regions.dart';
@@ -44,7 +45,7 @@ class _PinScreenState extends State<PinScreen> {
   final _mapKey = GlobalKey<PinMapViewState>();
   bool _locating = false;
   late final tiles = TileProvider(
-      esriWorldImagery, Directory('${Directory.systemTemp.parent.path}/Documents/tiles'));
+      esriWorldImagery, Directory('$appDocs/tiles'));
 
   @override
   void initState() {
@@ -68,7 +69,7 @@ class _PinScreenState extends State<PinScreen> {
     if (widget.initialIncludePrivate != null) {
       includePrivate = widget.initialIncludePrivate!;
     }
-    final container = Directory.systemTemp.parent.path;
+    final container = containerRoot;
     final flag = File('$container/Documents/ss_autorun').existsSync();
     // ignore: avoid_print
     print('foreground: launch container=$container autorun=$flag');
@@ -99,7 +100,7 @@ class _PinScreenState extends State<PinScreen> {
   }
 
   List<Map<String, double>> _loadGates() {
-    final f = File('${Directory.systemTemp.parent.path}/Documents/gates.json');
+    final f = File('$appDocs/gates.json');
     if (!f.existsSync()) return [];
     try {
       return (jsonDecode(f.readAsStringSync()) as List)
@@ -114,7 +115,7 @@ class _PinScreenState extends State<PinScreen> {
   }
 
   void _saveGates(List<Map<String, double>> gates) {
-    File('${Directory.systemTemp.parent.path}/Documents/gates.json')
+    File('$appDocs/gates.json')
         .writeAsStringSync(jsonEncode(gates));
   }
 
@@ -165,7 +166,7 @@ class _PinScreenState extends State<PinScreen> {
       // fetch. The extract always ends up in the cache FILE and travels as a
       // path — the engine reads it off disk itself, so a metropolitan
       // extract (>100 MB) never sits in Dart as a string.
-      final container = Directory.systemTemp.parent.path;
+      final container = containerRoot;
       final cache = File('$container/Documents/extract.json');
       final meta = File('$container/Documents/extract.meta.json');
       void writeMeta() => meta.writeAsStringSync(jsonEncode(
@@ -231,7 +232,7 @@ class _PinScreenState extends State<PinScreen> {
         writeMeta();
       }
       final gates = _loadGates();
-      final autoRun = File('${Directory.systemTemp.parent.path}/Documents/ss_autorun').existsSync();
+      final autoRun = File('$appDocs/ss_autorun').existsSync();
       if (!mounted) return;
       Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => PipelineScreen(
@@ -241,7 +242,7 @@ class _PinScreenState extends State<PinScreen> {
                   studyM: studyM,
                   radii: radii,
                   includePrivate: includePrivate,
-                  docs: '${Directory.systemTemp.parent.path}/Documents',
+                  docs: appDocs,
                   // split the radii into passes when a single pass would not
                   // fit this device (0 = no split needed)
                   radiiPerPass: radiiPerPassFor(

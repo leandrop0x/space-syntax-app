@@ -279,6 +279,34 @@ and best-fit radius (#20), R2 attraction reach (#22), R3 more measures (#19).
    saved app study — same engine, so a desktop run IS an app run; built to
    deliver the Chicago R10k+Rn result the app could not yet survive.
 
+   **ANDROID BUILD EXISTS AND RUNS (2026-08-29, owner-directed).**
+   `tools/build-android.sh` cross-compiles the engine with cargo-ndk into
+   `app/android/app/src/main/jniLibs/<abi>/libss_ffi.so` (gitignored; arm64
+   by default, `all` adds armv7 + x86_64), runs the same nine-symbol gate on
+   the .so, builds the APK, and asserts the INTERNET permission survived into
+   it. Four Android-specific defects were fixed to get there, all of which
+   would have shipped a broken app: (1) **Flutter injects INTERNET only into
+   DEBUG manifests** — a release build fetches nothing, silently; it is now
+   declared in the main manifest and gated in the build script. (2) Storage
+   came from the iOS container trick (`Directory.systemTemp.parent`), which
+   on Android is the PURGEABLE CACHE — new `lib/paths.dart` resolves the root
+   once before runApp (`initPaths`), keeping Apple platforms byte-identical
+   and using path_provider elsewhere. (3) engine.dart asked for a `.dylib`;
+   Android needs `libss_ffi.so` by bare name from jniLibs. (4) The device
+   budget had no Android implementation — MainActivity.kt now serves the same
+   channel (availMem capped by largeMemoryClass; note Kotlin needs
+   `result.success(...)` where Swift takes `result(...)`, and totalMem must
+   travel as Long or it overflows Int).
+   VERIFIED END TO END on a Pixel 9 emulator (API 36, arm64): onboarding →
+   pin screen with live Esri tiles → real budget reading (604 MB) → all four
+   pipeline stages including the chunked traversal with milestone saves →
+   results screen with the five measures, the broken study circle and the
+   faded buffer. Toolchain on the Air: JDK 17 at ~/dev, SDK at
+   ~/Library/Android/sdk (NDK 28.2.13676358), AVD `ss_pixel`.
+   NOT done: signing (release APK still uses debug keys — fine for sideload,
+   wrong for Play), Play Store account, and iCloud sync has no Android
+   equivalent (the app stays local there, by design).
+
    **macOS BUILD EXISTS (2026-08-28, owner-directed).** `tools/build-macos.sh`
    builds foreground.app with the engine as a dylib in Contents/Frameworks
    (engine.dart tries that path first), gates the same 9 symbols, and
