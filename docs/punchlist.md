@@ -1,4 +1,4 @@
-# SpaceSyntaxApp — Punchlist (build 31)
+# SpaceSyntaxApp — Punchlist (build 34)
 
 **What has been done, in plain English.** Updated 2026-08-28.
 Every build passes the ship gate: all nine engine entry points verified in the binary,
@@ -222,6 +222,13 @@ work.
 
 ---
 
+| P5 | **Analysis that sips memory instead of climbing into a hole** (owner, 2026-08-29: "still crashing at 10km") | STUDIED 2026-08-29 on the crashed run itself — the LA R10k attempt left a checkpoint that records the problem exactly: **266,120 segments, 11 radii**, dead at the start of the second radius group. The extract that produced it is still cached (142 MB), so it was re-run under measurement. THREE SEPARATE REGIMES, only one of which the current batching addresses:
+(a) **Load spikes to ~1.4 GB before any analysis happens** — serde_json turns a 142 MB extract into an in-memory document roughly ten times the file size, and that peak arrives at stage 1. On a phone budget of 1-3 GB this alone can end the run, which makes extract streaming (P3's last open item) far more urgent than it looked. Measured: 1.4 GB at t=20-60s, falling to 835 MB once the graph is built and the document is dropped.
+(b) **Traversal memory GROWS THROUGH THE RUN rather than sitting flat** — measured 1.13 GB climbing in steps to 1.89 GB after 7 minutes, having processed 10,244 of 266,120 origins (3.8%). The cause is not a leak: each worker's accumulators are allocated zeroed (three arrays, radii x segments x 8 bytes) and the OS commits pages only as they are written, so as choice accumulation spreads across the network every page eventually becomes resident. Early success therefore predicts nothing — this IS the memory hole. Cost model, confirmed by running the same network at 1 thread (950 MB) and 10 (1122 MB, still early): per worker = 3*radii*n*8 (accumulators) + (8n + 18*n*radii) (traversal state) = **125 MB per worker at 11 radii, x10 workers = 1.25 GB**, on top of a 70 MB full-width partial and ~250 MB of graph.
+(c) **The graph itself is ~250 MB** at this size, mostly per-segment Strings (id, highway, name) and three Vec headers each.
+WHAT BATCHING ALREADY BUYS, and what it cannot: splitting the radii cuts BOTH per-worker terms — 125 MB/worker at 11 radii, 58 at 5, 13 at 1 — but leaves the full-width partial, the graph, the load spike and the per-worker floor untouched. It is a lever on one of four things.
+CANDIDATE FIXES, roughly in order of value: **stream the extract** (kills the pre-analysis spike outright); **cap worker count under memory pressure** — memory scales linearly with workers while wall-clock does not, so trading 10 workers for 4 on a phone is a much better bargain than it sounds; **one shared accumulator** written through atomics, or per-worker sparse deltas flushed periodically, removing the x-workers multiplier entirely; **tile the origins** so the touched region stays bounded; **intern the strings** in the graph. Also: the size estimator is wrong in both directions — it guessed 961,900 segments where there were 266,120, and models none of the load spike.
+NOTE the Mac run left no crash report, so it was interrupted rather than OS-killed; the reported crashing is most likely the iOS device, where the budget is 1-3 GB rather than 17. Worth confirming which device before choosing among the fixes. |
 | P4 | **Someday: R20k, the whole-metropolis run** (owner, 2026-08-28, "not yet hahaha") | Feasible since the P3 engineering: an 80 km window, ~500-700k segments, roughly 300 CPU-hours (~a day and a half on the M4, CLI under caffeinate, progress heartbeat on). Batching bounds the memory; results.bin keeps the open fast. Worth pairing with Rn when it happens: where R20k and Rn diverge IS the metropolitan edge structure. Mac only — never the iPad. |
 
 ---
