@@ -154,20 +154,25 @@ fn network_coords(net: &Net, zone: UtmZone) -> (serde_json::Value, serde_json::V
 fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
     let cfg_v: serde_json::Value =
         serde_json::from_str(cfg_json).map_err(|e| format!("config parse: {e}"))?;
-    // extract_path: read the extract straight off disk instead of receiving
-    // it as an FFI string — a metropolitan extract is >100 MB, and the
-    // string existed three times over (Dart, FFI copy, Rust) before this.
-    let extract: Extract = match cfg_v["extract_path"].as_str() {
-        Some(p) if extract_json.is_empty() => {
-            let f = std::fs::File::open(p).map_err(|e| format!("extract_path: {e}"))?;
-            serde_json::from_reader(std::io::BufReader::with_capacity(1 << 20, f))
-                .map_err(|e| format!("extract parse: {e}"))?
-        }
-        _ => serde_json::from_str(extract_json).map_err(|e| format!("extract parse: {e}"))?,
-    };
     let cfg = parse_cfg(&cfg_v)?;
     let zone = UtmZone::for_pin(cfg.pin_lat, cfg.pin_lon);
-    let (net, build) = Net::from_extract(&extract, &cfg.params, zone);
+    // extract_path: build the graph straight from the file. The ways are
+    // streamed rather than parsed into a Vec first, so the extract and the
+    // graph never occupy memory together — that pair was the load peak, and
+    // at 20 km it is most of a gigabyte (P5 item 2).
+    let (net, build, source, timestamp) = match cfg_v["extract_path"].as_str() {
+        Some(p) if extract_json.is_empty() => {
+            let (net, build, meta) =
+                Net::from_extract_file(std::path::Path::new(p), &cfg.params, zone)?;
+            (net, build, meta.source, meta.timestamp)
+        }
+        _ => {
+            let extract: Extract = serde_json::from_str(extract_json)
+                .map_err(|e| format!("extract parse: {e}"))?;
+            let (net, build) = Net::from_extract(&extract, &cfg.params, zone);
+            (net, build, extract.source.clone(), extract.timestamp.clone())
+        }
+    };
     let mut summary = CleaningSummary::default();
     let total = build.included_len_m + build.private_excluded_len_m;
     summary.private_excluded_share =
@@ -184,8 +189,8 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
         "stage": "load",
         "counts": {"edges": edges, "network_km": (km * 10.0).round() / 10.0,
                     "private_excluded_pct": (summary.private_excluded_share * 1000.0).round() / 10.0},
-        "source": extract.source,
-        "timestamp": extract.timestamp,
+        "source": source,
+        "timestamp": timestamp,
         "variant": if cfg.params.variant == GraphVariant::Pedestrian { "pedestrian" } else { "vehicular" },
         "epsg": build.epsg,
         "utm_ok": UtmZone::is_within_utm_limits(cfg.pin_lat),
@@ -210,8 +215,8 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
         seg: None,
         analysis: None,
         radii,
-        source: extract.source.clone(),
-        timestamp: extract.timestamp.clone(),
+        source,
+        timestamp,
     });
     Ok(out)
 }
@@ -1148,6 +1153,43 @@ mod tests {
         assert!(fv.get("partial").is_none(), "final is not partial");
         *SESSION.lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Streaming the extract must build the IDENTICAL network to parsing it
+    /// whole — same segments, same counts, same measures. It is the same
+    /// algorithm fed from a different place, and this is what says so.
+    #[test]
+    fn streamed_extract_matches_parsed() {
+        let _guard = PIPELINE.lock().unwrap_or_else(|e| e.into_inner());
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/fixtures-grid.json");
+        let extract = std::fs::read_to_string(path).expect("grid fixture");
+        let base = serde_json::json!({
+            "pin_lat": 14.42, "pin_lon": 121.02,
+            "study_radius_m": 400.0,
+            "radii": [100.0, 250.0, 400.0],
+            "include_rn": true,
+        });
+        let run = |cfg: String, ex: &str| -> String {
+            stage_load(&cfg, ex).unwrap();
+            stage_clean().unwrap();
+            loop {
+                let out = stage_analyze_chunk("{\"count\": 5}").unwrap();
+                let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+                if v["complete"] == true {
+                    break;
+                }
+            }
+            let p = stage_normalize("{}").unwrap();
+            *SESSION.lock().unwrap() = None;
+            p
+        };
+        // parsed whole, the way an in-memory caller does it
+        let parsed = run(base.to_string(), &extract);
+        // streamed off disk, the way the app does it
+        let mut streamed_cfg = base.clone();
+        streamed_cfg["extract_path"] = serde_json::json!(path);
+        let streamed = run(streamed_cfg.to_string(), "");
+        assert_eq!(parsed, streamed, "streamed load diverged from parsed load");
     }
 
     #[test]

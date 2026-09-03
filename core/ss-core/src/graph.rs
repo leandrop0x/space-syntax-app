@@ -2,7 +2,7 @@
 //! No planarization ever: two ways connect iff they share a node (R5.1).
 
 use crate::geo::{polyline_len, Pt, UtmZone};
-use crate::model::{Extract, Params};
+use crate::model::{Extract, Params, RawWay};
 use crate::osm::{self, Selection};
 use std::collections::HashMap;
 
@@ -128,43 +128,89 @@ impl Net {
     pub fn from_extract(ex: &Extract, params: &Params, zone: UtmZone) -> (Net, BuildStats) {
         let node_pos: HashMap<i64, Pt> =
             ex.nodes.iter().map(|n| (n.id, zone.project(n.lat, n.lon))).collect();
+        Net::from_ways(node_pos, params, zone, |cb| {
+            for w in &ex.ways {
+                cb(w);
+            }
+        })
+    }
 
+    /// Build from a file without ever holding its ways.
+    ///
+    /// Same algorithm as `from_extract` — it just gets its ways from disk twice
+    /// instead of from a Vec that has to exist in full. At metropolitan size
+    /// the ways are hundreds of megabytes that would otherwise be resident at
+    /// the exact moment the graph is being built out of them (P5 item 2).
+    pub fn from_extract_file(
+        path: &std::path::Path,
+        params: &Params,
+        zone: UtmZone,
+    ) -> Result<(Net, BuildStats, crate::model::ExtractMeta), String> {
+        use crate::model::stream_extract;
+        let mut node_pos: HashMap<i64, Pt> = HashMap::new();
+        let meta = stream_extract(
+            path,
+            |n| {
+                node_pos.insert(n.id, zone.project(n.lat, n.lon));
+            },
+            |_w| {},
+        )?;
+        let mut err: Option<String> = None;
+        let (net, stats) = Net::from_ways(node_pos, params, zone, |cb| {
+            if let Err(e) = stream_extract(path, |_n| {}, |w| cb(&w)) {
+                err = Some(e);
+            }
+        });
+        match err {
+            Some(e) => Err(e),
+            None => Ok((net, stats, meta)),
+        }
+    }
+
+    /// The shared builder. `ways` is called once per pass and must present the
+    /// same ways each time; it is invoked twice, because deciding where to cut
+    /// a way into edges needs the whole network's node-sharing counts first.
+    fn from_ways(
+        node_pos: HashMap<i64, Pt>,
+        params: &Params,
+        zone: UtmZone,
+        mut ways: impl FnMut(&mut dyn FnMut(&RawWay)),
+    ) -> (Net, BuildStats) {
         // Pass 1: classify ways, count node usage across included ways.
         let mut usage: HashMap<i64, u32> = HashMap::new();
-        let mut included = Vec::new();
         let mut private_len = 0.0;
         let mut included_len = 0.0;
         let mut other_excluded = 0usize;
-        for w in &ex.ways {
-            match osm::classify(w, params) {
-                Selection::Include => {
-                    for nid in &w.nodes {
-                        *usage.entry(*nid).or_insert(0) += 1;
-                    }
-                    included.push(w);
+        ways(&mut |w: &RawWay| match osm::classify(w, params) {
+            Selection::Include => {
+                for nid in &w.nodes {
+                    *usage.entry(*nid).or_insert(0) += 1;
                 }
-                Selection::ExcludedPrivate => {
-                    let pts: Vec<Pt> =
-                        w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
-                    private_len += polyline_len(&pts);
-                }
-                Selection::ExcludedOther => other_excluded += 1,
             }
-        }
+            Selection::ExcludedPrivate => {
+                let pts: Vec<Pt> =
+                    w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+                private_len += polyline_len(&pts);
+            }
+            Selection::ExcludedOther => other_excluded += 1,
+        });
 
         // Pass 2: vertices = shared nodes (usage >= 2) or way endpoints; edges =
         // way spans between consecutive vertices, carrying full polyline geometry.
         let mut vert_of: HashMap<i64, usize> = HashMap::new();
         let mut verts: Vec<Pt> = Vec::new();
         let mut edges: Vec<Edge> = Vec::new();
-        for w in included {
+        ways(&mut |w: &RawWay| {
+            if osm::classify(w, params) != Selection::Include {
+                return;
+            }
             let mut nodes = w.nodes.clone();
             if osm::oneway_reversed(&w.tags) {
                 nodes.reverse();
             }
             let n = nodes.len();
             if n < 2 {
-                continue;
+                return;
             }
             let is_vertex = |i: usize, nid: i64| -> bool {
                 i == 0 || i == n - 1 || usage.get(&nid).copied().unwrap_or(0) >= 2
@@ -206,7 +252,7 @@ impl Net {
                 }
                 start = i;
             }
-        }
+        });
 
         let mut net = Net { verts, edges, adj: Vec::new() };
         net.rebuild_adj();

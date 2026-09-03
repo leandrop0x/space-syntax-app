@@ -163,7 +163,28 @@ pub fn apply_gates(
 
 pub fn run_study(extract: &Extract, cfg: &StudyConfig) -> StudyResult {
     let zone = UtmZone::for_pin(cfg.pin_lat, cfg.pin_lon);
-    let (mut net, build) = graph::Net::from_extract(extract, &cfg.params, zone);
+    let (net, build) = graph::Net::from_extract(extract, &cfg.params, zone);
+    run_study_on(net, build, cfg, zone)
+}
+
+/// Same study, built straight from a file: the ways are streamed, so the
+/// extract never exists as a Vec beside the graph it is feeding (P5 item 2).
+pub fn run_study_file(
+    path: &std::path::Path,
+    cfg: &StudyConfig,
+) -> Result<(StudyResult, model::ExtractMeta), String> {
+    let zone = UtmZone::for_pin(cfg.pin_lat, cfg.pin_lon);
+    let (net, build, meta) = graph::Net::from_extract_file(path, &cfg.params, zone)?;
+    Ok((run_study_on(net, build, cfg, zone), meta))
+}
+
+fn run_study_on(
+    net: graph::Net,
+    build: graph::BuildStats,
+    cfg: &StudyConfig,
+    zone: UtmZone,
+) -> StudyResult {
+    let mut net = net;
     let (mut log, mut summary) = clean::clean(&mut net, &cfg.params);
     // structural corrections (links/unlinks) can rescue stranded fragments,
     // so they run before the largest-component filter; gates run after it so

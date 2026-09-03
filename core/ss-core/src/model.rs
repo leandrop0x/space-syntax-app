@@ -322,3 +322,113 @@ pub struct CleaningSummary {
     pub internal_edges_dropped: usize,
     pub internal_length_dropped_m: f64,
 }
+
+// ---------------------------------------------------------------------------
+// Streaming extract reader (P5 item 2).
+//
+// A metropolitan extract is hundreds of megabytes, and parsing it into an
+// `Extract` holds every way in memory at the same moment the graph is being
+// built from them — the two coexist, and that pair is the load peak. These
+// helpers hand the caller one node or one way at a time and keep nothing, so
+// the only things resident are the caller's own structures.
+//
+// The graph builder needs two passes over the ways (count how often each node
+// is shared, then cut ways into edges at the shared ones), so it simply reads
+// the file twice. The second read comes off the page cache and costs far less
+// than holding a few hundred megabytes of ways would.
+// ---------------------------------------------------------------------------
+
+use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use std::marker::PhantomData;
+
+/// Feeds every element of a JSON array to a closure without collecting them.
+struct SeqSink<'a, T, F: FnMut(T)> {
+    f: &'a mut F,
+    _p: PhantomData<T>,
+}
+
+impl<'de, T: Deserialize<'de>, F: FnMut(T)> DeserializeSeed<'de> for SeqSink<'_, T, F> {
+    type Value = ();
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+        struct V<'a, T, F: FnMut(T)> {
+            f: &'a mut F,
+            _p: PhantomData<T>,
+        }
+        impl<'de, T: Deserialize<'de>, F: FnMut(T)> Visitor<'de> for V<'_, T, F> {
+            type Value = ();
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an array")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<(), A::Error> {
+                while let Some(v) = a.next_element::<T>()? {
+                    (self.f)(v);
+                }
+                Ok(())
+            }
+        }
+        d.deserialize_seq(V { f: self.f, _p: PhantomData })
+    }
+}
+
+/// Provenance and pin, which are cheap and always wanted.
+#[derive(Clone, Debug, Default)]
+pub struct ExtractMeta {
+    pub source: String,
+    pub timestamp: String,
+    pub pin_lat: f64,
+    pub pin_lon: f64,
+    pub fetch_radius_m: f64,
+}
+
+struct ExtractVisitor<'a, N: FnMut(RawNode), W: FnMut(RawWay)> {
+    on_node: &'a mut N,
+    on_way: &'a mut W,
+}
+
+impl<'de, N: FnMut(RawNode), W: FnMut(RawWay)> Visitor<'de> for ExtractVisitor<'_, N, W> {
+    type Value = ExtractMeta;
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("an extract object")
+    }
+    fn visit_map<A: MapAccess<'de>>(mut self, mut m: A) -> Result<ExtractMeta, A::Error> {
+        let mut meta = ExtractMeta::default();
+        while let Some(k) = m.next_key::<String>()? {
+            match k.as_str() {
+                "nodes" => m.next_value_seed(SeqSink { f: self.on_node, _p: PhantomData })?,
+                "ways" => m.next_value_seed(SeqSink { f: self.on_way, _p: PhantomData })?,
+                "source" => meta.source = m.next_value()?,
+                "timestamp" => meta.timestamp = m.next_value()?,
+                "pin_lat" => meta.pin_lat = m.next_value()?,
+                "pin_lon" => meta.pin_lon = m.next_value()?,
+                "fetch_radius_m" => meta.fetch_radius_m = m.next_value()?,
+                _ => {
+                    let _ = m.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(meta)
+    }
+}
+
+/// Read an extract from disk, handing each node and way to a closure.
+///
+/// Pass a no-op for whichever side a pass does not need: skipped elements are
+/// still parsed (JSON gives no way to leap over them) but nothing is kept.
+pub fn stream_extract<N, W>(
+    path: &std::path::Path,
+    mut on_node: N,
+    mut on_way: W,
+) -> Result<ExtractMeta, String>
+where
+    N: FnMut(RawNode),
+    W: FnMut(RawWay),
+{
+    let f = std::fs::File::open(path).map_err(|e| format!("extract: {e}"))?;
+    let rdr = std::io::BufReader::with_capacity(1 << 20, f);
+    // the Deserializer trait must be in scope to drive the visitor directly
+    use serde::Deserializer as _;
+    let mut de = serde_json::Deserializer::from_reader(rdr);
+    (&mut de)
+        .deserialize_map(ExtractVisitor { on_node: &mut on_node, on_way: &mut on_way })
+        .map_err(|e| format!("extract parse: {e}"))
+}

@@ -257,10 +257,15 @@ last resort — measured, 10 workers to 4 cost 36% of throughput for 27% less
 memory, so it engages only when per-worker state will not otherwise fit; and
 results are published after every radius group, proven by a test that opens
 the interim payload and checks it lists exactly the radii finished.
-**Still open from item 2**: the extract structs and the graph are both
-resident at the moment the graph is built, which is the remaining load peak.
-Fixing it means streaming ways into the graph builder rather than parsing the
-document first. Sized: at 20 km the extract structs are ~740 MB of that.
+**Item 2 FINISHED 2026-09-03.** The ways are now streamed into the graph
+builder instead of being parsed into a Vec first, so the extract and the graph
+never occupy memory together. The builder needs two passes over the ways —
+count how often each node is shared, then cut ways into edges at the shared
+ones — so it reads the file twice; the second read comes off the page cache
+and costs far less than holding the ways would. **Measured on the LA network:
+load peak 1400 MB originally, 1167 after the tag change, 838 MB now — a 40%
+cut.** Proven identical by a test that runs the whole pipeline both ways, in
+memory and streamed, and compares the payloads byte for byte.
 
 **THE PLAN, in order. Effort is rough; "buys" is what becomes possible.**
 1. **Free-disk pre-flight** (hours) — the guard that is simply missing. Refuse or warn when free disk is not comfortably larger than the study's own footprint (payload + extract cache + checkpoint) plus room for swap to grow. Buys: this crash class stops happening.

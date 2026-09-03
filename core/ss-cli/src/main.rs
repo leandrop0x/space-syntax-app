@@ -2,7 +2,7 @@
 //! write the outputs. Doubles as the validation harness driver (spec §12).
 
 use ss_core::model::{Extract, RawNode, RawWay};
-use ss_core::{export, run_study, StudyConfig};
+use ss_core::{export, StudyConfig};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -129,14 +129,7 @@ fn main() {
             let outdir = PathBuf::from(arg(&args, "out").unwrap_or_else(|| "study_out".into()));
             std::fs::create_dir_all(&outdir).unwrap();
 
-            // from_reader, not read_to_string: a metropolitan extract is
-            // >100 MB and holding the text as well as the parse doubles the
-            // load peak for nothing.
-            let ex: Extract = serde_json::from_reader(std::io::BufReader::with_capacity(
-                1 << 20,
-                std::fs::File::open(&extract_path).expect("read extract"),
-            ))
-            .expect("parse extract");
+
             let gates: Vec<ss_core::model::Gate> = arg(&args, "gates")
                 .map(|p| serde_json::from_str(&std::fs::read_to_string(p).expect("read gates file"))
                     .expect("gates json: [{\"lat\":..,\"lon\":..}]"))
@@ -221,7 +214,11 @@ fn main() {
                     }
                 })
             };
-            let res = run_study(&ex, &cfg);
+            // streamed off disk: the ways never exist as a Vec beside the
+            // graph being built from them (P5 item 2)
+            let (res, meta) =
+                ss_core::run_study_file(std::path::Path::new(&extract_path), &cfg)
+                    .expect("run study");
             ticking.store(false, std::sync::atomic::Ordering::Relaxed);
             drop(tick);
             let t_run = Instant::now();
@@ -293,8 +290,8 @@ fn main() {
                 cfg.fetch_radius_m(),
                 &cfg.radii,
                 &res.summary,
-                &ex.source,
-                &ex.timestamp,
+                &meta.source,
+                &meta.timestamp,
                 res.segs.len(),
             )
             .unwrap();
