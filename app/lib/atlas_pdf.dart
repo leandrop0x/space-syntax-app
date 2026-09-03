@@ -175,6 +175,13 @@ Future<String> _buildSync({
   // cover + as-mapped (when we kept it) + after-cleaning + one per
   // measure/radius (five measures) + the foreground-network section
   // (one per radius, plus the at-every-radius page)
+  final sampledNote = res.choiceSampled == null
+      ? ''
+      : 'CHOICE SAMPLED: estimated from a '
+          '${(((res.choiceSampled!['fraction'] as num?)?.toDouble() ?? 0) * 100).round()}% '
+          'sample of origins outside the study area (seed '
+          '${res.choiceSampled!['seed']}). Unbiased, but carrying sampling '
+          'error; node count and total depth are exact where shown. ';
   final totalPages = 2 +
       (rawLines != null ? 1 : 0) +
       res.radii.length * 5 +
@@ -362,6 +369,7 @@ Future<String> _buildSync({
               ),
               pw.SizedBox(height: 4),
               _footer(
+                  sampledNote +
                   'Quantile classes within the study area; the faded spectrum '
                   'beyond the broken circle is the analysed buffer — values '
                   'there increasingly miss the network past the map edge. '
@@ -466,6 +474,7 @@ Future<String> _buildSync({
             ),
             pw.SizedBox(height: 4),
             _footer(
+                sampledNote +
                 'Streets at or above NACH $foregroundNachThreshold keep their '
                 'spectrum colour; everything below recedes as context. '
                 '$attribution',

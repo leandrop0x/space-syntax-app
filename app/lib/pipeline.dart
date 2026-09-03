@@ -50,6 +50,13 @@ class StudyParams {
   /// with workers and wall-clock does not, so a big study on a tight device
   /// spends fewer of them (P5 item 3).
   final int maxThreads;
+
+  /// Fraction of BUFFER origins to run when estimating choice (P5 item 8).
+  /// 1.0 = exact. In-study origins always run whatever this says, because
+  /// node count and total depth belong to the origin and cannot be estimated
+  /// — which also caps the speedup at about 4x, since the study circle is a
+  /// quarter of the fetched area by the 2xRmax rule.
+  final double choiceSample;
   StudyParams({
     required this.lat,
     required this.lon,
@@ -59,6 +66,7 @@ class StudyParams {
     required this.docs,
     this.radiiPerPass = 0,
     this.maxThreads = 0,
+    this.choiceSample = 1.0,
   });
 
   String cfgJson(List<Map<String, double>> gates,
@@ -74,6 +82,7 @@ class StudyParams {
         'edits': edits,
         if (radiiPerPass > 0) 'radii_per_pass': radiiPerPass,
         if (maxThreads > 0) 'max_threads': maxThreads,
+        if (choiceSample < 1.0) 'choice_sample': choiceSample,
         if (extractPath != null) 'extract_path': extractPath,
       });
 }

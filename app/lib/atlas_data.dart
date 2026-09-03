@@ -49,6 +49,10 @@ class AtlasData {
   final int inStudyCount;
   final Map<String, dynamic> cleaning;
 
+  /// Set when choice was estimated from a sample of origins (P5 item 8), so
+  /// the printed pages can say so. Null means every number is exact.
+  final Map<String, dynamic>? choiceSampled;
+
   AtlasData({
     required this.xs,
     required this.ys,
@@ -65,6 +69,7 @@ class AtlasData {
     required this.pinMy,
     required this.inStudyCount,
     required this.cleaning,
+    this.choiceSampled,
   });
 
   int get segmentCount => start.length;
@@ -116,7 +121,12 @@ class AtlasData {
       b.add(bytes);
     }
 
-    str(jsonEncode({'radii': radii, 'keys': keys, 'cleaning': cleaning}));
+    str(jsonEncode({
+      'radii': radii,
+      'keys': keys,
+      'cleaning': cleaning,
+      if (choiceSampled != null) 'choice_sampled': choiceSampled,
+    }));
     b.add(xs.buffer.asUint8List(xs.offsetInBytes, xs.lengthInBytes));
     b.add(ys.buffer.asUint8List(ys.offsetInBytes, ys.lengthInBytes));
     b.add(start.buffer.asUint8List(start.offsetInBytes, start.lengthInBytes));
@@ -188,6 +198,7 @@ class AtlasData {
       pinMy: pinMy,
       inStudyCount: inCount,
       cleaning: (meta['cleaning'] as Map<String, dynamic>?) ?? const {},
+      choiceSampled: meta['choice_sampled'] as Map<String, dynamic>?,
     );
   }
 
@@ -270,6 +281,7 @@ class AtlasData {
       pinMy: pinMy,
       inStudyCount: (v['counts']?['in_study'] as num?)?.toInt() ?? inCount,
       cleaning: (v['cleaning'] as Map<String, dynamic>?) ?? const {},
+      choiceSampled: v['choice_sampled'] as Map<String, dynamic>?,
     );
   }
 

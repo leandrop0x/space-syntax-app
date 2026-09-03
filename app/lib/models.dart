@@ -80,8 +80,25 @@ class StudyResults {
   final Rect bounds; // of in-study segments, local metres
   final List<GateMarker> gates;
   final double pinLat, pinLon, pinMx, pinMy;
+
+  /// Set when choice was estimated from a sample of origins rather than
+  /// computed from all of them (P5 item 8): {fraction, origins_run, seed}.
+  /// Null means every number here is exact. Nothing that displays or prints
+  /// choice may omit this.
+  final Map<String, dynamic>? choiceSampled;
   StudyResults(this.segments, this.radii, this.cleaning, this.inStudyCount, this.bounds,
-      this.gates, this.pinLat, this.pinLon, this.pinMx, this.pinMy);
+      this.gates, this.pinLat, this.pinLon, this.pinMx, this.pinMy,
+      {this.choiceSampled});
+
+  /// Human-readable note for screens and printed pages, or null when exact.
+  String? get samplingNote {
+    final cs = choiceSampled;
+    if (cs == null) return null;
+    final pct = ((cs['fraction'] as num?)?.toDouble() ?? 0) * 100;
+    return 'Choice estimated from a ${pct.round()}% sample of origins outside '
+        'the study area — unbiased, but carrying sampling error. Node count '
+        'and total depth are exact where shown.';
+  }
 
   /// Inverse of the display projection (display only — spec §2).
   (double, double) latLonFromLocal(Offset local) =>
@@ -169,6 +186,7 @@ class StudyResults {
       pinLon,
       pinMx,
       pinMy,
+      choiceSampled: v['choice_sampled'] as Map<String, dynamic>?,
     );
   }
 
@@ -270,6 +288,7 @@ class StudyResults {
       pinLon,
       pinMx,
       pinMy,
+      choiceSampled: trailer['choice_sampled'] as Map<String, dynamic>?,
     );
   }
 

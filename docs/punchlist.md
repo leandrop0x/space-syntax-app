@@ -292,7 +292,25 @@ memory and streamed, and compares the payloads byte for byte.
    ~~original text~~ (a day) — the route-back-pointer array exists only for the choice walk, and flags can be bits. Buys: about a third off per-worker state.
 6. **DONE 2026-09-03 — columnar results** (was 2-3 days) — today every segment becomes a Dart object carrying a 55-entry map; at a million segments that is ~3.5 GB just to look at a study. Typed arrays per measure instead. Buys: 15 km+ becomes VIEWABLE, not merely computable, and drawing gets faster.
 7. **Origin tiling with a file-backed accumulator** (2-3 days) — process origins in tiles, accumulate into a memory-mapped file, checkpoint per tile. Buys: peak memory becomes independent of network size, and a run survives quit, sleep and restart.
-8. **Sampled choice, labelled** (2-3 days) — choice is all-pairs; sampling origins is the standard way to scale betweenness and carries computable error bounds. Buys: the only fix for the CLOCK — 20 km in about half a day instead of five. Must be marked on every map, export and atlas page; approximate where it is approximate, never silently.
+8. **DONE 2026-09-03 — sampled choice, labelled.** Choice is a sum over
+   origins, so running a random sample and weighting by the reciprocal of the
+   rate estimates it without bias; node count and total depth are NOT sums —
+   each belongs to its own origin — so every in-study segment still runs, and
+   any segment that did not run reports its node count and total depth as
+   UNKNOWN rather than zero. **CORRECTION to the estimate this item was
+   planned on: the speedup ceiling is about 4x, not 10x.** The app's own
+   2xRmax rule makes the study circle a quarter of the fetched area, and all
+   of those origins are mandatory, so 15% buffer sampling gives ~2.8x: 20 km
+   goes from ~5 days to ~1.8, and 15 km from 32 h to ~12. Worth having, but
+   it does not turn days into hours on its own. Proven by three tests: a full
+   sample is bitwise identical to the exact computation, the mean of 300
+   random half-samples lands within 5% of exact (unbiasedness is a claim
+   about the average, not about one draw — a single draw on a small grid can
+   be 70% out), and an end-to-end run through the FFI keeps every in-study
+   node count and total depth exact while labelling itself. The label travels
+   in the payload, the binary sidecar and the atlas sidecar, and shows on the
+   map legend and every atlas page footer with the fraction and seed, so a
+   sampled study can never be mistaken for an exact one.
 Two small ones that belong with these: **recalibrate the size estimator** against the measured anchors (it guessed 961,900 segments where there were 266,120, and models none of the load spike), and **show the honest split in the pre-flight** — "finite radii ~5 h, plus Rn ~27 h" rather than one number.
 **WHY THE CLOCK LOOKS LIKE THAT.** Measured on this machine: Chicago (202k segments, 11 radii) took 2 h 39 min on the clock = 24 CPU-hours across ~9 effective cores. Extrapolated: 10 km ~5 h, 15 km ~32 h, 20 km ~5 days for all radii — but WITHOUT Rn those become 1.5 h, 5 h and 11 h, because Rn is 71%, 85% and 91% of the bill respectively. Rn is genuinely all-pairs; a million streets means a trillion relationships. That is the method's arithmetic, not a defect, and it is why item 4 matters so much.
 **Housekeeping that would have prevented this run from dying**: keep a big study off a machine that is also running an emulator, Gradle daemons and Xcode, and keep several tens of GB free before starting one. The Mac left no crash report, which fits a system-level memory kill rather than an app fault. |

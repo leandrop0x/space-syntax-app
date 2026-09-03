@@ -160,6 +160,10 @@ impl Trav {
         origin: usize,
         acc: &mut Acc,
         n: usize,
+        // What one origin's choice contribution counts for: 1.0 normally,
+        // and under sampling the reciprocal of this origin's selection
+        // probability, which is what makes the estimate unbiased.
+        ch_w: f64,
     ) {
         let nr = self.nr;
         let tb = self.bins.len();
@@ -329,7 +333,7 @@ impl Trav {
                     let mut here = here0;
                     let mut choicecount = 0.0f64;
                     while seg_of(here as u32) != origin {
-                        acc.ch[k * n + seg_of(here as u32)] += choicecount;
+                        acc.ch[k * n + seg_of(here as u32)] += choicecount * ch_w;
                         if self.flags[here * nr + k] & COVERED == 0 {
                             choicecount += 1.0;
                             self.flags[here * nr + k] |= COVERED;
@@ -395,6 +399,25 @@ pub fn progress() -> usize {
 /// 10 workers to 4 on a 266k-segment network cost 36% of the origins per
 /// minute for 27% less memory. Use this when the state will not otherwise
 /// fit, not as a routine economy.
+/// [`run_origin_subset`] inside a bounded worker pool.
+pub fn run_origin_subset_capped(
+    g: &SegGraph,
+    radii: &[f64],
+    origins: &[u32],
+    weights: &[f32],
+    start: usize,
+    end: usize,
+    threads: usize,
+) -> Acc {
+    if threads == 0 {
+        return run_origin_subset(g, radii, origins, weights, start, end);
+    }
+    match rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
+        Ok(pool) => pool.install(|| run_origin_subset(g, radii, origins, weights, start, end)),
+        Err(_) => run_origin_subset(g, radii, origins, weights, start, end),
+    }
+}
+
 pub fn run_origin_range_capped(
     g: &SegGraph,
     radii: &[f64],
@@ -445,7 +468,12 @@ pub fn merge_group(full: &mut Acc, group: &Acc, offset: usize, n: usize) {
 /// is a set of bits ordered by radius and the traversal walks it upwards.
 /// salalib re-sorts its own radius set for exactly this reason
 /// (segmtulip.cpp:46, "if -1 occurs it needs to be last").
-pub fn run_origin_range(g: &SegGraph, radii: &[f64], start: usize, end: usize) -> Acc {
+/// Process origins by index, asking `get` for the origin and its choice
+/// weight. Both entry points below are this with different bookkeeping.
+fn run_indexed<F>(g: &SegGraph, radii: &[f64], start: usize, end: usize, get: F) -> Acc
+where
+    F: Fn(usize) -> (usize, f64) + Sync + Send,
+{
     let n = g.segs.len();
     let nr = radii.len();
     assert!(nr <= MAX_RADII, "at most {MAX_RADII} radii: the coverage mask is 32 bits");
@@ -453,19 +481,17 @@ pub fn run_origin_range(g: &SegGraph, radii: &[f64], start: usize, end: usize) -
         radii.windows(2).all(|w| w[0] <= w[1]),
         "radii must be ascending with Rn last"
     );
-    if n == 0 || nr == 0 {
+    if n == 0 || nr == 0 || start >= end {
         return Acc::new(n, nr);
     }
-    // salalib reads segment lengths out of a float attribute column, and the
-    // radius test compares against that float. Same type, same boundary calls.
     let lens: Vec<f32> = g.segs.iter().map(|s| s.len as f32).collect();
-
-    (start..end.min(n))
+    (start..end)
         .into_par_iter()
         .fold(
             || (Acc::new(n, nr), Trav::new(n, nr, g.angular_bins)),
-            |(mut acc, mut tr), origin| {
-                tr.origin_pass(g, radii, &lens, origin, &mut acc, n);
+            |(mut acc, mut tr), i| {
+                let (origin, w) = get(i);
+                tr.origin_pass(g, radii, &lens, origin, &mut acc, n, w);
                 tr.reset();
                 ORIGINS_DONE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 (acc, tr)
@@ -473,6 +499,32 @@ pub fn run_origin_range(g: &SegGraph, radii: &[f64], start: usize, end: usize) -
         )
         .map(|(acc, _)| acc)
         .reduce(|| Acc::new(n, nr), Acc::merge)
+}
+
+/// Every origin in `start..end`, each counting once — the exact computation.
+pub fn run_origin_range(g: &SegGraph, radii: &[f64], start: usize, end: usize) -> Acc {
+    let n = g.segs.len();
+    run_indexed(g, radii, start, end.min(n), |i| (i, 1.0))
+}
+
+/// A chosen subset of origins, each carrying a weight (P5 item 8).
+///
+/// Choice is a sum over origins, so running a random sample and scaling by the
+/// reciprocal of the sampling rate estimates it without bias. Node count and
+/// total depth are NOT sums over origins — each belongs to the origin itself —
+/// so an origin that is not run simply has none, and the caller must mark
+/// those unknown rather than zero.
+pub fn run_origin_subset(
+    g: &SegGraph,
+    radii: &[f64],
+    origins: &[u32],
+    weights: &[f32],
+    start: usize,
+    end: usize,
+) -> Acc {
+    run_indexed(g, radii, start, end.min(origins.len()), |i| {
+        (origins[i] as usize, weights[i] as f64)
+    })
 }
 
 /// Seal an accumulator (all origins processed) into per-radius results.
@@ -523,7 +575,7 @@ fn tree_from(g: &SegGraph, origin: usize) -> Tree {
     let lens: Vec<f32> = g.segs.iter().map(|s| s.len as f32).collect();
     let mut tr = Trav::new(n, 1, g.angular_bins);
     let mut acc = Acc::new(n, 1);
-    tr.origin_pass(g, &[f64::INFINITY], &lens, origin, &mut acc, n);
+    tr.origin_pass(g, &[f64::INFINITY], &lens, origin, &mut acc, n, 1.0);
     // one radius, so the audit index is just the state
     let ns = n * 2;
     let mut depth = vec![i32::MAX; ns];
@@ -813,6 +865,104 @@ mod tests {
             assert_eq!(a.node_count, b.node_count, "NC differs at R{}", a.radius);
             assert_eq!(a.total_depth, b.total_depth, "TD differs at R{}", a.radius);
             assert_eq!(a.choice, b.choice, "CH differs at R{}", a.radius);
+        }
+    }
+
+    /// A weighted subset covering EVERY origin at weight 1 must reproduce the
+    /// exact computation bit for bit. This is what says the sampling
+    /// machinery itself changes nothing — only which origins run.
+    #[test]
+    fn full_sample_is_bitwise_exact() {
+        let g = grid3();
+        let n = g.segs.len();
+        let radii = [100.0, 250.0, f64::INFINITY];
+        let exact = finalize(run_origin_range(&g, &radii, 0, n), &radii, n);
+        let origins: Vec<u32> = (0..n as u32).collect();
+        let weights = vec![1.0f32; n];
+        let sampled = finalize(
+            run_origin_subset(&g, &radii, &origins, &weights, 0, n),
+            &radii,
+            n,
+        );
+        for (a, b) in exact.per_radius.iter().zip(sampled.per_radius.iter()) {
+            assert_eq!(a.node_count, b.node_count, "NC at R{}", a.radius);
+            assert_eq!(a.total_depth, b.total_depth, "TD at R{}", a.radius);
+            assert_eq!(a.choice, b.choice, "CH at R{}", a.radius);
+        }
+    }
+
+    /// Sampling origins estimates choice WITHOUT BIAS — that is the whole
+    /// mathematical claim, and it is a claim about the average over draws,
+    /// not about any single one. A 3x3 grid is small enough that one draw
+    /// can be far out (an every-other-segment "sample" is 70% out, because
+    /// on a grid that selection correlates with street orientation), so this
+    /// averages many random draws and checks the mean lands on the exact
+    /// total. Single-draw error is variance, and the app has to say so.
+    #[test]
+    fn sampling_estimates_choice_without_bias() {
+        let g = grid3();
+        let n = g.segs.len();
+        let radii = [f64::INFINITY];
+        let exact = finalize(run_origin_range(&g, &radii, 0, n), &radii, n);
+        let sum_exact: f64 = exact.per_radius[0].choice.iter().sum();
+
+        // SplitMix64: deterministic, dependency-free, good enough to shuffle
+        let mut state: u64 = 0x9E3779B97F4A7C15;
+        let mut next = || {
+            state = state.wrapping_add(0x9E3779B97F4A7C15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+            z ^ (z >> 31)
+        };
+
+        const DRAWS: usize = 300;
+        let take = n / 2;
+        let mut mean = 0.0f64;
+        for _ in 0..DRAWS {
+            let mut pool: Vec<u32> = (0..n as u32).collect();
+            for i in (1..pool.len()).rev() {
+                let j = (next() % (i as u64 + 1)) as usize;
+                pool.swap(i, j);
+            }
+            let origins = &pool[..take];
+            let weights = vec![(n as f32) / (take as f32); take];
+            let est = finalize(
+                run_origin_subset(&g, &radii, origins, &weights, 0, take),
+                &radii,
+                n,
+            );
+            mean += est.per_radius[0].choice.iter().sum::<f64>();
+        }
+        mean /= DRAWS as f64;
+        let rel = (mean - sum_exact).abs() / sum_exact.max(1.0);
+        assert!(rel < 0.05,
+            "mean of {DRAWS} draws off by {:.1}% (exact {sum_exact}, mean {mean:.1})",
+            rel * 100.0);
+    }
+
+    /// Node count and total depth belong to the origin itself, so an origin
+    /// that never ran has none to report — they must not read as zero.
+    #[test]
+    fn unrun_origins_have_no_node_count() {
+        let g = grid3();
+        let n = g.segs.len();
+        let radii = [f64::INFINITY];
+        let origins: Vec<u32> = vec![0, 3, 7];
+        let weights = vec![n as f32 / 3.0; 3];
+        let out = finalize(
+            run_origin_subset(&g, &radii, &origins, &weights, 0, origins.len()),
+            &radii,
+            n,
+        );
+        for o in 0..n {
+            let ran = origins.contains(&(o as u32));
+            let nc = out.per_radius[0].node_count[o];
+            if ran {
+                assert!(nc > 0.0, "origin {o} ran and must have a node count");
+            } else {
+                assert_eq!(nc, 0.0, "origin {o} did not run — caller must mark it unknown");
+            }
         }
     }
 

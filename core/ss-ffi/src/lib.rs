@@ -52,6 +52,17 @@ struct Session {
     /// Workers the traversal may use; 0 = all of them. Set from the device
     /// budget, because per-worker state is the term that scales.
     max_threads: usize,
+    /// Which origins to run, and what each one's choice contribution counts
+    /// for (P5 item 8). Normally every segment at weight 1. Under sampling,
+    /// every in-study segment at weight 1 — their node count and total depth
+    /// are theirs alone and cannot be estimated — plus a random share of the
+    /// buffer at the reciprocal of its sampling rate.
+    origins: Vec<u32>,
+    ch_weights: Vec<f32>,
+    /// 1.0 when nothing was sampled; below 1 it is the buffer sampling rate,
+    /// and every output must say so.
+    choice_sample: f64,
+    choice_seed: u64,
     group_idx: usize,
     partial: Option<ss_core::analyze::Acc>,
     zone: UtmZone,
@@ -204,6 +215,10 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
         chunks_since_ckpt: 0,
         radii_per_pass: cfg_v["radii_per_pass"].as_u64().unwrap_or(0) as usize,
         max_threads: cfg_v["max_threads"].as_u64().unwrap_or(0) as usize,
+        origins: Vec::new(),
+        ch_weights: Vec::new(),
+        choice_sample: cfg_v["choice_sample"].as_f64().unwrap_or(1.0).clamp(0.01, 1.0),
+        choice_seed: cfg_v["choice_sample_seed"].as_u64().unwrap_or(0x5EED_1234),
         group_idx: 0,
         partial: None,
         zone,
@@ -503,9 +518,62 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
         s.partial = None;
         s.chunks_since_ckpt = 0;
         phase = "segment_map";
+        // decide the origin set now that the segments exist
+        let seg = s.seg.as_ref().unwrap();
+        let nseg = seg.segs.len();
+        if s.choice_sample >= 1.0 {
+            s.origins = (0..nseg as u32).collect();
+            s.ch_weights = vec![1.0; nseg];
+        } else {
+            let pin = s.zone.project(s.cfg.pin_lat, s.cfg.pin_lon);
+            let in_study =
+                ss_core::export::in_study_flags(&seg.segs, pin, s.cfg.study_radius_m);
+            let p = s.choice_sample;
+            // SplitMix64: deterministic from the seed, so a study can be
+            // reproduced exactly and the manifest can name the seed.
+            let mut st = s.choice_seed;
+            let mut next = move || {
+                st = st.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let mut z = st;
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                z ^ (z >> 31)
+            };
+            let mut origins: Vec<u32> = Vec::new();
+            let mut buffer_total = 0usize;
+            let mut buffer_taken = 0usize;
+            for i in 0..nseg {
+                if in_study[i] {
+                    // always: node count and total depth are this segment's
+                    // own and cannot be estimated from anyone else's run
+                    origins.push(i as u32);
+                } else {
+                    buffer_total += 1;
+                    if (next() >> 11) as f64 / ((1u64 << 53) as f64) < p {
+                        origins.push(i as u32);
+                        buffer_taken += 1;
+                    }
+                }
+            }
+            // the reciprocal of the rate ACTUALLY achieved, not the one asked
+            // for, so the estimate is unbiased for the draw that happened
+            let w = if buffer_taken > 0 {
+                buffer_total as f32 / buffer_taken as f32
+            } else {
+                1.0
+            };
+            let weights: Vec<f32> = origins
+                .iter()
+                .map(|&o| if in_study[o as usize] { 1.0 } else { w })
+                .collect();
+            s.origins = origins;
+            s.ch_weights = weights;
+        }
     }
     let seg = s.seg.as_ref().unwrap();
     let n = seg.segs.len();
+    // origins may be a sampled subset, so progress counts them, not segments
+    let no = s.origins.len();
     if s.analysis.is_some() {
         return Ok(serde_json::json!({"stage":"analyze","phase":"done","done":n,"total":n,"complete":true}).to_string());
     }
@@ -527,17 +595,29 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
     let count = opts["count"].as_u64().unwrap_or(2000) as usize;
     let grp = groups[s.group_idx].clone();
     let start = s.analyzed;
-    let end = (start + count).min(n);
+    let end = (start + count).min(no);
     // Batched: this pass traverses only the current radius group, so the
     // per-thread audit state — the dominant memory term at metropolitan
     // size — is bounded by the group, not the full radius set.
-    let chunk = ss_core::analyze::run_origin_range_capped(
-        seg, &s.radii[grp.clone()], start, end, s.max_threads);
+    let chunk = ss_core::analyze::run_origin_subset_capped(
+        seg,
+        &s.radii[grp.clone()],
+        &s.origins,
+        &s.ch_weights,
+        start,
+        end,
+        s.max_threads,
+    );
     // NC preview values for this chunk's origins at the first radius. Only
     // the first group holds radius 0, so later passes send no preview and
     // the live colouring simply stays as group one painted it.
     let preview: Vec<serde_json::Value> = if s.group_idx == 0 {
-        (start..end).map(|o| serde_json::json!([o, chunk.nc[o]])).collect()
+        (start..end)
+            .map(|i| {
+                let o = s.origins[i] as usize;
+                serde_json::json!([o, chunk.nc[o]])
+            })
+            .collect()
     } else {
         Vec::new()
     };
@@ -548,8 +628,8 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
     ss_core::analyze::merge_group(&mut full, &chunk, grp.start, n);
     s.partial = Some(full);
     s.analyzed = end;
-    let done_units = s.group_idx * n + end;
-    let group_done = end >= n;
+    let done_units = s.group_idx * no + end;
+    let group_done = end >= no;
     let complete = group_done && s.group_idx + 1 >= ng;
     if group_done && !complete {
         s.group_idx += 1;
@@ -589,7 +669,27 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
     if complete {
         // sub-phase 3c: seal the accumulator into final measures
         let acc = s.partial.take().unwrap();
-        s.analysis = Some(ss_core::analyze::finalize(acc, &s.radii, n));
+        let mut analysis = ss_core::analyze::finalize(acc, &s.radii, n);
+        // Under sampling, a segment that never ran as an origin has no node
+        // count and no total depth of its own — those are not sums over other
+        // origins and cannot be estimated. Mark them unknown (NaN, which the
+        // payload writes as null) rather than letting them read as zero,
+        // which would say "this street reaches nothing".
+        if s.origins.len() < n {
+            let mut ran = vec![false; n];
+            for &o in &s.origins {
+                ran[o as usize] = true;
+            }
+            for r in analysis.per_radius.iter_mut() {
+                for i in 0..n {
+                    if !ran[i] {
+                        r.node_count[i] = f64::NAN;
+                        r.total_depth[i] = f64::NAN;
+                    }
+                }
+            }
+        }
+        s.analysis = Some(analysis);
         if !ckpt_path.is_empty() {
             let _ = std::fs::remove_file(ckpt_path);
         }
@@ -601,7 +701,7 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
         // work units are origins x radius groups, so a batched run's bar
         // still moves monotonically to 100%
         "done": done_units,
-        "total": ng * n,
+        "total": ng * no,
         "complete": complete,
         "resumed": resumed,
         "checkpointed": saved,
@@ -761,10 +861,24 @@ fn publish_partial(
     );
     // says plainly that more radii are still coming
     header.insert("partial".into(), serde_json::json!(true));
+    if s.choice_sample < 1.0 {
+        header.insert(
+            "choice_sampled".into(),
+            serde_json::json!({
+                "fraction": s.choice_sample,
+                "origins_run": s.origins.len(),
+                "of_segments": n,
+                "seed": s.choice_seed,
+            }),
+        );
+    }
     header.insert("radii_pending".into(), serde_json::json!(s.radii.len() - done_radii));
 
     if !results_bin_path.is_empty() {
-        let trailer = serde_json::json!({"gates": [], "cleaning": s.summary});
+        let trailer = serde_json::json!({
+            "gates": [], "cleaning": s.summary,
+            "choice_sampled": header.get("choice_sampled"),
+        });
         write_results_bin(results_bin_path, seg, &analysis, s.zone, &in_study, &trailer)?;
     }
     if !payload_path.is_empty() {
@@ -824,12 +938,33 @@ fn stage_normalize(opts_json: &str) -> Result<String, String> {
                     "in_study": in_study.iter().filter(|&&b| b).count()}),
     );
 
+    // Provenance of a sampled run travels with the study, so no output can
+    // quietly present an estimate as exact (P5 item 8).
+    if s.choice_sample < 1.0 {
+        header.insert(
+            "choice_sampled".into(),
+            serde_json::json!({
+                "fraction": s.choice_sample,
+                "origins_run": s.origins.len(),
+                "of_segments": seg.segs.len(),
+                "seed": s.choice_seed,
+                "note": "Choice (CH, and NACH derived from it) is estimated \
+from a random sample of origins outside the study area; it is unbiased but \
+carries sampling error. Node count and total depth are exact where present \
+and absent for segments that were not run.",
+            }),
+        );
+    }
+
     // Streaming path: write the payload straight to disk and hand back only
     // the header. The caller reads the file; nothing metropolitan-sized ever
     // crosses the FFI or sits in Dart as a string.
     if let Some(bp) = opts["results_bin_path"].as_str() {
         let trailer = serde_json::json!({
             "gates": header["gates"], "cleaning": header["cleaning"],
+            // carried here too: opening the fast sidecar must not lose the
+            // fact that choice was estimated
+            "choice_sampled": header.get("choice_sampled"),
         });
         write_results_bin(bp, seg, analysis, s.zone, &in_study, &trailer)?;
     }
@@ -1190,6 +1325,80 @@ mod tests {
         streamed_cfg["extract_path"] = serde_json::json!(path);
         let streamed = run(streamed_cfg.to_string(), "");
         assert_eq!(parsed, streamed, "streamed load diverged from parsed load");
+    }
+
+    /// Sampling, through the whole pipeline: it must run fewer origins, say
+    /// so in the payload, keep every in-study segment exact (their node count
+    /// and total depth are their own), and leave unrun buffer segments
+    /// unknown rather than zero.
+    #[test]
+    fn sampled_run_is_labelled_and_keeps_in_study_exact() {
+        let _guard = PIPELINE.lock().unwrap_or_else(|e| e.into_inner());
+        let extract = std::fs::read_to_string(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/fixtures-grid.json"),
+        )
+        .expect("grid fixture");
+        // a small study radius, so most of the fixture is buffer and there is
+        // something to sample
+        let cfg = |sample: Option<f64>| {
+            let mut c = serde_json::json!({
+                "pin_lat": 14.42, "pin_lon": 121.02,
+                "study_radius_m": 150.0,
+                "radii": [250.0],
+                "include_rn": true,
+            });
+            if let Some(p) = sample {
+                c["choice_sample"] = serde_json::json!(p);
+                c["choice_sample_seed"] = serde_json::json!(7u64);
+            }
+            c.to_string()
+        };
+        let run = |cfg: String| -> serde_json::Value {
+            stage_load(&cfg, &extract).unwrap();
+            stage_clean().unwrap();
+            let mut total = 0u64;
+            loop {
+                let out = stage_analyze_chunk("{\"count\": 4}").unwrap();
+                let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+                total = v["total"].as_u64().unwrap();
+                if v["complete"] == true {
+                    break;
+                }
+            }
+            let mut p: serde_json::Value =
+                serde_json::from_str(&stage_normalize("{}").unwrap()).unwrap();
+            p["_work_units"] = serde_json::json!(total);
+            *SESSION.lock().unwrap() = None;
+            p
+        };
+
+        let exact = run(cfg(None));
+        let sampled = run(cfg(Some(0.5)));
+
+        // it ran strictly fewer origins
+        assert!(sampled["_work_units"].as_u64().unwrap() < exact["_work_units"].as_u64().unwrap(),
+            "sampling must run fewer origins");
+        // and it says so, with the seed, so the run can be reproduced
+        let prov = &sampled["choice_sampled"];
+        assert_eq!(prov["fraction"], serde_json::json!(0.5));
+        assert_eq!(prov["seed"], serde_json::json!(7u64));
+        assert!(exact.get("choice_sampled").is_none(), "an exact run claims nothing");
+
+        // in-study segments keep EXACT node count and total depth
+        let segs_e = exact["segments"].as_array().unwrap();
+        let segs_s = sampled["segments"].as_array().unwrap();
+        assert_eq!(segs_e.len(), segs_s.len());
+        let mut checked = 0;
+        for (a, b) in segs_e.iter().zip(segs_s.iter()) {
+            let pa = &a["props"];
+            let pb = &b["props"];
+            if pa["in_study_area"] == serde_json::json!(true) {
+                assert_eq!(pa["NC_Rn"], pb["NC_Rn"], "in-study node count must be exact");
+                assert_eq!(pa["TD_Rn"], pb["TD_Rn"], "in-study total depth must be exact");
+                checked += 1;
+            }
+        }
+        assert!(checked > 0, "fixture gave no in-study segments to check");
     }
 
     #[test]

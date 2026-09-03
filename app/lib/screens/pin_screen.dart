@@ -131,6 +131,10 @@ class _PinScreenState extends State<PinScreen> {
   }
 
 
+  /// Buffer sampling rate chosen for this run: 1.0 unless the analyst took
+  /// the sampled-choice offer on a long study.
+  double _choiceSample = 1.0;
+
   Future<void> _run() async {
     final lat = double.tryParse(latCtl.text), lon = double.tryParse(lonCtl.text);
     if (lat == null || lon == null || radii.isEmpty) return;
@@ -138,7 +142,7 @@ class _PinScreenState extends State<PinScreen> {
     // to change. Confirm (do not block) a merely large one.
     final est = _estimate;
     if (est != null && est.verdict != Verdict.ok) {
-      final proceed = await showDialog<bool>(
+      final proceed = await showDialog<Object>(
             context: context,
             builder: (ctx) => AlertDialog(
               backgroundColor: const Color(0xFF161B22),
@@ -151,6 +155,16 @@ class _PinScreenState extends State<PinScreen> {
                     onPressed: () => Navigator.pop(ctx, false),
                     child: const Text('Change settings',
                         style: TextStyle(color: Color(0xFFEDF1F6)))),
+                // The trade, offered only when the run is long enough to be
+                // worth it. About 2.8x, not more: the study area is a quarter
+                // of the fetched map and every one of its segments must run
+                // as an origin for its own node count and total depth.
+                if (est.minutes >= 120)
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, 'sample'),
+                      child: Text(
+                          'Sample choice (~${(est.minutes / 2.8 / 60).round()} h)',
+                          style: const TextStyle(color: Color(0xFFE8A28A)))),
                 TextButton(
                     onPressed: () => Navigator.pop(ctx, true),
                     child: Text(
@@ -162,7 +176,8 @@ class _PinScreenState extends State<PinScreen> {
             ),
           ) ??
           false;
-      if (!proceed) return;
+      if (proceed == false) return;
+      _choiceSample = proceed == 'sample' ? 0.15 : 1.0;
     }
     setState(() {
       running = true;
@@ -258,6 +273,7 @@ class _PinScreenState extends State<PinScreen> {
                   // fit this device (0 = no split needed)
                   radiiPerPass: _plan.$1,
                   maxThreads: _plan.$2,
+                  choiceSample: _choiceSample,
                 ),
                 extractPath: cache.path,
                 gates: gates,

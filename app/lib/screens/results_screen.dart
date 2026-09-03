@@ -1202,6 +1202,23 @@ class _ResultsScreenState extends State<ResultsScreen> {
           const SizedBox(height: 4),
           const Text('cleanup report',
               style: TextStyle(fontSize: 8.5, color: _dim, letterSpacing: 0.5)),
+          // A sampled study must never look like an exact one, so this sits
+          // on the legend, permanently, wherever choice is shown (P5 item 8).
+          if (res.choiceSampled != null) ...[
+            const SizedBox(height: 5),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.functions, size: 11, color: Color(0xFFE8A28A)),
+              const SizedBox(width: 4),
+              Text(
+                  'CHOICE SAMPLED '
+                  '${(((res.choiceSampled!['fraction'] as num?)?.toDouble() ?? 0) * 100).round()}%',
+                  style: const TextStyle(
+                      fontSize: 8.5,
+                      letterSpacing: 0.8,
+                      fontFamily: 'monospace',
+                      color: Color(0xFFE8A28A))),
+            ]),
+          ],
         ]),
       ));
 
