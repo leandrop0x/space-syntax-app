@@ -58,6 +58,7 @@ and 13 (rejected for a stale version number).
 | 32 | **Resume after a crash** | If iOS kills the app at 62%, the next run offers to resume from the last milestone instead of starting over. Verified by killing the app mid-run on purpose. | Done |
 | 33 | **Analysis sub-steps** | The long stage now names what it is doing — building the segment map, running the angular traversal, finalising choice — instead of showing one opaque bar. | Done |
 | 34 | **Size pre-flight with informed consent** | Before downloading anything, the app asks iOS how much memory it may actually use, estimates the study from its segment count and radii, and tells you the risk in plain words. It does not stop you. You decide, and the milestone saves make a big run survivable. | Done |
+| 36 | **The memory work, finished** — the extract is streamed into the graph (load peak 1400 -> 838 MB), every study's measures live in one columnar store instead of a map per segment (~200 MB per 80k segments), and long runs can estimate choice from a sample of origins: unbiased, about 2.8x faster, and labelled on the legend and every atlas page so it can never pass for exact. |
 | 35 | **Study rename** | Studies are named, not labelled with GPS coordinates. | Done |
 
 ### Working anywhere, on more than one device
