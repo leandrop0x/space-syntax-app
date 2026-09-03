@@ -211,6 +211,25 @@ work.
 
 ---
 
+## Part 1c — Audit findings, 29 August 2026 (full report: audit-2026-08-29.md)
+
+The whole codebase was read with one question: how do we run the largest networks
+without eating ourselves into a memory hole? The numbers are right and nothing
+secret is in the repository. Memory at scale is six separate spikes, each with a
+bounded fix. Ranked by what unlocks the most:
+
+| # | Finding | Severity | Effort |
+|---|---|---|---|
+| C1 | Resuming a batched analysis after the device's memory changed can double-count radii — a silent wrong-numbers bug from this week's batching; unfired so far | **Critical** | Small |
+| H1 | Loading a map keeps every OSM tag on every street; the engine uses about a dozen. Ten times the file, in memory, before analysis starts | High | Small–medium |
+| H2 | The as-mapped preview is built as one giant document, twice, on top of H1 | High | Medium |
+| H3 | Thumbnails re-read the whole study as text at library open (~1.5 GB for Chicago), and every big study will do it on next open | High | Small |
+| H4 | The results screen keeps an object and a 55-entry dictionary per street (~1 GB at 266k) and draws each street separately every frame | High | Large |
+| H5 | Worker memory is rebuilt and zeroed every chunk (~120 GB of churn per run); worker count never adapts to the device | High | Medium |
+| H6 | The pre-flight checks memory but never free disk — on a Mac, disk is the real ceiling, and it is what killed the LA run | High | Small |
+| M1–M8 | Estimator overshoots 3–4×; per-frame recomputation; unbounded zip import and tile cache; stale Android engine binaries; no read timeouts; string duplication in the graph; slow checkpoint reads | Medium | Small each |
+| L1–L9 | Null guard at the bridge, cached library handle, release profile, 19 lints, a production test hook, stale doc copies | Low | Minutes each |
+
 ## Part 1a — Logged for later (owner requests, not yet started)
 
 | # | Item | Plain English |

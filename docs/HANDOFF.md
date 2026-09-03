@@ -24,6 +24,35 @@ Eleven builds shipped on 22–23 August (14–24). Builds 12 and 13 never reache
 TestFlight — 12 was blocked on a locked machine, 13 was rejected for a stale
 version number.
 
+### AUDIT 2026-08-29 — read `docs/audit-2026-08-29.md` (+ PDF) before scaling further
+
+Full codebase audit for the largest-network goal. The numbers are right and the
+security posture is clean; what is not tight is memory at scale, which is SIX
+spikes at different stages of a run, not one. In fix order:
+
+1. **C1 (correctness, mine, this week)**: resuming a batched analysis with a
+   different `radii_per_pass` double-counts radii — the checkpoint records the
+   group index but not the grouping, and the grouping is chosen from free memory
+   at the time. Persist the batch size in the checkpoint; refuse a mismatch.
+   Has not bitten (no checkpoint has been resumed yet). Fix FIRST.
+2. **H1** extract parse keeps every OSM tag; engine reads ~12 keys → 1.4 GB
+   spike for a 142 MB extract. Whitelist at parse + strip in build_cells.py.
+3. **H2** `network_coords` builds the whole preview as a JSON tree across the
+   FFI, on top of H1. Stream to raw_network.json; read as typed arrays.
+4. **H3** `buildStudySidecars` reads the payload as a Dart STRING for the
+   thumbnail (~1.5 GB transient for Chicago) at library open — and the ATL2
+   bump makes every big study rebuild on next open. Derive from AtlasData.
+5. **H5** worker state re-allocated per chunk (~2 GB alloc+zero × 60 chunks);
+   pool it; cap workers from the device budget.
+6. **H6** pre-flight never checks free disk — on macOS that IS the memory
+   ceiling and it is what killed the LA run.
+7. **H4** results screen: object + 55-entry map per segment (~1 GB at 266k) and
+   a draw call per segment per frame. Typed arrays + one path per class.
+Medium/low items (estimator 3.6× over, per-frame recompute, zip import
+unbounded, tile disk cache unbounded, stale jniLibs ABIs, no read timeouts,
+string interning, checkpoint read speed, lints, stale doc copies) are in the
+audit with fixes and effort. Measurements are in its Appendix A.
+
 ### What the app does now
 
 Library with thumbnails, sorting and first-run pin screen · foreground-network
@@ -374,11 +403,12 @@ and best-fit radius (#20), R2 attraction reach (#22), R3 more measures (#19).
 
 ### Known stale
 
-Everything below section 0a describing pre-build-14 state. `cleanup-corpus-survey.md`
-predates the straighten work. punchlist, roadmap, user-guide, methods-spec and
-architecture are current to build 23; the build-24 UI change and the oracle
-findings are NOT yet in them.
-
+Everything below section 0a describing pre-build-14 state is history, kept for
+the reasoning. `cleanup-corpus-survey.md` predates the straighten work. The
+punchlist is current to build 34; the methods spec is current to build 25 and
+does not yet describe radius batching (§8.1b to write) or results.bin. The
+"SpaceSyntaxApp Docs" folder's .md copies are stale (23 Aug) — the repo's docs/
+is the single source; its PDFs are regenerated from there.
 ---
 
 ## 0. DESIGN DECISIONS — ANSWERED BY OWNER 2026-08-21 (do not re-ask)
