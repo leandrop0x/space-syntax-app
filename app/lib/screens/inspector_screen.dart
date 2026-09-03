@@ -127,6 +127,12 @@ class _InspectorScreenState extends State<InspectorScreen> {
         setState(() => edits.add(NetEdit('extend', lat, lon)));
       case 'straighten':
         setState(() => edits.add(NetEdit('straighten', lat, lon)));
+      // L7: the simplified preset collapses roundabouts to a point. When it
+      // takes one that should have stayed, this spares it — the rule is told
+      // to leave it alone on every future run, rather than anything being
+      // undone after the fact.
+      case 'keep_roundabout':
+        setState(() => edits.add(NetEdit('keep_roundabout', lat, lon)));
       case 'link':
         if (pendingLink == null) {
           setState(() => pendingLink = _localAt(screenPos));
@@ -358,6 +364,7 @@ class _InspectorScreenState extends State<InspectorScreen> {
         _toolBtn('link', Icons.add_link, 'link'),
         _toolBtn('unlink', Icons.link_off, 'unlink'),
         _toolBtn('gate', Icons.block, 'gate'),
+        _toolBtn('keep_roundabout', Icons.circle_outlined, 'keep roundabout'),
       ]);
 
   Widget _toolBanner() {
@@ -366,6 +373,8 @@ class _InspectorScreenState extends State<InspectorScreen> {
           ? 'Link - tap the first street end'
           : 'Link - now tap where it should connect',
       'unlink' => 'Unlink - tap a crossing that should not connect',
+      'keep_roundabout' =>
+        'Keep roundabout - tap one the cleaning collapsed to keep its ring',
       'extend' => 'Extend - tap a cut-off street end to carry it on to the next street',
       'straighten' =>
         'Straighten - tap a street drawn with a false kink (real curves are refused)',

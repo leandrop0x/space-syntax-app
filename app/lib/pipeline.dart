@@ -172,6 +172,47 @@ void stampEngineBuild(String dir) {
   } catch (_) {}
 }
 
+/// Rebuild the engine's graph for a study that was opened from the library,
+/// so it can trace routes (L5). Load and clean only — routing reads the
+/// cleaned segment map and never the analysis — so this is seconds, not
+/// another run. Throws with a readable reason when the cached map is not the
+/// one this study was computed from.
+Future<void> prepareRouting(StudyParams p, List<Map<String, double>> gates) async {
+  final cache = File('${p.docs}/extract.json');
+  final meta = File('${p.docs}/extract.meta.json');
+  if (!cache.existsSync()) {
+    throw Exception('The map this study used is no longer on the device. '
+        'Re-run it to trace routes.');
+  }
+  // the cache holds ONE extract — the last one fetched. Routing on someone
+  // else's network would draw confident nonsense, so check the pin first.
+  try {
+    final v = jsonDecode(meta.existsSync()
+        ? meta.readAsStringSync()
+        : cache.readAsStringSync()) as Map<String, dynamic>;
+    final dLat = ((v['pin_lat'] as num).toDouble() - p.lat).abs() * 110600.0;
+    final dLon = ((v['pin_lon'] as num).toDouble() - p.lon).abs() * 111320.0;
+    if (dLat > 250 || dLon > 250) {
+      throw Exception('The map on this device is for a different study. '
+          'Re-run this one to trace routes.');
+    }
+  } catch (e) {
+    if (e is Exception && '$e'.contains('different study')) rethrow;
+  }
+  await engine.stageFree();
+  void check(String out) {
+    final v = jsonDecode(out) as Map<String, dynamic>;
+    if (v['error'] != null) throw Exception('engine: ${v['error']}');
+  }
+
+  final eds = loadEdits(p.docs, studyIdOf(p.lat, p.lon));
+  check(await engine.stageLoad(
+      p.cfgJson(gates,
+          edits: eds.map((e) => e.toJson()).toList(), extractPath: cache.path),
+      ''));
+  check(await engine.stageClean());
+}
+
 /// Headless full pipeline (gate re-runs, saved-study re-runs). Analysis runs
 /// chunked so callers can show real progress — a silent multi-minute rerun
 /// read as a hang in the field (issue #10).
@@ -406,6 +447,10 @@ class _PipelineScreenState extends State<PipelineScreen> {
   String? error;
   _NetPreview? preview;
   bool previewIsCleaned = false;
+
+  /// L6: what the topology close excluded, said plainly at the cleanup stage
+  /// rather than left for the analyst to notice. Null when nothing was.
+  String? orphans;
   StudyResults? results;
   // Live stage-3 state: NC at the smallest radius per origin (== preview line
   // index), quantile cuts for coloring, and progress counters.
@@ -556,6 +601,25 @@ class _PipelineScreenState extends State<PipelineScreen> {
               '${sum['gates_applied']} gates',
             ];
             note[1] = parts.join(' - ');
+            // L6: fragments the topology close excluded. Usually digitisation
+            // gaps a manual link would rescue, occasionally genuine islands —
+            // either way the analyst should see them before the analysis runs
+            // on a network they were silently removed from.
+            final orphanLines = (jsonDecode(out) as Map<String, dynamic>)['orphans'];
+            final orphanCount = (orphanLines as List?)?.length ?? 0;
+            if (orphanCount > 0) {
+              final km = (((jsonDecode(out) as Map<String, dynamic>)['orphan_len_m']
+                          as num?)
+                      ?.toDouble() ??
+                  0) /
+                  1000.0;
+              orphans = '$orphanCount stranded '
+                  '${orphanCount == 1 ? 'fragment' : 'fragments'} '
+                  '(${km.toStringAsFixed(km < 1 ? 2 : 1)} km) were excluded — '
+                  'open Inspect / edit to link any that are gaps in the map';
+            } else {
+              orphans = null;
+            }
           });
         case 2:
           // The size verdict is shown, not enforced: the analyst decides
@@ -1003,6 +1067,26 @@ class _PipelineScreenState extends State<PipelineScreen> {
                   );
 
   List<Widget> _tailCards() => [
+        if (orphans != null && st[2] != _St.done) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+              color: const Color(0x1AE8A28A),
+              border: Border.all(color: const Color(0xFFE8A28A)),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(children: [
+              const Icon(Icons.scatter_plot_outlined,
+                  size: 17, color: Color(0xFFE8A28A)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(orphans!,
+                    style: const TextStyle(fontSize: 12, color: _text, height: 1.35)),
+              ),
+            ]),
+          ),
+        ],
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Container(

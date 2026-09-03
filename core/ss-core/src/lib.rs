@@ -161,6 +161,18 @@ pub fn apply_gates(
     out
 }
 
+/// Roundabouts the analyst asked to keep, projected (L7).
+pub fn keep_roundabout_points(
+    edits: &[model::Edit],
+    zone: UtmZone,
+) -> Vec<geo::Pt> {
+    edits
+        .iter()
+        .filter(|e| e.kind == model::EditKind::KeepRoundabout)
+        .map(|e| zone.project(e.lat, e.lon))
+        .collect()
+}
+
 pub fn run_study(extract: &Extract, cfg: &StudyConfig) -> StudyResult {
     let zone = UtmZone::for_pin(cfg.pin_lat, cfg.pin_lon);
     let (net, build) = graph::Net::from_extract(extract, &cfg.params, zone);
@@ -185,7 +197,8 @@ fn run_study_on(
     zone: UtmZone,
 ) -> StudyResult {
     let mut net = net;
-    let (mut log, mut summary) = clean::clean(&mut net, &cfg.params);
+    let keep = keep_roundabout_points(&cfg.edits, zone);
+    let (mut log, mut summary) = clean::clean_with(&mut net, &cfg.params, &keep);
     // structural corrections (links/unlinks) can rescue stranded fragments,
     // so they run before the largest-component filter; gates run after it so
     // the areas they cut off stay visible as unreachable network
@@ -288,6 +301,42 @@ mod tests {
         let res = run_study(&ex, &cfg);
         assert_eq!(res.summary.roundabouts_collapsed, 1);
         assert_eq!(res.summary.stubs_trimmed, 1);
+
+        // L7: the same study with a "keep this roundabout" correction on the
+        // ring leaves it standing. Nothing is undone — the rule is simply
+        // told to spare it, and it replays on every future run.
+        let mk_cfg = |edits: Vec<model::Edit>| StudyConfig {
+            pin_lat: lat0,
+            pin_lon: lon0,
+            study_radius_m: 400.0,
+            radii: vec![400.0],
+            include_rn: true,
+            gates: vec![],
+            edits,
+            params: Params { preset: model::CleanupPreset::Simplified, ..Params::default() },
+        };
+        let kept = run_study(&ex, &mk_cfg(vec![model::Edit {
+            kind: model::EditKind::KeepRoundabout,
+            lat: lat0,
+            lon: lon0,
+            lat2: None,
+            lon2: None,
+        }]));
+        assert_eq!(kept.summary.roundabouts_collapsed, 0,
+            "the correction must spare the roundabout");
+        assert!(kept.segs.len() > res.segs.len(),
+            "keeping the ring leaves more segments than collapsing it: {} vs {}",
+            kept.segs.len(), res.segs.len());
+        // and a correction far from any roundabout must change nothing
+        let far = run_study(&ex, &mk_cfg(vec![model::Edit {
+            kind: model::EditKind::KeepRoundabout,
+            lat: lat0 + 0.01,
+            lon: lon0 + 0.01,
+            lat2: None,
+            lon2: None,
+        }]));
+        assert_eq!(far.summary.roundabouts_collapsed, 1,
+            "a correction elsewhere must not spare this one");
         // 4 approach segments meeting at one node
         assert_eq!(res.segs.len(), 4, "segments: {:?}", res.segs.iter().map(|s| &s.name).collect::<Vec<_>>());
         // straight-through across the collapsed junction should cost ~0:

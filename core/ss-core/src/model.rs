@@ -137,6 +137,12 @@ pub enum EditKind {
     Unlink,
     /// sever a street at a point (guardhouse, resident-only exit)
     Gate,
+    /// keep a roundabout the simplified preset would collapse to a point
+    /// (L7). Not an undo of geometry — the network is rebuilt from the
+    /// extract on every run, so this simply tells the rule to leave this one
+    /// alone, and it replays like every other correction.
+    #[serde(rename = "keep_roundabout")]
+    KeepRoundabout,
     /// continue a cut-off street ALONG ITS OWN BEARING until it meets the
     /// next street, and connect there. Unlike `link` (a straight line between
     /// two taps) this needs one tap and adds no kink: the street simply

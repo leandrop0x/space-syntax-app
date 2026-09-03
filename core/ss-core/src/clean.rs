@@ -38,6 +38,17 @@ impl Uf {
 }
 
 pub fn clean(net: &mut Net, params: &Params) -> (Vec<LogRow>, CleaningSummary) {
+    clean_with(net, params, &[])
+}
+
+/// [`clean`], plus roundabouts the analyst has asked to keep (L7). Points are
+/// in projected metres; a roundabout is spared when its centre lies within its
+/// own radius plus a tap's tolerance of one of them.
+pub fn clean_with(
+    net: &mut Net,
+    params: &Params,
+    keep_roundabouts: &[crate::geo::Pt],
+) -> (Vec<LogRow>, CleaningSummary) {
     let mut log = Vec::new();
     let mut sum = CleaningSummary::default();
     // Preset gate (owner ruling, issue #9): Conservative = topological
@@ -47,7 +58,7 @@ pub fn clean(net: &mut Net, params: &Params) -> (Vec<LogRow>, CleaningSummary) {
     remove_duplicates(net, params, &mut log, &mut sum);
     induce_junctions(net, params, &mut log, &mut sum);
     if aggressive {
-        collapse_roundabouts(net, params, &mut log, &mut sum);
+        collapse_roundabouts(net, params, keep_roundabouts, &mut log, &mut sum);
         if params.variant == GraphVariant::Vehicular {
             // pedestrian keeps twins (each carriageway side is a distinct
             // walking space); slip roads are irrelevant to foot movement
@@ -400,7 +411,13 @@ fn heal_endpoints(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut Cl
 
 /// R6.1: rings of junction=roundabout ways with diameter <= max collapse to their
 /// centroid; larger rings (big rotundas) are kept and logged.
-fn collapse_roundabouts(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut CleaningSummary) {
+fn collapse_roundabouts(
+    net: &mut Net,
+    p: &Params,
+    keep: &[crate::geo::Pt],
+    log: &mut Vec<LogRow>,
+    sum: &mut CleaningSummary,
+) {
     let n = net.verts.len();
     let mut uf = Uf::new(n);
     let mut in_ring = vec![false; n];
@@ -434,9 +451,24 @@ fn collapse_roundabouts(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &
             .filter(|(_, e)| e.roundabout && members.contains(&e.a))
             .flat_map(|(_, e)| e.way_ids.clone())
             .collect();
+        let cx = members.iter().map(|&v| net.verts[v].x).sum::<f64>() / members.len() as f64;
+        let cy = members.iter().map(|&v| net.verts[v].y).sum::<f64>() / members.len() as f64;
+        // L7: the analyst asked for this one to stay
+        let tol = diam / 2.0 + 25.0;
+        let spared = keep
+            .iter()
+            .any(|k| ((k.x - cx).powi(2) + (k.y - cy).powi(2)).sqrt() <= tol);
+        if spared {
+            log.push(LogRow {
+                rule_id: "R6.1".into(),
+                action: "roundabout_kept".into(),
+                osm_way_ids: way_ids.clone(),
+                detail: "kept at the analyst's request".into(),
+                at: Some((cx, cy)),
+            });
+            continue;
+        }
         if diam <= p.roundabout_max_d_m {
-            let cx = members.iter().map(|&v| net.verts[v].x).sum::<f64>() / members.len() as f64;
-            let cy = members.iter().map(|&v| net.verts[v].y).sum::<f64>() / members.len() as f64;
             let rep = members[0];
             net.verts[rep] = Pt { x: cx, y: cy };
             for &v in &members {

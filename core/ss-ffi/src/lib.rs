@@ -240,14 +240,45 @@ fn stage_clean() -> Result<String, String> {
     let mut guard = SESSION.lock().unwrap();
     let s = guard.as_mut().ok_or("no session: run load first")?;
     let net = s.net.as_mut().ok_or("no network in session")?;
-    let (log, mut summary) = ss_core::clean::clean(net, &s.cfg.params);
+    let keep = ss_core::keep_roundabout_points(&s.cfg.edits, s.zone);
+    let (log, mut summary) = ss_core::clean::clean_with(net, &s.cfg.params, &keep);
     summary.private_excluded_share = s.summary.private_excluded_share;
     s.log = log;
     // analyst corrections, then gates, then close the topology - a manual
     // link must be able to rescue a fragment before components are dropped
     let _ = ss_core::edits::apply_edits(net, &s.cfg.edits, s.zone, &mut s.log, &mut summary,
         ss_core::edits::EditPhase::Structural, s.cfg.params.extend_max_m);
+    // L6: the topology close drops every component but the largest, and a
+    // dropped fragment is exactly the kind of thing an analyst wants to look
+    // at — usually a digitisation gap that a manual link would rescue. Note
+    // which edges were alive before, so the ones that vanish here can be
+    // shown rather than silently excluded.
+    let alive_before: Vec<bool> = net.edges.iter().map(|e| e.alive).collect();
     ss_core::clean::finalize_topology(net, &mut summary);
+    let orphan_lines: Vec<serde_json::Value> = net
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(i, e)| alive_before[*i] && !e.alive)
+        .map(|(_, e)| {
+            let coords: Vec<serde_json::Value> = e
+                .poly
+                .iter()
+                .map(|p| {
+                    let (lat, lon) = s.zone.unproject(*p);
+                    serde_json::json!([(lon * 1e6).round() / 1e6, (lat * 1e6).round() / 1e6])
+                })
+                .collect();
+            serde_json::Value::Array(coords)
+        })
+        .collect();
+    let orphan_len_m: f64 = net
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(i, e)| alive_before[*i] && !e.alive)
+        .map(|(_, e)| e.len())
+        .sum();
     let _ = ss_core::edits::apply_edits(net, &s.cfg.edits, s.zone, &mut s.log, &mut summary,
         ss_core::edits::EditPhase::Gates, s.cfg.params.extend_max_m);
     s.gates_applied = apply_gates(net, &s.cfg.gates, s.zone, &mut s.log, &mut summary);
@@ -315,6 +346,11 @@ fn stage_clean() -> Result<String, String> {
         "marks": marks,
         "dead_ends": dead_ends,
         "junctions": junctions,
+        // L6: fragments the topology close excluded, so the analyst can see
+        // them at the cleanup stage and link any that are digitisation gaps
+        // rather than genuine islands
+        "orphans": orphan_lines,
+        "orphan_len_m": (orphan_len_m * 10.0).round() / 10.0,
     })
     .to_string())
 }

@@ -48,6 +48,12 @@ class ResultsScreen extends StatefulWidget {
   /// engine session is alive, so least-angle routes can be traced (§8.5)
   final bool canRoute;
 
+  /// Rebuilds the engine session for a study opened from the library, so it
+  /// can trace routes too (L5). Routing reads the cleaned segment map and
+  /// nothing else — no traversal — so this costs a load and a clean, not
+  /// another analysis. Null when there is nothing to rebuild from.
+  final Future<void> Function()? onPrepareRoute;
+
   /// Study radius in metres — draws the broken white circle that marks the
   /// edge of the effective analysis area (Rmax inside the 2xRmax fetch).
   final double? studyM;
@@ -58,6 +64,7 @@ class ResultsScreen extends StatefulWidget {
       this.gates = const [],
       this.onRerun,
       this.canRoute = false,
+      this.onPrepareRoute,
       this.studyM});
 
   @override
@@ -70,7 +77,6 @@ class _ResultsScreenState extends State<ResultsScreen> {
   late List<Map<String, double>> gates = List.of(widget.gates);
   late String radius = res.radii.contains('1200') ? '1200' : res.radii.first;
   bool showNames = false;
-  bool gateMode = false;
   bool recomputing = false;
   double satOpacity = 0.0;
   SegmentResult? selected;
@@ -134,6 +140,32 @@ class _ResultsScreenState extends State<ResultsScreen> {
   List<double?>? depthVals; // per-segment angular depth, aligned to res.segments
   bool tracing = false;
 
+  /// True once the engine holds a graph for this study, either because the run
+  /// just produced one or because [_prepareRoute] rebuilt it (L5).
+  late bool routeReady = widget.canRoute;
+  bool preparingRoute = false;
+
+  /// Rebuild the graph for a reopened study, once, on first use.
+  Future<bool> _prepareRoute() async {
+    if (routeReady) return true;
+    final prep = widget.onPrepareRoute;
+    if (prep == null) return false;
+    setState(() => preparingRoute = true);
+    try {
+      await prep();
+      if (mounted) setState(() => routeReady = true);
+      return true;
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => preparingRoute = false);
+    }
+  }
+
   Future<void> _rerun() async {
     if (widget.onRerun == null) return;
     WakelockPlus.enable(); // gate reruns run minutes on big studies
@@ -160,24 +192,6 @@ class _ResultsScreenState extends State<ResultsScreen> {
       WakelockPlus.disable();
       if (mounted) setState(() => recomputing = false);
     }
-  }
-
-  void _gateTap(Offset screenPos) {
-    final fit = _NetworkPainter.fitFor(res, _mapSize);
-    final scene = _transform.toScene(screenPos);
-    // remove if tapping an existing gate
-    final slop = 18.0 / _transform.value.getMaxScaleOnAxis();
-    for (var i = 0; i < res.gates.length; i++) {
-      if ((fit.toCanvas(res.gates[i].pt) - scene).distance < slop) {
-        gates.removeAt(i < gates.length ? i : gates.length - 1);
-        _rerun();
-        return;
-      }
-    }
-    final local = fit.fromCanvas(scene);
-    final (lat, lon) = res.latLonFromLocal(local);
-    gates.add({'lat': lat, 'lon': lon});
-    _rerun();
   }
 
   @override
@@ -291,7 +305,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
     return LayoutBuilder(builder: (context, c) {
       _mapSize = Size(c.maxWidth, c.maxHeight);
       return GestureDetector(
-        onTapUp: (d) => gateMode ? _gateTap(d.localPosition) : _handleTap(d.localPosition),
+        onTapUp: (d) => _handleTap(d.localPosition),
         child: InteractiveViewer(
           transformationController: _transform,
           maxScale: 40,
@@ -494,12 +508,6 @@ class _ResultsScreenState extends State<ResultsScreen> {
       if (selected != null)
         Positioned(
             left: 0, right: 0, bottom: barTotal, child: _detailSheet(selected!)),
-      if (gateMode)
-        Positioned(
-            left: 0,
-            right: 0,
-            bottom: selected == null ? barTotal + 8 : 250,
-            child: _gateBanner()),
       if (pathMode != null && routeInfo.isNotEmpty)
         Positioned(
             left: 0,
@@ -541,8 +549,6 @@ class _ResultsScreenState extends State<ResultsScreen> {
                 ),
                 _circleButton(showNames ? Icons.label : Icons.label_off,
                     () => setState(() => showNames = !showNames)),
-                const SizedBox(width: 8),
-                _gateButton(),
                 const SizedBox(width: 8),
                 _shareButton(),
               ]),
@@ -591,8 +597,6 @@ class _ResultsScreenState extends State<ResultsScreen> {
             child: Stack(children: [
               Positioned.fill(child: Container(color: _bg, child: _map())),
               Positioned(right: 10, bottom: 8, child: _attribution()),
-              if (gateMode)
-                Positioned(left: 0, right: 0, bottom: 24, child: _gateBanner()),
               if (recomputing) _recomputeOverlay(),
             ]),
           ),
@@ -628,9 +632,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
                   _showFilterSheet,
                   onLongPress: _toggleForeground,
                   active: threshold != null),
-              const SizedBox(width: 7),
-              _gateButton(),
-              if (widget.canRoute) ...[
+              if (routeReady || widget.onPrepareRoute != null) ...[
                 const SizedBox(width: 7),
                 _pathButton('route', Icons.alt_route),
                 const SizedBox(width: 7),
@@ -829,19 +831,27 @@ class _ResultsScreenState extends State<ResultsScreen> {
   Widget _pathButton(String mode, IconData icon) {
     final on = pathMode == mode;
     return InkWell(
-      onTap: () => setState(() {
-        pathMode = on ? null : mode;
-        routeFrom = null;
-        routePts = null;
-        metricPts = null;
-        depthVals = null;
-        selected = null;
-        routeInfo = on
-            ? ''
-            : (mode == 'route'
-                ? 'Route - tap the street you are travelling FROM'
-                : 'Depth - tap a street to see how far every other street is in turning');
-      }),
+      onTap: () async {
+        // A study opened from the library has no graph in the engine yet;
+        // build it on the first tap rather than refusing (L5).
+        if (!on && !routeReady) {
+          if (!await _prepareRoute()) return;
+        }
+        if (!mounted) return;
+        setState(() {
+          pathMode = on ? null : mode;
+          routeFrom = null;
+          routePts = null;
+          metricPts = null;
+          depthVals = null;
+          selected = null;
+          routeInfo = on
+              ? ''
+              : (mode == 'route'
+                  ? 'Route - tap the street you are travelling FROM'
+                  : 'Depth - tap a street to see how far every other street is in turning');
+        });
+      },
       child: Container(
         width: 44,
         height: 44,
@@ -850,7 +860,11 @@ class _ResultsScreenState extends State<ResultsScreen> {
           border: Border.all(color: on ? const Color(0xFF7BE38B) : _border),
           borderRadius: BorderRadius.circular(22),
         ),
-        child: Icon(icon, size: 18, color: on ? _bg : const Color(0xFFB8C2CE)),
+        child: preparingRoute && !on
+            ? const Padding(
+                padding: EdgeInsets.all(13),
+                child: CircularProgressIndicator(strokeWidth: 2, color: _dim))
+            : Icon(icon, size: 18, color: on ? _bg : const Color(0xFFB8C2CE)),
       ),
     );
   }
@@ -877,37 +891,6 @@ class _ResultsScreenState extends State<ResultsScreen> {
                   style: const TextStyle(fontSize: 12.5, color: _text)),
             ),
           ]),
-        ),
-      );
-
-  Widget _gateButton() => InkWell(
-        onTap: () => setState(() => gateMode = !gateMode),
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: gateMode ? const Color(0xFFE8A28A) : _surface.withValues(alpha: 0.92),
-            border: Border.all(color: gateMode ? const Color(0xFFE8A28A) : _border),
-            borderRadius: BorderRadius.circular(22),
-          ),
-          child: Icon(Icons.block, size: 18, color: gateMode ? _bg : const Color(0xFFB8C2CE)),
-        ),
-      );
-
-  Widget _gateBanner() => Center(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(
-            color: const Color(0xF2161B22),
-            border: Border.all(color: const Color(0xFFE8A28A)),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Text(
-            gates.isEmpty
-                ? 'Gate mode - tap a street to sever it (guardhouse / resident-only exit)'
-                : 'Gate mode - ${gates.length} gate${gates.length == 1 ? '' : 's'} - tap street to add, tap a gate to remove',
-            style: const TextStyle(fontSize: 12.5, color: _text),
-          ),
         ),
       );
 

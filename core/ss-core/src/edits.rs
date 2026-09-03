@@ -460,6 +460,15 @@ pub fn apply_edits(
         }
         let p = zone.project(ed.lat, ed.lon);
         let (applied, note, rule, action) = match ed.kind {
+            // L7: handled inside cleaning, before this phase runs — the rule
+            // is told to spare that roundabout rather than anything being
+            // undone here. Recorded so the audit log still shows the ask.
+            EditKind::KeepRoundabout => (
+                true,
+                "roundabout kept at the analyst's request".to_string(),
+                "R6.1",
+                "roundabout_kept",
+            ),
             EditKind::Link => {
                 let b = match (ed.lat2, ed.lon2) {
                     (Some(la), Some(lo)) => zone.project(la, lo),

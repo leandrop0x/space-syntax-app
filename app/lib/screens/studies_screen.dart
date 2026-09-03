@@ -490,6 +490,21 @@ class _StudiesScreenState extends State<StudiesScreen> {
               place: '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}',
               gates: const [],
               studyM: (m['study_m'] as num?)?.toDouble(),
+              // L5: routes can be traced on a reopened study — the graph is
+              // rebuilt on first use, which needs no analysis
+              onPrepareRoute: () => prepareRouting(
+                  StudyParams(
+                    lat: lat,
+                    lon: lon,
+                    studyM: (m['study_m'] as num?)?.toDouble() ?? 2000.0,
+                    radii: ((m['radii'] as List?)
+                            ?.map((r) => (r as num).toDouble())
+                            .toList()) ??
+                        const [400.0, 800.0, 1200.0, 2000.0],
+                    includePrivate: m['include_private'] == true,
+                    docs: _docs,
+                  ),
+                  const []),
               onRerun: (gates, onProgress) async {
                 final radii = ((m['radii'] as List?)
                         ?.map((r) => (r as num).toDouble())
