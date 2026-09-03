@@ -129,8 +129,14 @@ fn main() {
             let outdir = PathBuf::from(arg(&args, "out").unwrap_or_else(|| "study_out".into()));
             std::fs::create_dir_all(&outdir).unwrap();
 
-            let raw = std::fs::read_to_string(&extract_path).expect("read extract");
-            let ex: Extract = serde_json::from_str(&raw).expect("parse extract");
+            // from_reader, not read_to_string: a metropolitan extract is
+            // >100 MB and holding the text as well as the parse doubles the
+            // load peak for nothing.
+            let ex: Extract = serde_json::from_reader(std::io::BufReader::with_capacity(
+                1 << 20,
+                std::fs::File::open(&extract_path).expect("read extract"),
+            ))
+            .expect("parse extract");
             let gates: Vec<ss_core::model::Gate> = arg(&args, "gates")
                 .map(|p| serde_json::from_str(&std::fs::read_to_string(p).expect("read gates file"))
                     .expect("gates json: [{\"lat\":..,\"lon\":..}]"))

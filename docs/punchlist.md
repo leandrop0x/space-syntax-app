@@ -246,6 +246,22 @@ bounded fix. Ranked by what unlocks the most:
 Memory does climb through a run — 1.13 GB to 1.89 GB over seven minutes — but not from a leak: worker accumulators are allocated zeroed, and the OS commits a page only when something writes to it, so residency spreads as choice accumulation reaches more of the network. It converges rather than running away.
 **SO WHY DID A 17 GB MACHINE DIE?** Because on macOS the memory ceiling is not RAM, it is **free disk**: swap is a file, and when the disk cannot grow it, the system reports running out of application memory and starts killing. The engine's 2 GB is survivable alone; it was 2 GB *plus everything else resident* against a disk squeezed by roughly 20 GB of toolchains installed the same week (Android SDK 9 GB, Flutter 3.9, Gradle caches 3.7, Xcode 3.7) — and studies of this size are themselves heavy on disk (LA: 108 MB payload + 40 MB results.bin + 19 MB atlas; Chicago: 283 MB + 50 MB; plus a 142 MB extract cache and a 70 MB checkpoint rewritten as it goes).
 **THE MISSING GUARD, and the cheapest fix: the size pre-flight checks memory and never checks free disk.** On macOS that is the wrong ceiling to check. It should refuse — or at least warn as loudly as it does about memory — when free disk is not comfortably larger than the study's own footprint plus room for swap.
+**ITEMS 1-4 DONE 2026-09-03; 5-8 stay on the roadmap below.** What the work
+actually bought, measured on the LA network that crashed (266,120 segments):
+the load peak fell from ~1400 MB to ~1170 MB by naming the thirteen OSM tags
+the engine reads and letting serde skip the rest of the tag cloud (a 20 km
+extract carries ~1.45M ways, so this is ~450 MB there); the free-disk guard
+now refuses a study whose files plus swap headroom will not fit, which is the
+failure that actually happened; the worker cap exists but is deliberately a
+last resort — measured, 10 workers to 4 cost 36% of throughput for 27% less
+memory, so it engages only when per-worker state will not otherwise fit; and
+results are published after every radius group, proven by a test that opens
+the interim payload and checks it lists exactly the radii finished.
+**Still open from item 2**: the extract structs and the graph are both
+resident at the moment the graph is built, which is the remaining load peak.
+Fixing it means streaming ways into the graph builder rather than parsing the
+document first. Sized: at 20 km the extract structs are ~740 MB of that.
+
 **THE PLAN, in order. Effort is rough; "buys" is what becomes possible.**
 1. **Free-disk pre-flight** (hours) — the guard that is simply missing. Refuse or warn when free disk is not comfortably larger than the study's own footprint (payload + extract cache + checkpoint) plus room for swap to grow. Buys: this crash class stops happening.
 2. **Stream the extract** (a day) — parse OSM incrementally instead of building a whole document in memory. Buys: removes the largest single spike (1.4 GB at 10 km, 3.2 at 15, 5.7 at 20), which at 20 km is the difference between starting and not. Last open P3 item.

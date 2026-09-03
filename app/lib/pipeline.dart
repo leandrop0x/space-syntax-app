@@ -45,6 +45,11 @@ class StudyParams {
   /// Numerically identical either way — proven by the engine's equivalence
   /// tests, batched vs single-pass, bitwise.
   final int radiiPerPass;
+
+  /// Workers the traversal may use; 0 = all cores. Memory scales linearly
+  /// with workers and wall-clock does not, so a big study on a tight device
+  /// spends fewer of them (P5 item 3).
+  final int maxThreads;
   StudyParams({
     required this.lat,
     required this.lon,
@@ -53,6 +58,7 @@ class StudyParams {
     required this.includePrivate,
     required this.docs,
     this.radiiPerPass = 0,
+    this.maxThreads = 0,
   });
 
   String cfgJson(List<Map<String, double>> gates,
@@ -67,6 +73,7 @@ class StudyParams {
         'gates': gates,
         'edits': edits,
         if (radiiPerPass > 0) 'radii_per_pass': radiiPerPass,
+        if (maxThreads > 0) 'max_threads': maxThreads,
         if (extractPath != null) 'extract_path': extractPath,
       });
 }
@@ -405,6 +412,11 @@ class _PipelineScreenState extends State<PipelineScreen> {
   /// milestone save state
   bool resumedRun = false;
   DateTime? lastSave;
+
+  /// How many radii already have a published, openable study on disk while the
+  /// rest of the run continues (P5 item 4). Rn sorts last and is most of the
+  /// compute, so the finite radii are readable hours before the run ends.
+  int radiiReady = 0;
   /// satellite underlay for the preview panel (owner request: network and
   /// cleanup views need imagery underneath)
   bool previewSat = false;
@@ -549,10 +561,18 @@ class _PipelineScreenState extends State<PipelineScreen> {
           final ckpt = _checkpointPath;
           while (!complete) {
             final count = anTotal == 0 ? 400 : math.max(400, anTotal ~/ 60);
+            final sdirEarly = '${widget.params.docs}/studies/${studyIdOf(la, lo)}';
+            Directory(sdirEarly).createSync(recursive: true);
             final out = await engine.stageAnalyzeChunk(jsonEncode({
               'count': count,
               'checkpoint_path': ckpt,
               'checkpoint_every': 6,
+              // P5 item 4: when a radius group finishes, write a study of the
+              // radii done so far. Rn sorts last and is most of the compute,
+              // so this is what turns "wait days for anything" into "the
+              // finite radii are ready in hours".
+              'payload_path': '$sdirEarly/engine_out.json',
+              'results_bin_path': '$sdirEarly/results.bin',
             }));
             _check(out);
             final v = jsonDecode(out) as Map<String, dynamic>;
@@ -561,6 +581,12 @@ class _PipelineScreenState extends State<PipelineScreen> {
             complete = v['complete'] == true;
             if (v['resumed'] == true) resumedRun = true;
             if (v['checkpointed'] == true) lastSave = DateTime.now();
+            final pubd = (v['radii_published'] as num?)?.toInt() ?? 0;
+            if (pubd > radiiReady) {
+              // a study of the finished radii is now on disk and openable
+              saveStudy(widget.params, widget.gates, null, epsg: _epsg);
+              setState(() => radiiReady = pubd);
+            }
             final ph = (v['phase'] ?? '') as String;
             subStep = switch (ph) {
               'segment_map' => '3a - building the segment map',
@@ -692,6 +718,31 @@ class _PipelineScreenState extends State<PipelineScreen> {
     await engine.stageFree();
     await _runStage(0);
     if (st[0] == _St.done) await _runStage(1);
+  }
+
+  /// Open the radii published so far, while the run continues. Read from the
+  /// file the engine wrote, so nothing large crosses back through Dart.
+  Future<void> _openPartial() async {
+    final sdir =
+        '${widget.params.docs}/studies/${studyIdOf(widget.params.lat, widget.params.lon)}';
+    try {
+      final res = await parseStudyFileBg(
+          '$sdir/engine_out.json', widget.params.lat, widget.params.lon);
+      if (!mounted) return;
+      Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => ResultsScreen(
+                results: res,
+                place:
+                    '${widget.params.lat.toStringAsFixed(4)}, ${widget.params.lon.toStringAsFixed(4)}',
+                gates: widget.gates,
+                studyM: widget.params.studyM,
+              )));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
+      }
+    }
   }
 
   void _openResults() {
@@ -960,6 +1011,29 @@ class _PipelineScreenState extends State<PipelineScreen> {
                 ],
                 const SizedBox(height: 10),
                 for (var i = 0; i < 4; i++) _stageCard(i),
+                // Item 4: the finite radii are computed and written long
+                // before Rn finishes, so offer them rather than making the
+                // analyst wait for the whole run.
+                if (results == null && radiiReady > 0) ...[
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _text,
+                        side: const BorderSide(color: Color(0xFF3A4552)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(23)),
+                      ),
+                      onPressed: _openPartial,
+                      child: Text(
+                          'Open the first $radiiReady ${radiiReady == 1 ? "radius" : "radii"} now',
+                          style: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+                ],
                 if (results != null) ...[
                   const SizedBox(height: 4),
                   SizedBox(

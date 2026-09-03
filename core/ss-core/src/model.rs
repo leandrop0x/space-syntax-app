@@ -1,9 +1,92 @@
 //! Shared data model: raw OSM extract, engine parameters (spec Table 2), audit log.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
-pub type Tags = BTreeMap<String, String>;
+/// The OSM tags the engine actually reads — and nothing else.
+///
+/// This was a `BTreeMap<String, String>` holding every tag on every way, which
+/// is most of what a large extract costs to load: a 20 km fetch carries
+/// hundreds of thousands of ways, each with a map and a String per key and
+/// value, almost all of it never read. Serde skips fields a struct does not
+/// declare without allocating them, so naming the thirteen keys the engine
+/// consumes turns the whole tag cloud into a fixed handful of Options.
+///
+/// `get` is kept so every existing call site reads unchanged; adding a key
+/// here means adding it to `get` too, or it will silently read as absent.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Tags {
+    pub highway: Option<String>,
+    pub name: Option<String>,
+    #[serde(rename = "ref")]
+    pub ref_: Option<String>,
+    pub access: Option<String>,
+    pub area: Option<String>,
+    pub bridge: Option<String>,
+    pub foot: Option<String>,
+    pub junction: Option<String>,
+    pub layer: Option<String>,
+    pub motor_vehicle: Option<String>,
+    pub oneway: Option<String>,
+    pub service: Option<String>,
+    pub tunnel: Option<String>,
+}
+
+impl Tags {
+    pub fn get(&self, k: &str) -> Option<&String> {
+        match k {
+            "highway" => self.highway.as_ref(),
+            "name" => self.name.as_ref(),
+            "ref" => self.ref_.as_ref(),
+            "access" => self.access.as_ref(),
+            "area" => self.area.as_ref(),
+            "bridge" => self.bridge.as_ref(),
+            "foot" => self.foot.as_ref(),
+            "junction" => self.junction.as_ref(),
+            "layer" => self.layer.as_ref(),
+            "motor_vehicle" => self.motor_vehicle.as_ref(),
+            "oneway" => self.oneway.as_ref(),
+            "service" => self.service.as_ref(),
+            "tunnel" => self.tunnel.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub fn contains_key(&self, k: &str) -> bool {
+        self.get(k).is_some()
+    }
+
+    pub fn set(&mut self, k: &str, v: String) {
+        match k {
+            "highway" => self.highway = Some(v),
+            "name" => self.name = Some(v),
+            "ref" => self.ref_ = Some(v),
+            "access" => self.access = Some(v),
+            "area" => self.area = Some(v),
+            "bridge" => self.bridge = Some(v),
+            "foot" => self.foot = Some(v),
+            "junction" => self.junction = Some(v),
+            "layer" => self.layer = Some(v),
+            "motor_vehicle" => self.motor_vehicle = Some(v),
+            "oneway" => self.oneway = Some(v),
+            "service" => self.service = Some(v),
+            "tunnel" => self.tunnel = Some(v),
+            // everything else is deliberately dropped: see the type's note
+            _ => {}
+        }
+    }
+}
+
+/// Lets callers keep building tags from key/value pairs — the fetch path and
+/// the test fixtures both do — while unread keys fall on the floor.
+impl<K: AsRef<str>, V: Into<String>> FromIterator<(K, V)> for Tags {
+    fn from_iter<I: IntoIterator<Item = (K, V)>>(iter: I) -> Tags {
+        let mut t = Tags::default();
+        for (k, v) in iter {
+            t.set(k.as_ref(), v.into());
+        }
+        t
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RawNode {

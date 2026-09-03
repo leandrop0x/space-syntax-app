@@ -22,11 +22,19 @@ class DeviceBudget {
   final int physicalBytes;
   final int processors;
   final bool lowPower;
+
+  /// Free space where studies are written. On a desktop this is also the
+  /// ceiling on SWAP — swap is a file, and when it cannot grow the system
+  /// starts killing processes. A 17 GB Mac died on a 10 km study for exactly
+  /// that reason while its RAM was never the problem, which is why this is
+  /// checked as seriously as memory.
+  final int diskFreeBytes;
   const DeviceBudget({
     required this.availableBytes,
     required this.physicalBytes,
     required this.processors,
     required this.lowPower,
+    this.diskFreeBytes = 0,
   });
 
   static Future<DeviceBudget> read() async {
@@ -43,6 +51,7 @@ class DeviceBudget {
         physicalBytes: (m?['physical_bytes'] as int?) ?? 0,
         processors: (m?['processors'] as int?) ?? 4,
         lowPower: (m?['low_power'] as bool?) ?? false,
+        diskFreeBytes: (m?['disk_free_bytes'] as int?) ?? 0,
       );
     } catch (_) {
       return const DeviceBudget(
@@ -139,6 +148,45 @@ int radiiPerPassFor(int segments, int radii, DeviceBudget budget) {
   return 1;
 }
 
+/// Disk a study of this size will occupy, from the measured anchors: the LA
+/// 266k-segment study wrote 108 MB of payload, a 40 MB binary sidecar and a
+/// 19 MB atlas sidecar, beside a 142 MB extract cache and a 70 MB checkpoint.
+/// That is roughly 1.4 KB per segment of study plus the extract.
+int estimateDiskBytes(int segments, int radii) {
+  final payload = segments * 1100; // engine_out.json
+  final binSidecar = segments * 150 * radii ~/ 11; // results.bin scales with radii
+  final atlas = segments * 70;
+  final raw = segments * 100; // raw_network + cleaning marks
+  final extract = segments * 540; // the cached extract this came from
+  final checkpoint = radii * segments * 24; // three f64 arrays
+  return payload + binSidecar + atlas + raw + extract + checkpoint;
+}
+
+/// How many workers the traversal should use. 0 = all of them.
+///
+/// This is a LAST RESORT, not a free win. Measured on the 266k-segment LA
+/// network: dropping from 10 workers to 4 cost 36% of the throughput and
+/// saved only 27% of the memory two minutes in, because early on the fixed
+/// costs — graph, extract, full-width partial — dominate. The saving grows
+/// as the run proceeds (each worker's accumulators become resident as choice
+/// spreads) while the throughput cost stays, so capping is worth it only
+/// when per-worker state genuinely will not fit. Hence: return 0 unless the
+/// workers cannot have half the budget between them.
+int workerCapFor(int segments, int radiiPerPass, DeviceBudget budget) {
+  final cores = budget.processors.clamp(1, 32);
+  final avail = budget.availableBytes > 0 ? budget.availableBytes : 1200000000;
+  final n = segments.toDouble();
+  final g = (radiiPerPass <= 0 ? 1 : radiiPerPass).toDouble();
+  // what one worker costs: its accumulators plus its traversal state
+  final perWorker = 3 * g * n * 8 + (8 * n + 18 * n * g);
+  if (perWorker <= 0) return 0;
+  // workers may claim half the budget between them; the rest is the graph,
+  // the full-width partial and the display side
+  final fit = (avail * 0.5 / perWorker).floor();
+  if (fit >= cores) return 0;
+  return fit.clamp(2, cores);
+}
+
 SizeEstimate assessStudy({
   required int segments,
   required int radii,
@@ -153,6 +201,36 @@ SizeEstimate assessStudy({
 
   final size = '${_k(segments)} streets x $radii radii';
   final needs = 'needs about ${_mb(peak)}; this device has ${_mb(avail)} free';
+
+  // DISK, checked as seriously as memory. A study writes hundreds of MB of
+  // its own, and on a desktop free disk is also the ceiling on swap: a 17 GB
+  // Mac died on a 10 km study with RAM to spare because the disk could not
+  // grow the swap file. Wanted = the study's own files, plus headroom for the
+  // system to page against on a desktop.
+  final disk = estimateDiskBytes(segments, radii);
+  final phone = Platform.isIOS || Platform.isAndroid;
+  final wantDisk = disk + (phone ? 0 : 3 * peak);
+  if (budget.diskFreeBytes > 0 && budget.diskFreeBytes < wantDisk) {
+    return SizeEstimate(
+      segments: segments,
+      radii: radii,
+      peakBytes: peak,
+      availableBytes: avail,
+      minutes: minutes,
+      verdict: Verdict.tooBig,
+      headline: 'Not enough free disk space',
+      detail: phone
+          ? '$size will write about ${_mb(disk)} of study files, and this '
+              'device has ${_mb(budget.diskFreeBytes)} free. Free some space, '
+              'or choose a smaller largest radius.'
+          : '$size will write about ${_mb(disk)} of study files, and a run '
+              'this size also needs room for the system to page against — '
+              'together about ${_mb(wantDisk)}, against '
+              '${_mb(budget.diskFreeBytes)} free. Free some space first: a '
+              'run that exhausts the swap file is killed by the system, not '
+              'by this app, and it takes the run with it.',
+    );
+  }
 
   if (ratio >= 0.85) {
     return SizeEstimate(

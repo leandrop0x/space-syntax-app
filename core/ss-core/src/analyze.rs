@@ -387,6 +387,31 @@ pub fn progress() -> usize {
     ORIGINS_DONE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Run the traversal with at most `threads` workers (0 = however many rayon
+/// would use by default).
+///
+/// Each worker holds its own accumulators and traversal table, so memory
+/// falls with the worker count — but so does throughput, and measurably:
+/// 10 workers to 4 on a 266k-segment network cost 36% of the origins per
+/// minute for 27% less memory. Use this when the state will not otherwise
+/// fit, not as a routine economy.
+pub fn run_origin_range_capped(
+    g: &SegGraph,
+    radii: &[f64],
+    start: usize,
+    end: usize,
+    threads: usize,
+) -> Acc {
+    if threads == 0 {
+        return run_origin_range(g, radii, start, end);
+    }
+    match rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
+        Ok(pool) => pool.install(|| run_origin_range(g, radii, start, end)),
+        // a pool we cannot build is not a reason to fail a study
+        Err(_) => run_origin_range(g, radii, start, end),
+    }
+}
+
 pub fn run(g: &SegGraph, radii: &[f64]) -> AnalysisOutput {
     let n = g.segs.len();
     let acc = run_origin_range(g, radii, 0, n);

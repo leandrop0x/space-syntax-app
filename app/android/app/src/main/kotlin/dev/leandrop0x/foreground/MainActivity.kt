@@ -39,6 +39,9 @@ class MainActivity : FlutterActivity() {
                 "physical_bytes" to info.totalMem,
                 "processors" to Runtime.getRuntime().availableProcessors(),
                 "low_power" to power.isPowerSaveMode,
+                // free space where studies are written; a metropolitan study
+                // needs hundreds of MB of its own
+                "disk_free_bytes" to filesDir.usableSpace,
               )
             )
           }

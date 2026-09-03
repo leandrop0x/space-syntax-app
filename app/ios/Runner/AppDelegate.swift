@@ -94,6 +94,19 @@ import UIKit
     cloudChannel?.invokeMethod("changed", arguments: nil)
   }
 
+  /// Free space where the app writes. A study of metropolitan size needs
+  /// hundreds of MB for its own payload, and on a desktop the free disk is
+  /// also the ceiling on swap — which is what actually ended the owner's
+  /// 10 km run, not the RAM.
+  static func diskFree() -> Int {
+    let url = URL(fileURLWithPath: NSHomeDirectory())
+    if let v = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
+       let free = v.volumeAvailableCapacityForImportantUsage {
+      return Int(truncatingIfNeeded: free)
+    }
+    return 0
+  }
+
   /// Device memory budget (owner request 2026-08-22): analyses must be sized
   /// against what THIS device can actually hold, not a guess. iOS gives an
   /// app its remaining jetsam headroom via os_proc_available_memory(); that,
@@ -115,6 +128,7 @@ import UIKit
           "processors": ProcessInfo.processInfo.activeProcessorCount,
           "thermal": ProcessInfo.processInfo.thermalState.rawValue,
           "low_power": ProcessInfo.processInfo.isLowPowerModeEnabled,
+          "disk_free_bytes": Self.diskFree(),
         ])
       default:
         result(FlutterMethodNotImplemented)

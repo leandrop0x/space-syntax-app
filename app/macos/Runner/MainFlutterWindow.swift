@@ -97,11 +97,21 @@ class MainFlutterWindow: NSWindow {
       switch call.method {
       case "budget":
         let physical = Int(ProcessInfo.processInfo.physicalMemory)
+        // On macOS the binding limit for a long run is usually not RAM but
+        // FREE DISK: swap is a file, and when it cannot grow the system
+        // starts killing. That is what ended the owner's 10 km LA run.
+        var free = 0
+        let url = URL(fileURLWithPath: NSHomeDirectory())
+        if let v = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
+           let f = v.volumeAvailableCapacityForImportantUsage {
+          free = Int(truncatingIfNeeded: f)
+        }
         result([
           "available_bytes": max(0, physical * 6 / 10),
           "physical_bytes": physical,
           "processors": ProcessInfo.processInfo.activeProcessorCount,
           "low_power": ProcessInfo.processInfo.isLowPowerModeEnabled,
+          "disk_free_bytes": free,
         ])
       default:
         result(FlutterMethodNotImplemented)

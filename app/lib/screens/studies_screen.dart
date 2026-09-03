@@ -194,6 +194,14 @@ class _StudiesScreenState extends State<StudiesScreen> {
     _backfilling = false;
   }
 
+  /// (radii per pass, worker cap) for a re-run of a saved study.
+  static (int, int) _rerunPlan(List<double> radii, DeviceBudget budget) {
+    final segs = estimateSegmentsForRadius(
+        2.0 * radii.reduce((a, b) => a > b ? a : b));
+    final per = radiiPerPassFor(segs, radii.length + 1, budget);
+    return (per, workerCapFor(segs, per, budget));
+  }
+
   /// True when atlas.bin exists AND carries the current format version.
   static bool _atlasSidecarCurrent(String dir) {
     try {
@@ -495,11 +503,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                   radii: radii,
                   includePrivate: m['include_private'] == true,
                   docs: _docs,
-                  radiiPerPass: radiiPerPassFor(
-                      estimateSegmentsForRadius(
-                          2.0 * radii.reduce((a, b) => a > b ? a : b)),
-                      radii.length + 1,
-                      budget),
+                  radiiPerPass: _rerunPlan(radii, budget).$1,
+                  maxThreads: _rerunPlan(radii, budget).$2,
                 );
                 final extract = '$_docs/extract.json';
                 // the engine streams engine_out.json into the study folder

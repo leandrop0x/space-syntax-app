@@ -49,6 +49,9 @@ struct Session {
     /// splitting the radii is how a big study fits a small device — proven
     /// numerically identical by batched_radii_groups_match_single_pass.
     radii_per_pass: usize,
+    /// Workers the traversal may use; 0 = all of them. Set from the device
+    /// budget, because per-worker state is the term that scales.
+    max_threads: usize,
     group_idx: usize,
     partial: Option<ss_core::analyze::Acc>,
     zone: UtmZone,
@@ -195,6 +198,7 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
         analyzed: 0,
         chunks_since_ckpt: 0,
         radii_per_pass: cfg_v["radii_per_pass"].as_u64().unwrap_or(0) as usize,
+        max_threads: cfg_v["max_threads"].as_u64().unwrap_or(0) as usize,
         group_idx: 0,
         partial: None,
         zone,
@@ -522,7 +526,8 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
     // Batched: this pass traverses only the current radius group, so the
     // per-thread audit state — the dominant memory term at metropolitan
     // size — is bounded by the group, not the full radius set.
-    let chunk = ss_core::analyze::run_origin_range(seg, &s.radii[grp.clone()], start, end);
+    let chunk = ss_core::analyze::run_origin_range_capped(
+        seg, &s.radii[grp.clone()], start, end, s.max_threads);
     // NC preview values for this chunk's origins at the first radius. Only
     // the first group holds radius 0, so later passes send no preview and
     // the live colouring simply stays as group one painted it.
@@ -562,6 +567,20 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
             }
         }
     }
+    // A radius group just finished and more remain: publish what is ready so
+    // the finite radii can be opened while Rn is still running.
+    let mut published = 0usize;
+    if group_done && !complete {
+        let pp = opts["payload_path"].as_str().unwrap_or("");
+        let bp = opts["results_bin_path"].as_str().unwrap_or("");
+        if !pp.is_empty() || !bp.is_empty() {
+            match publish_partial(s, s.group_idx, pp, bp) {
+                Ok(()) => published = s.group_idx * if s.radii_per_pass == 0 { s.radii.len() } else { s.radii_per_pass },
+                // a failed interim publish must never end a good run
+                Err(_) => {}
+            }
+        }
+    }
     if complete {
         // sub-phase 3c: seal the accumulator into final measures
         let acc = s.partial.take().unwrap();
@@ -581,6 +600,7 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
         "complete": complete,
         "resumed": resumed,
         "checkpointed": saved,
+        "radii_published": published,
         "nc_preview": preview,
     })
     .to_string())
@@ -685,6 +705,67 @@ fn write_results_bin(
     w.write_all(&(tj.len() as u32).to_le_bytes()).map_err(err)?;
     w.write_all(tj.as_bytes()).map_err(err)?;
     w.flush().map_err(err)
+}
+
+/// Publish the radii finished so far (P5 item 4).
+///
+/// Rn always sorts last, and Rn is 71-91% of the compute at metropolitan
+/// radii, so a run that only writes at the very end makes the analyst wait
+/// days for maps that were ready in hours. This seals a COPY of the partial
+/// accumulator for the first `groups_done * per` radii and writes the same
+/// payload and sidecar the finished run would, listing only those radii. The
+/// live accumulator is untouched, so the run carries on unaffected.
+fn publish_partial(
+    s: &Session,
+    groups_done: usize,
+    payload_path: &str,
+    results_bin_path: &str,
+) -> Result<(), String> {
+    let seg = s.seg.as_ref().ok_or("no segments")?;
+    let acc = s.partial.as_ref().ok_or("no partial")?;
+    let n = seg.segs.len();
+    let per = if s.radii_per_pass == 0 { s.radii.len() } else { s.radii_per_pass };
+    let done_radii = (groups_done * per).min(s.radii.len());
+    if done_radii == 0 {
+        return Ok(());
+    }
+    // a narrow copy: just the finished radii, so nothing full-width is cloned
+    let mut narrow = ss_core::analyze::Acc::new(n, done_radii);
+    narrow.nc.copy_from_slice(&acc.nc[..done_radii * n]);
+    narrow.td.copy_from_slice(&acc.td[..done_radii * n]);
+    narrow.ch.copy_from_slice(&acc.ch[..done_radii * n]);
+    let radii = &s.radii[..done_radii];
+    let analysis = ss_core::analyze::finalize(narrow, radii, n);
+    let pin = s.zone.project(s.cfg.pin_lat, s.cfg.pin_lon);
+    let in_study = ss_core::export::in_study_flags(&seg.segs, pin, s.cfg.study_radius_m);
+
+    let mut header = serde_json::Map::new();
+    header.insert("stage".into(), "normalize".into());
+    header.insert("variant".into(), variant_str(s).into());
+    header.insert("epsg".into(), serde_json::json!(s.build.epsg));
+    header.insert("gates".into(), serde_json::json!([]));
+    header.insert(
+        "radii".into(),
+        serde_json::json!(analysis.per_radius.iter().map(|r| radius_label(r.radius)).collect::<Vec<_>>()),
+    );
+    header.insert("cleaning".into(), serde_json::json!(s.summary));
+    header.insert(
+        "counts".into(),
+        serde_json::json!({"segments": n,
+                    "in_study": in_study.iter().filter(|&&b| b).count()}),
+    );
+    // says plainly that more radii are still coming
+    header.insert("partial".into(), serde_json::json!(true));
+    header.insert("radii_pending".into(), serde_json::json!(s.radii.len() - done_radii));
+
+    if !results_bin_path.is_empty() {
+        let trailer = serde_json::json!({"gates": [], "cleaning": s.summary});
+        write_results_bin(results_bin_path, seg, &analysis, s.zone, &in_study, &trailer)?;
+    }
+    if !payload_path.is_empty() {
+        write_payload_streaming(payload_path, &header, seg, &analysis, s.zone, &in_study, true)?;
+    }
+    Ok(())
 }
 
 fn stage_normalize(opts_json: &str) -> Result<String, String> {
@@ -970,11 +1051,17 @@ pub unsafe extern "C" fn ss_free_string(ptr: *mut c_char) {
 mod tests {
     use super::*;
 
+    /// The engine session is a process-wide singleton, so the tests that drive
+    /// a whole pipeline have to take turns; cargo runs them in parallel by
+    /// default and they would otherwise clobber each other's session.
+    static PIPELINE: Mutex<()> = Mutex::new(());
+
     /// End-to-end: the chunked pipeline with radius batching produces the
     /// EXACT payload the single-pass pipeline does, on a real fixture —
     /// including checkpoint-free resume across group boundaries.
     #[test]
     fn batched_chunked_pipeline_matches_single_pass() {
+        let _guard = PIPELINE.lock().unwrap_or_else(|e| e.into_inner());
         let extract = std::fs::read_to_string(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/fixtures-grid.json"),
         )
@@ -1005,6 +1092,62 @@ mod tests {
         for rpp in [1u64, 2, 3] {
             assert_eq!(single, run(rpp), "radii_per_pass={rpp} diverged");
         }
+    }
+
+    /// A radius group finishing must leave a payload that is a VALID study of
+    /// the radii done so far — that is the whole point of item 4 — and the
+    /// final payload must still carry every radius.
+    #[test]
+    fn partial_publish_after_each_radius_group() {
+        let _guard = PIPELINE.lock().unwrap_or_else(|e| e.into_inner());
+        let extract = std::fs::read_to_string(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/fixtures-grid.json"),
+        )
+        .expect("grid fixture");
+        let dir = std::env::temp_dir().join("ss_partial_test");
+        let _ = std::fs::create_dir_all(&dir);
+        let payload = dir.join("engine_out.json");
+        let cfg = serde_json::json!({
+            "pin_lat": 14.42, "pin_lon": 121.02,
+            "study_radius_m": 400.0,
+            "radii": [100.0, 250.0, 400.0],
+            "include_rn": true,
+            "radii_per_pass": 1,   // four groups, so three interim publishes
+        })
+        .to_string();
+        stage_load(&cfg, &extract).unwrap();
+        stage_clean().unwrap();
+        let opts = serde_json::json!({"count": 3, "payload_path": payload}).to_string();
+        let mut seen: Vec<usize> = Vec::new();
+        loop {
+            let out = stage_analyze_chunk(&opts).unwrap();
+            let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+            let pubd = v["radii_published"].as_u64().unwrap_or(0) as usize;
+            if pubd > 0 {
+                // whatever is on disk right now must parse, and list exactly
+                // the radii claimed
+                let f: serde_json::Value =
+                    serde_json::from_str(&std::fs::read_to_string(&payload).unwrap()).unwrap();
+                assert_eq!(f["radii"].as_array().unwrap().len(), pubd, "radii listed");
+                assert_eq!(f["partial"], serde_json::json!(true), "flagged partial");
+                assert!(f["segments"].as_array().unwrap().len() > 0, "has segments");
+                seen.push(pubd);
+            }
+            if v["complete"] == true {
+                break;
+            }
+        }
+        assert_eq!(seen, vec![1, 2, 3], "published after each group but the last");
+        // and the final payload carries all four radii, unflagged
+        let final_out = stage_normalize(
+            &serde_json::json!({"payload_path": payload}).to_string(),
+        )
+        .unwrap();
+        let fv: serde_json::Value = serde_json::from_str(&final_out).unwrap();
+        assert_eq!(fv["radii"].as_array().unwrap().len(), 4);
+        assert!(fv.get("partial").is_none(), "final is not partial");
+        *SESSION.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

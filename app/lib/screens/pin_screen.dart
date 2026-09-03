@@ -99,6 +99,17 @@ class _PinScreenState extends State<PinScreen> {
     );
   }
 
+  /// (radii per pass, worker cap) for this study on this device — the two
+  /// levers that decide whether a big run fits (P5 items 2 and 3).
+  (int, int) get _plan {
+    final b = _budget ??
+        const DeviceBudget(
+            availableBytes: 0, physicalBytes: 0, processors: 4, lowPower: false);
+    final segs = estimateSegmentsForRadius(fetchR);
+    final per = radiiPerPassFor(segs, radii.length + 1, b);
+    return (per, workerCapFor(segs, per, b));
+  }
+
   List<Map<String, double>> _loadGates() {
     final f = File('$appDocs/gates.json');
     if (!f.existsSync()) return [];
@@ -245,15 +256,8 @@ class _PinScreenState extends State<PinScreen> {
                   docs: appDocs,
                   // split the radii into passes when a single pass would not
                   // fit this device (0 = no split needed)
-                  radiiPerPass: radiiPerPassFor(
-                      estimateSegmentsForRadius(fetchR),
-                      radii.length + 1, // + Rn
-                      _budget ??
-                          const DeviceBudget(
-                              availableBytes: 0,
-                              physicalBytes: 0,
-                              processors: 4,
-                              lowPower: false)),
+                  radiiPerPass: _plan.$1,
+                  maxThreads: _plan.$2,
                 ),
                 extractPath: cache.path,
                 gates: gates,
