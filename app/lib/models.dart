@@ -25,6 +25,42 @@ class GateMarker {
   GateMarker(this.pt, this.lat, this.lon, this.applied);
 }
 
+/// One segment's measures, read out of the study's single columnar store.
+///
+/// This used to be a `Map<String, double>` per segment. Fifty-five entries —
+/// five measures across eleven radii — cost roughly 2.6 KB of hash table and
+/// boxed doubles EACH, so a metropolitan study spent gigabytes on maps whose
+/// keys are identical for every segment. The values now live in one flat
+/// Float64List for the whole study and this reads a row of it, which is about
+/// six times smaller and creates no garbage. `values[key]` still works
+/// everywhere it did (P5 item 6).
+class SegValues {
+  final Float64List _v;
+  final Map<String, int> _cols;
+  final int _base;
+  const SegValues(this._v, this._cols, this._base);
+
+  double? operator [](String key) {
+    final c = _cols[key];
+    if (c == null) return null;
+    final x = _v[_base + c];
+    return x.isNaN ? null : x;
+  }
+
+  bool containsKey(String key) => this[key] != null;
+  Iterable<String> get keys => _cols.keys;
+
+  /// Only for tests and exports — materialising this defeats the point.
+  Map<String, double> asMap() {
+    final out = <String, double>{};
+    _cols.forEach((k, c) {
+      final x = _v[_base + c];
+      if (!x.isNaN) out[k] = x;
+    });
+    return out;
+  }
+}
+
 class SegmentResult {
   final String id;
   final String? name;
@@ -32,7 +68,7 @@ class SegmentResult {
   final double lengthM;
   final bool inStudy;
   final List<Offset> pts; // local metres, y up handled by painter
-  final Map<String, double> values; // e.g. "NACH_R1200" -> value
+  final SegValues values; // e.g. values["NACH_R1200"]
   SegmentResult(this.id, this.name, this.highway, this.lengthM, this.inStudy, this.pts, this.values);
 }
 
@@ -71,24 +107,38 @@ class StudyResults {
           Offset(merc.mercX(lon) - pinMx, merc.mercY(lat) - pinMy),
           lat, lon, g['applied'] == true));
     }
+    final feats = v['segments'] as List;
+    // Every segment carries the same measure keys, so they are named once and
+    // the numbers go into a single flat store (P5 item 6).
+    final cols = <String, int>{};
+    if (feats.isNotEmpty) {
+      final p0 = (feats.first as Map<String, dynamic>)['props'] as Map<String, dynamic>;
+      for (final k in p0.keys) {
+        if (k.startsWith('NACH_') || k.startsWith('NAIN_') ||
+            k.startsWith('CH_') || k.startsWith('TD_') || k.startsWith('NC_')) {
+          cols[k] = cols.length;
+        }
+      }
+    }
+    final store = Float64List(feats.length * cols.length)
+      ..fillRange(0, feats.length * cols.length, double.nan);
     final segs = <SegmentResult>[];
     var minX = double.infinity, minY = double.infinity;
     var maxX = -double.infinity, maxY = -double.infinity;
-    for (final f in (v['segments'] as List)) {
-      final m = f as Map<String, dynamic>;
+    for (var si = 0; si < feats.length; si++) {
+      final m = feats[si] as Map<String, dynamic>;
       final props = m['props'] as Map<String, dynamic>;
       final pts = <Offset>[];
       for (final c in (m['coords'] as List)) {
         final lon = (c[0] as num).toDouble(), lat = (c[1] as num).toDouble();
         pts.add(Offset(merc.mercX(lon) - pinMx, merc.mercY(lat) - pinMy));
       }
-      final values = <String, double>{};
-      props.forEach((k, val) {
-        if (val is num && (k.startsWith('NACH_') || k.startsWith('NAIN_') ||
-            k.startsWith('CH_') || k.startsWith('TD_') || k.startsWith('NC_'))) {
-          values[k] = val.toDouble();
-        }
+      final base = si * cols.length;
+      cols.forEach((k, c) {
+        final val = props[k];
+        if (val is num) store[base + c] = val.toDouble();
       });
+      final values = SegValues(store, cols, base);
       final inStudy = props['in_study_area'] == true;
       if (inStudy) {
         for (final p in pts) {
@@ -159,6 +209,14 @@ class StudyResults {
     final radii = [for (var r = 0; r < nRad; r++) str(u8())];
     const measures = ['NACH', 'NAIN', 'CH', 'TD', 'NC'];
 
+    final cols = <String, int>{};
+    for (final r in radii) {
+      for (final m in measures) {
+        cols['${m}_R$r'] = cols.length;
+      }
+    }
+    final store = Float64List(nSeg * cols.length);
+
     final pinMx = merc.mercX(pinLon), pinMy = merc.mercY(pinLat);
     final segs = <SegmentResult>[];
     var minX = double.infinity, minY = double.infinity;
@@ -184,12 +242,12 @@ class StudyResults {
         }
       }
       if (inStudy) inCount++;
-      final values = <String, double>{};
-      for (final r in radii) {
-        for (final m in measures) {
-          values['${m}_R$r'] = f64();
-        }
+      final base = i * cols.length;
+      // written in the same order the columns are indexed
+      for (var c = 0; c < cols.length; c++) {
+        store[base + c] = f64();
       }
+      final values = SegValues(store, cols, base);
       segs.add(SegmentResult(
           id, name.isEmpty ? null : name, highway, lengthM, inStudy, pts, values));
     }

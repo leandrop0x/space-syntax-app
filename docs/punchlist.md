@@ -257,6 +257,16 @@ last resort — measured, 10 workers to 4 cost 36% of throughput for 27% less
 memory, so it engages only when per-worker state will not otherwise fit; and
 results are published after every radius group, proven by a test that opens
 the interim payload and checks it lists exactly the radii finished.
+**Item 6 DONE 2026-09-03.** Each segment carried its own `Map<String, double>`
+of 50-55 measures whose keys are identical for every segment — roughly 2.6 KB
+of hash table and boxed doubles each. The numbers now live in one flat
+Float64List for the whole study and each segment reads a row of it through a
+`SegValues` view, so `values[key]` still works at all thirteen call sites.
+**Measured on the completed LA study (80,388 segments), in-process peak RSS:
+877 MB columnar against 1078 MB with the old maps — 201 MB for 80k segments,
+so roughly 2.6 GB at a 20 km study.** The JSON and binary parsers are proven
+to produce identical values by the existing field-for-field test.
+
 **Item 2 FINISHED 2026-09-03.** The ways are now streamed into the graph
 builder instead of being parsed into a Vec first, so the extract and the graph
 never occupy memory together. The builder needs two passes over the ways —
@@ -272,8 +282,15 @@ memory and streamed, and compares the payloads byte for byte.
 2. **Stream the extract** (a day) — parse OSM incrementally instead of building a whole document in memory. Buys: removes the largest single spike (1.4 GB at 10 km, 3.2 at 15, 5.7 at 20), which at 20 km is the difference between starting and not. Last open P3 item.
 3. **One radius per pass, and cap workers, on big runs** (hours) — memory scales linearly with workers, wall-clock does not; 4 workers instead of 10 costs perhaps 20% time for 60% less memory. Buys: per-worker state at a million segments drops to ~0.5 GB.
 4. **Publish results after EACH radius group** (a day) — the engine already runs Rn last and checkpoints every group, but writes nothing until all groups finish. Buys: at 15 km every finite-radius map is open and printable in ~5 hours instead of waiting ~32 for Rn; at 20 km, ~11 hours instead of ~5 days. Highest value per hour of work on this list.
-5. **Slim the traversal state** (a day) — the route-back-pointer array exists only for the choice walk, and flags can be bits. Buys: about a third off per-worker state.
-6. **Columnar results end-to-end** (2-3 days) — today every segment becomes a Dart object carrying a 55-entry map; at a million segments that is ~3.5 GB just to look at a study. Typed arrays per measure instead. Buys: 15 km+ becomes VIEWABLE, not merely computable, and drawing gets faster.
+5. ~~**Slim the traversal state**~~ **DROPPED as not worth it** — measured
+   rather than assumed: at 20 km with one radius per pass the per-worker
+   traversal state is 27.7 MB, of which the flags array (all that packing
+   could remove) is 2.1 MB. That is 8%, about 20 MB across all workers, for a
+   change to the middle of oracle-validated code. Depth and prev are both
+   4 bytes and neither is removable while choice is computed. Not worth the
+   risk.
+   ~~original text~~ (a day) — the route-back-pointer array exists only for the choice walk, and flags can be bits. Buys: about a third off per-worker state.
+6. **DONE 2026-09-03 — columnar results** (was 2-3 days) — today every segment becomes a Dart object carrying a 55-entry map; at a million segments that is ~3.5 GB just to look at a study. Typed arrays per measure instead. Buys: 15 km+ becomes VIEWABLE, not merely computable, and drawing gets faster.
 7. **Origin tiling with a file-backed accumulator** (2-3 days) — process origins in tiles, accumulate into a memory-mapped file, checkpoint per tile. Buys: peak memory becomes independent of network size, and a run survives quit, sleep and restart.
 8. **Sampled choice, labelled** (2-3 days) — choice is all-pairs; sampling origins is the standard way to scale betweenness and carries computable error bounds. Buys: the only fix for the CLOCK — 20 km in about half a day instead of five. Must be marked on every map, export and atlas page; approximate where it is approximate, never silently.
 Two small ones that belong with these: **recalibrate the size estimator** against the measured anchors (it guessed 961,900 segments where there were 266,120, and models none of the load spike), and **show the honest split in the pre-flight** — "finite radii ~5 h, plus Rn ~27 h" rather than one number.

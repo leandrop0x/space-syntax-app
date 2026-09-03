@@ -67,7 +67,7 @@ void main() {
         expect(sb.pts[j].dx, sa.pts[j].dx, reason: 'seg $i pt $j x');
         expect(sb.pts[j].dy, sa.pts[j].dy, reason: 'seg $i pt $j y');
       }
-      expect(sb.values, sa.values, reason: 'seg $i values');
+      expect(sb.values.asMap(), sa.values.asMap(), reason: 'seg $i values');
     }
     dir.deleteSync(recursive: true);
   }, timeout: const Timeout(Duration(minutes: 5)));
