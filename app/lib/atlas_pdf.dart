@@ -1022,6 +1022,7 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
     g.setLineWidth(0.3);
     for (var i = 0; i < res.segmentCount; i++) {
       if (res.inStudy[i] == 1 && survivors[i] == 1) continue;
+      if (!_onPage(res, i, px, py, size)) continue;
       _poly(g, res, i, px, py);
       g.strokePath();
     }
@@ -1032,6 +1033,7 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
         if (res.inStudy[i] == 0 || survivors[i] == 0 || classes[i] != klass) {
           continue;
         }
+        if (!_onPage(res, i, px, py, size)) continue;
         _poly(g, res, i, px, py);
         g.strokePath();
       }
@@ -1046,6 +1048,7 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
       g.setLineWidth(0.3 + klass * 0.18);
       for (var i = 0; i < res.segmentCount; i++) {
         if (res.inStudy[i] == 1 || classes[i] != klass) continue;
+        if (!_onPage(res, i, px, py, size)) continue;
         _poly(g, res, i, px, py);
         g.strokePath();
       }
@@ -1056,6 +1059,7 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
       g.setLineWidth(0.45 + klass * 0.28);
       for (var i = 0; i < res.segmentCount; i++) {
         if (res.inStudy[i] == 0 || classes[i] != klass) continue;
+        if (!_onPage(res, i, px, py, size)) continue;
         _poly(g, res, i, px, py);
         g.strokePath();
       }
@@ -1176,16 +1180,59 @@ void _scaleBar(PdfGraphics g, PdfPoint size, double scale, PdfFont font) {
   g.restoreContext();
 }
 
-void _poly(PdfGraphics g, AtlasData res, int seg, double Function(double) px,
-    double Function(double) py) {
+/// True when any part of this segment could land on the page.
+///
+/// The atlas frames the STUDY area, but the analysed network reaches twice as
+/// far — the 2xRmax fetch — so on a metropolitan study most segments fall
+/// outside the page entirely. They were still being written into the PDF,
+/// clipped only when the reader drew them: a 202k-segment atlas came to
+/// 383 MB. Culling here is invisible on the page and removes most of that.
+bool _onPage(AtlasData res, int seg, double Function(double) px,
+    double Function(double) py, PdfPoint size) {
   final s = res.start[seg], n = res.count[seg];
+  if (n == 0) return false;
+  var minX = double.infinity, minY = double.infinity;
+  var maxX = -double.infinity, maxY = -double.infinity;
   for (var j = 0; j < n; j++) {
     final x = px(res.xs[s + j]);
     final y = py(res.ys[s + j]);
-    if (j == 0) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  // a stroke's width can bring a just-off-page segment into view
+  const pad = 4.0;
+  return maxX >= -pad && minX <= size.x + pad && maxY >= -pad && minY <= size.y + pad;
+}
+
+void _poly(PdfGraphics g, AtlasData res, int seg, double Function(double) px,
+    double Function(double) py) {
+  final s = res.start[seg], n = res.count[seg];
+  // Drop vertices that land closer together than a third of a point. OSM
+  // geometry is surveyed at metre precision; at 1:20,000 on A4 that is far
+  // finer than the page can hold, and writing every vertex made a
+  // metropolitan atlas hundreds of megabytes for detail no printer resolves.
+  // The last vertex is always kept, so no line ends short.
+  const minStep = 0.33;
+  var lastX = 0.0, lastY = 0.0;
+  var started = false;
+  for (var j = 0; j < n; j++) {
+    final x = px(res.xs[s + j]);
+    final y = py(res.ys[s + j]);
+    if (!started) {
       g.moveTo(x, y);
-    } else {
-      g.lineTo(x, y);
+      lastX = x;
+      lastY = y;
+      started = true;
+      continue;
     }
+    final last = j == n - 1;
+    if (!last && (x - lastX).abs() < minStep && (y - lastY).abs() < minStep) {
+      continue;
+    }
+    g.lineTo(x, y);
+    lastX = x;
+    lastY = y;
   }
 }

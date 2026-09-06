@@ -106,10 +106,22 @@ Future<String> _zipBundle(String docs, String label, String studyDir) async {
   return zipPath;
 }
 
+/// Build the bundle and hand it over. [deliver] lets the caller choose how —
+/// a save panel on a desktop, the share sheet on a phone; without it this
+/// falls back to the share sheet.
 Future<void> shareExportBundle(String docs, String label,
-    {Rect? origin, String studyDir = ''}) async {
+    {Rect? origin,
+    String studyDir = '',
+    Future<void> Function(String path, String suggested, String subject,
+            String mime)?
+        deliver}) async {
   final dir = studyDir.isEmpty ? '$docs/studies/$label' : studyDir;
   final zipPath = await Isolate.run(() => _zipBundle(docs, label, dir));
+  if (deliver != null) {
+    await deliver(zipPath, 'study_$label.zip',
+        'SpaceSyntaxApp study $label', 'application/zip');
+    return;
+  }
   await Share.shareXFiles(
     [XFile(zipPath, mimeType: 'application/zip')],
     subject: 'SpaceSyntaxApp study $label',

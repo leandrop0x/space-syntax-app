@@ -231,6 +231,8 @@ bounded fix. Ranked by what unlocks the most:
 | M1–M8 | Estimator overshoots 3–4×; per-frame recomputation; unbounded zip import and tile cache; stale Android engine binaries; no read timeouts; string duplication in the graph; slow checkpoint reads | Medium | Small each |
 | L1–L9 | Null guard at the bridge, cached library handle, release profile, 19 lints, a production test hook, stale doc copies | Low | Minutes each |
 
+| P6 | **DONE 2026-09-03 — the desktop saves files where you ask** (owner: the desktop app is not exporting PDFs, especially for large studies) | Two separate defects, found by building the atlas headlessly on the two largest studies rather than guessing. **The build was never broken**: LA (80k segments) produced 187 MB in 48 s, Chicago (202k) 383 MB in 104 s. What was broken was the DELIVERY - the Mac opened a share sheet, and on failure told the analyst to look in "Files > On My iPad", which does not exist on a Mac; the file itself sat in the sandbox container where nobody would find it. macOS, Windows and Linux now open a save panel and write the file where you choose, for the atlas AND the study bundle; phones keep the share sheet. **And the files were too big to be useful**: the atlas frames the study area but the analysed network reaches twice as far, so most segments were written into the PDF only to be clipped by the reader. Culling what cannot land on the page, plus dropping vertices closer together than a third of a point (finer than any printer resolves, and the last vertex is always kept), took LA from 187 to 82 MB and Chicago from 383 to 178 MB, with build times halved to 20 s and 38 s. |
+
 ## Part 1a — Logged for later (owner requests, not yet started)
 
 | # | Item | Plain English |

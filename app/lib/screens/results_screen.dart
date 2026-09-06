@@ -11,6 +11,7 @@ import '../atlas_pdf.dart';
 import '../export_share.dart';
 import '../share_anchor.dart';
 import '../pipeline.dart' show studyIdOf;
+import 'package:file_selector/file_selector.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart';
 import 'dart:convert';
@@ -716,9 +717,12 @@ class _ResultsScreenState extends State<ResultsScreen> {
     setState(() => _sharing = true);
     try {
       final docs = appDocs;
+      final id = studyIdOf(res.pinLat, res.pinLon);
       await shareExportBundle(
           docs, widget.place.replaceAll(RegExp(r'[^0-9.]'), '_'),
-          origin: shareAnchor(context));
+          origin: shareAnchor(context),
+          studyDir: '$docs/studies/$id',
+          deliver: _deliver);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
@@ -726,6 +730,41 @@ class _ResultsScreenState extends State<ResultsScreen> {
     } finally {
       if (mounted) setState(() => _sharing = false);
     }
+  }
+
+  /// Hand a finished file to the analyst in the way the platform expects.
+  ///
+  /// On a phone that is the share sheet. On a Mac it is a save panel: the
+  /// app is sandboxed, so a file written to its container is somewhere the
+  /// analyst cannot reasonably find, and a share sheet is not how anyone
+  /// expects to get a 200 MB PDF off a desktop.
+  Future<void> _deliver(
+      String path, String suggested, String subject, String mime) async {
+    if (Platform.isMacOS || Platform.isLinux || Platform.isWindows) {
+      final loc = await getSaveLocation(
+        suggestedName: suggested,
+        acceptedTypeGroups: [
+          XTypeGroup(label: mime.contains('pdf') ? 'PDF' : 'Zip', extensions: [
+            mime.contains('pdf') ? 'pdf' : 'zip',
+          ])
+        ],
+      );
+      if (loc == null) return; // cancelled — not an error
+      await File(path).copy(loc.path);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          duration: const Duration(seconds: 6),
+          content: Text('Saved to ${loc.path}'),
+        ));
+      }
+      return;
+    }
+    await Share.shareXFiles(
+      [XFile(path, mimeType: mime)],
+      subject: subject,
+      // iPad presents this as a popover and throws without an anchor
+      sharePositionOrigin: shareAnchor(context),
+    );
   }
 
   Future<void> _shareAtlas() async {
@@ -803,12 +842,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
         satOpacity: satOpacity,
       );
       if (!mounted) return;
-      await Share.shareXFiles(
-        [XFile(out, mimeType: 'application/pdf')],
-        subject: 'Space syntax atlas ${widget.place}',
-        // iPad presents this as a popover and throws without an anchor
-        sharePositionOrigin: shareAnchor(context),
-      );
+      await _deliver(out, 'atlas_$id.pdf', 'Space syntax atlas ${widget.place}',
+          'application/pdf');
     } catch (e) {
       if (mounted) {
         // The atlas is written before it is shared, so if only the share failed
@@ -818,8 +853,12 @@ class _ResultsScreenState extends State<ResultsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           duration: const Duration(seconds: 8),
           content: Text(built
-              ? 'Could not open the share sheet, but the atlas was built: '
-                  'Files > On My iPad > SpaceSyntaxApp > atlas_$studyId.pdf'
+              ? (Platform.isIOS
+                  ? 'Could not open the share sheet, but the atlas was built: '
+                      'Files > On My iPhone/iPad > SpaceSyntaxApp > '
+                      'atlas_$studyId.pdf'
+                  : 'Could not save, but the atlas was built at '
+                      '$docsPath/atlas_$studyId.pdf')
               : '$e'),
         ));
       }
