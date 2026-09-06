@@ -1,6 +1,6 @@
-# SpaceSyntaxApp — Punchlist (build 36)
+# SpaceSyntaxApp — Punchlist (build 37)
 
-**What has been done, in plain English.** Updated 2026-09-03.
+**What has been done, in plain English.** Updated 2026-09-05.
 Every build passes the ship gate: all nine engine entry points verified in the binary,
 CFBundleVersion checked, iCloud entitlement checked.
 
@@ -35,6 +35,7 @@ and 13 (rejected for a stale version number).
 | 34 | **The full atlas** — CH, TD and NC pages join NACH and NAIN; every map page shows the analysed buffer in a faded spectrum with the broken circle at the analysis edge; and a closing foreground-network section prints the streets clearing NACH ≥ 1.35, per radius and at every radius, with counts. |
 | 35 | **Old studies, corrections and the desktop** — nothing new to see; the memory work of builds 30-32 continued underneath. |
 | 36 | **The memory work, finished** — the extract is streamed into the graph (load peak 1400 -> 838 MB), every study's measures live in one columnar store instead of a map per segment (~200 MB per 80k segments), and long runs can estimate choice from a sample of origins: unbiased, about 2.8x faster, and labelled on the legend and every atlas page so it can never pass for exact. |
+| 37 | **Reproducible exports, and an atlas that asks before it builds** — the export bundle now carries the corrections, the cleaning marks and a REPRODUCE.txt naming every file and the command to run the study again; gates live only where the network is edited; a study reopened from the library traces routes again; the cleaning says how many stranded fragments it dropped and how far they ran; and a sixth correction tool spares a roundabout the rule would collapse. On the desktop, exports open a save panel and write where you choose — the Mac had been hiding them inside its own container and pointing you at an iPad folder. And the atlas asks what to print, because a PDF costs its size squared: downtown LA at 10 km — 307,337 segments, five measures, eleven radii — made a 636 MB file that ate 48 GB of memory. The same study, chosen sensibly: 25 pages, 109 MB, 56 seconds. |
 
 ---
 
