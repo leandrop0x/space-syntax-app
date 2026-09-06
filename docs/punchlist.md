@@ -1,6 +1,6 @@
-# SpaceSyntaxApp — Punchlist (build 34)
+# SpaceSyntaxApp — Punchlist (build 36)
 
-**What has been done, in plain English.** Updated 2026-08-28.
+**What has been done, in plain English.** Updated 2026-09-03.
 Every build passes the ship gate: all nine engine entry points verified in the binary,
 CFBundleVersion checked, iCloud entitlement checked.
 
@@ -33,6 +33,8 @@ and 13 (rejected for a stale version number).
 | 32 | **Runs fit the device** — radii traversed in passes sized to the device budget (numerically identical, proven twice), the extract read off disk instead of held as three strings, and every new study saves a results.bin that opens in about a second instead of tens. Long CLI runs report progress every 30 s. |
 | 33 | **The app is SpaceSyntaxApp** on every home screen; the Mac gained pin/correction sync over iCloud, a real memory budget, and Developer ID signing (runs on any Mac now). |
 | 34 | **The full atlas** — CH, TD and NC pages join NACH and NAIN; every map page shows the analysed buffer in a faded spectrum with the broken circle at the analysis edge; and a closing foreground-network section prints the streets clearing NACH ≥ 1.35, per radius and at every radius, with counts. |
+| 35 | **Old studies, corrections and the desktop** — nothing new to see; the memory work of builds 30-32 continued underneath. |
+| 36 | **The memory work, finished** — the extract is streamed into the graph (load peak 1400 -> 838 MB), every study's measures live in one columnar store instead of a map per segment (~200 MB per 80k segments), and long runs can estimate choice from a sample of origins: unbiased, about 2.8x faster, and labelled on the legend and every atlas page so it can never pass for exact. |
 
 ---
 
@@ -58,7 +60,6 @@ and 13 (rejected for a stale version number).
 | 32 | **Resume after a crash** | If iOS kills the app at 62%, the next run offers to resume from the last milestone instead of starting over. Verified by killing the app mid-run on purpose. | Done |
 | 33 | **Analysis sub-steps** | The long stage now names what it is doing — building the segment map, running the angular traversal, finalising choice — instead of showing one opaque bar. | Done |
 | 34 | **Size pre-flight with informed consent** | Before downloading anything, the app asks iOS how much memory it may actually use, estimates the study from its segment count and radii, and tells you the risk in plain words. It does not stop you. You decide, and the milestone saves make a big run survivable. | Done |
-| 36 | **The memory work, finished** — the extract is streamed into the graph (load peak 1400 -> 838 MB), every study's measures live in one columnar store instead of a map per segment (~200 MB per 80k segments), and long runs can estimate choice from a sample of origins: unbiased, about 2.8x faster, and labelled on the legend and every atlas page so it can never pass for exact. |
 | 35 | **Study rename** | Studies are named, not labelled with GPS coordinates. | Done |
 
 ### Working anywhere, on more than one device
