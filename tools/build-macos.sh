@@ -54,6 +54,10 @@ cat > "$ENT" <<'PLIST'
 	<string>34HB2Y7F9A.dev.leandrop0x.foreground</string>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
+	<!-- required for the save panel: without it a sandboxed app cannot write
+	     to the folder the analyst chooses, so every export fails -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
 	<key>com.apple.security.personal-information.location</key>
