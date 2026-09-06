@@ -74,6 +74,9 @@ Future<String> buildAtlasPdf({
   String tilesDir = '',
   double satOpacity = 0.62,
   double? studyM,
+  List<String>? measures,
+  List<String>? radii,
+  bool foregroundSection = true,
 }) =>
     Isolate.run(() => _buildSync(
           enginePayloadPath: enginePayloadPath,
@@ -86,7 +89,21 @@ Future<String> buildAtlasPdf({
           tilesDir: tilesDir,
           satOpacity: satOpacity,
           studyM: studyM,
+          measures: measures,
+          radii: radii,
+          foregroundSection: foregroundSection,
         ));
+
+/// Pages an atlas will have for a given selection — the same arithmetic the
+/// builder uses, so the chooser can be honest before anything is built.
+int atlasPageCount(int measures, int radii, bool foreground) =>
+    3 + measures * radii + (foreground ? radii + 1 : 0);
+
+/// Roughly how large that atlas will be. Measured at ~14 bytes per segment
+/// per map page after culling (LA 80k: 82 MB over 69 pages; Chicago 202k:
+/// 178 MB over 69). Only map pages carry the network.
+int atlasEstimatedBytes(int segments, int measures, int radii, bool foreground) =>
+    (atlasPageCount(measures, radii, foreground) - 2) * segments * 14;
 
 /// The NACH value a street must clear to join the printed foreground-network
 /// pages. 1.35 sits in the 1.3-1.4 band the literature treats as the
@@ -104,6 +121,9 @@ Future<String> _buildSync({
   String tilesDir = '',
   double satOpacity = 0.62,
   double? studyM,
+  List<String>? measures,
+  List<String>? radii,
+  bool foregroundSection = true,
 }) async {
   // Compact, atlas-only view of the study: flat typed arrays, drawn measures
   // only, decoded without materialising the JSON as a string. See atlas_data.dart
@@ -182,11 +202,18 @@ Future<String> _buildSync({
           'sample of origins outside the study area (seed '
           '${res.choiceSampled!['seed']}). Unbiased, but carrying sampling '
           'error; node count and total depth are exact where shown. ';
+  // What the analyst asked for. A metropolitan study has a quarter of a
+  // million streets, and every map page draws all of them: five measures
+  // across eleven radii is seventy pages and a PDF no reader can open. The
+  // chooser exists so the atlas is the size of the question being asked.
+  final wantMeasures = measures ?? atlasMeasures;
+  final wantRadii = (radii == null || radii.isEmpty)
+      ? res.radii
+      : res.radii.where(radii.contains).toList();
   final totalPages = 2 +
       (rawLines != null ? 1 : 0) +
-      res.radii.length * 5 +
-      res.radii.length +
-      1;
+      wantMeasures.length * wantRadii.length +
+      (foregroundSection ? wantRadii.length + 1 : 0);
   var pageNo = 1;
 
   // ---- cover ----
@@ -325,8 +352,8 @@ Future<String> _buildSync({
   // raw layers CH / TD / NC, drawn for the WHOLE fetched network — the
   // buffer in a faded spectrum, the broken circle marking the effective
   // analysis edge (P2 print parity, owner request 2026-08-28) ----
-  for (final measure in ['NACH', 'NAIN', 'CH', 'TD', 'NC']) {
-    for (final radius in res.radii) {
+  for (final measure in wantMeasures) {
+    for (final radius in wantRadii) {
       final key = '${measure}_R$radius';
       final classes = res.quantileClasses(key);
       final ranges = res.classRanges(key);
@@ -371,7 +398,7 @@ Future<String> _buildSync({
               _footer(
                   sampledNote +
                   'Quantile classes within the study area; the faded spectrum '
-                  'beyond the broken circle is the analysed buffer — values '
+                  'beyond the broken circle is the analysed buffer - values '
                   'there increasingly miss the network past the map edge. '
                   '$attribution',
                   myPage,
@@ -399,7 +426,8 @@ Future<String> _buildSync({
   }
 
   final fgPages = <({String title, String radius, Uint8List survivors})>[
-    for (final radius in res.radii)
+    if (foregroundSection)
+      for (final radius in wantRadii)
       (
         title: 'Foreground network - NACH ≥ $foregroundNachThreshold - '
             '${radius == 'n' ? 'Rn' : 'R$radius m'}',
@@ -414,11 +442,13 @@ Future<String> _buildSync({
       if (p.survivors[i] == 0) everywhere[i] = 0;
     }
   }
-  fgPages.add((
-    title: 'Foreground network - NACH ≥ $foregroundNachThreshold at EVERY radius',
-    radius: res.radii.last,
-    survivors: everywhere,
-  ));
+  if (foregroundSection && fgPages.isNotEmpty) {
+    fgPages.add((
+      title: 'Foreground network - NACH ≥ $foregroundNachThreshold at EVERY radius',
+      radius: wantRadii.last,
+      survivors: everywhere,
+    ));
+  }
 
   for (final page in fgPages) {
     final classes = res.quantileClasses('NACH_R${page.radius}');

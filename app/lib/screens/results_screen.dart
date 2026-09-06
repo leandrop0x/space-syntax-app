@@ -8,6 +8,7 @@ import 'dart:io';
 import '../paths.dart';
 import 'dart:math' as math;
 import '../atlas_pdf.dart';
+import '../atlas_options.dart';
 import '../export_share.dart';
 import '../share_anchor.dart';
 import '../pipeline.dart' show studyIdOf;
@@ -698,10 +699,9 @@ class _ResultsScreenState extends State<ResultsScreen> {
             leading: const Icon(Icons.picture_as_pdf_outlined, color: _text),
             title: const Text('Atlas PDF',
                 style: TextStyle(color: _text, fontSize: 15)),
-            subtitle: Text(
-                'A4 landscape - one map per measure and radius '
-                '(${res.radii.length * 2} pages + cover)',
-                style: const TextStyle(color: _dim, fontSize: 12)),
+            subtitle: const Text(
+                'A4 landscape - choose the measures and radii to print',
+                style: TextStyle(color: _dim, fontSize: 12)),
             onTap: () {
               Navigator.pop(sheetCtx);
               _shareAtlas();
@@ -768,6 +768,13 @@ class _ResultsScreenState extends State<ResultsScreen> {
   }
 
   Future<void> _shareAtlas() async {
+    // Ask before building. A metropolitan study printed at every measure and
+    // radius is a PDF the builder cannot assemble - it holds the whole
+    // document in memory - so the analyst sees the page count and the size
+    // first, and prints the pages they actually want.
+    final choice = await chooseAtlas(context,
+        radii: res.radii, segments: res.segments.length);
+    if (choice == null || !mounted) return;
     setState(() => _sharing = true);
     final docsPath = appDocs;
     final studyId = studyIdOf(res.pinLat, res.pinLon);
@@ -835,6 +842,9 @@ class _ResultsScreenState extends State<ResultsScreen> {
         studyName: name,
         epsg: epsg,
         studyM: widget.studyM,
+        measures: choice.measures,
+        radii: choice.radii,
+        foregroundSection: choice.foreground,
         tilesDir: '$docs/tiles',
         // What is on screen is what prints. The slider is the preview: only the
         // eye can judge whether violet and indigo still separate from a
