@@ -24,6 +24,46 @@ Eleven builds shipped on 22–23 August (14–24). Builds 12 and 13 never reache
 TestFlight — 12 was blocked on a locked machine, 13 was rejected for a stale
 version number.
 
+### 2026-09-18 — THE MEMORY STUDY: it was one fold (read before touching analyze.rs)
+
+The Mac app reached 10–19 GB on a 246,398-segment × 11-radius study and got
+the 48 GB mini thrashing twice in a day. Measured with the engine driven
+exactly as the app drives it (session + 2,000-origin chunks, no Flutter):
+
+| engine, 14 threads | peak | CPU | per chunk |
+|---|---|---|---|
+| as shipped — one working set per rayon SPLIT | **10.29 GB** | 1254% | 49 s |
+| `with_min_len` — one set per thread | 1.99 GB | 724% | 65 s (rejected: tail idles) |
+| **pooled working sets (built into the mini's local Mac app; UNCOMMITTED, not on TestFlight)** | **2.54 GB** | 1270% | **46 s** |
+
+The audit's H5 was mis-modelled: rayon calls a fold's identity once per
+*split*, not per worker, and under work-stealing a chunk splits 40–60 ways —
+each piece zeroing ~180 MB (accumulator + traversal table + a second
+accumulator for the reduce identity). `run_indexed` now LEASES working sets
+from a pool (`Lease`, Drop returns the set) and reduces with a free `Acc::empty`.
+Live sets ≤ running pieces = threads; splitting and stealing unchanged;
+unsampled sums are whole bin counts so results are bit-identical; 35 tests pass.
+
+Second half: the macOS budget channel reported a CONSTANT 60% of RAM, so the
+planner never saw another process eating the machine and never engaged its
+own thread cap or radius batching. It now reports free + inactive +
+speculative + purgeable pages (`host_statistics64`), like iOS's headroom.
+Proof in the app itself: the 246k × 11 Manila study (pin 14.5908, 120.9762,
+10 km) completed 13:06 with a **3.9 GB peak** for the whole app across all
+four stages (sampler, 60 s cadence) — the remaining 68% of stage 3 took 36
+minutes at a flat 3.0–3.1 GB. Both changes are uncommitted in the working
+tree as of this entry; the iOS/TestFlight builds do NOT have them yet.
+
+Also that day: Synology Drive's file provider + UI held ~40 GB of the mini
+(macOS respawns the extension after a kill — disable it in Login Items &
+Extensions → File Providers for long runs); the mini has NO backups; the Mac
+app was built and installed on the mini ad-hoc signed (local only). Developer
+ID: the original 20 Aug cert's private key is gone from the mini; Xcode's
+"Developer ID Application" mints the LEGACY type (expires 1 Feb 2027 — the old
+intermediate's date), a G2 (to 2031) must come from the developer portal; the
+ASC API refuses Developer ID creation without Account Holder, so
+`asc-make-cert.py developer-id` cannot work. The Air holds the G2.
+
 ### AUDIT 2026-08-29 — read `docs/audit-2026-08-29.md` (+ PDF) before scaling further
 
 Full codebase audit for the largest-network goal. The numbers are right and the

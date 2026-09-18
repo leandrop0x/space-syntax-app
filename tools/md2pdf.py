@@ -88,7 +88,9 @@ def flush_table(rows):
         widths = [avail * w for w in (0.40, 0.32, 0.28)]
     else:
         widths = [avail / ncols] * ncols
-    t = Table(data, colWidths=widths, repeatRows=1)
+    # splitInRow: a punchlist row can run longer than a page (P7, P8) — let
+    # reportlab (>= 4.0) break a row across pages instead of refusing the table
+    t = Table(data, colWidths=widths, repeatRows=1, splitInRow=1)
     t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), THBG),
         ("GRID", (0, 0), (-1, -1), 0.4, RULE),
