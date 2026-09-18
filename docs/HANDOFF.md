@@ -67,7 +67,8 @@ punchlist P9, P11, P12, P17-P19 and C1 say what and why. How to think about it:
   with the extracted entitlements: its own empty container.
 - **Found on the way**: results.bin was never used (written before its
   payload; P17, fixed); a bundle could carry another study's tables (P18,
-  guarded); a region is used only when it holds the WHOLE map (P19, proposed).
+  guarded); a region was used only when it held the WHOLE map — **fixed the
+  same day, see the P19 entry below.**
 - **Frames and pictures (§3, §4, build 2)**: a frame is centre + GROUND
   extent (`lib/frames.dart`), stored under `frames` in meta.json. Pictures
   (`lib/sheet.dart`) use the atlas page geometry in PDF points and the
@@ -76,6 +77,38 @@ punchlist P9, P11, P12, P17-P19 and C1 say what and why. How to think about it:
   follow; `sheet_test` fails if they drift. Draw anything metric in GROUND
   metres: display metres are Mercator (x 1/cos lat) — the atlas scale bar
   got that wrong until P20.
+
+### 2026-09-18 (later) — P19: a region covering only PART of a map is no longer ignored
+
+`acquireExtract` (`app/lib/acquire.dart`) used to ask `regionFor` for a single
+region that fully **covered** the fetch box; a region overlapping only part of
+it (London: a 24×22 km region under a 40 km map) failed that check and the
+whole map was re-fetched from Overpass every time — the region's cells sat on
+disk unused. Now `regionCellsForBox` (`app/lib/regions.dart`) reads every
+0.05° cell the box needs from ANY downloaded region that already has it —
+cells from more than one overlapping region combine — and returns the
+`[la, lo]` indices still needed. `fetchMissingCells` fetches only those, one
+0.05° tile at a time via `fetchTileRaw` (the same call a region download
+uses), and saves each fetched cell into whichever region's extent contains
+it, so the gap closes permanently rather than being re-fetched next time too.
+**A missing cell file counts as a confirmed-empty water cell — skip it, do
+not fetch it — only when a COMPLETE region's extent contains it**; an
+interrupted region proves nothing about a cell it never reached, so that
+cell still goes to `missing`. `acquireExtract` falls through to the old
+static-extract/full-Overpass path only when no region has anything for the
+box at all (`RegionCells.used == 0`) — outside every region, nothing changed.
+The pin-screen status line (`_regionStatus` in `pin_screen.dart`) now reports
+real cell counts via the cheap `regionCellCoverage` (existence checks only,
+no decoding — it redraws on every crosshair move) instead of the old
+"the whole map comes from the network", which was no longer true. Tests:
+`region_cells_test.dart`, 6 cases — the load-bearing one fetches the same
+four cells two ways (two from a region's disk cells, two from a fake
+`TileFetcher`) and asserts the assembled nodes and ways are identical to
+fetching all four fresh, by construction (both paths run the same
+deterministic cell-content generator, so "read from a region" and "fetch it"
+are checked to mean the same thing, not just to both return *something*).
+`flutter analyze` clean; full `flutter test` 41 pass / 7 skip (fixtures
+still absent — unchanged from before this entry).
 
 ### 2026-09-18 — THE MEMORY STUDY: it was one fold (read before touching analyze.rs)
 

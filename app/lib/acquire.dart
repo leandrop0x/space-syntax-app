@@ -48,20 +48,21 @@ Future<String> acquireExtract({
   final meta = File('$docs/extract.meta.json');
   void writeMeta() => meta.writeAsStringSync(
       jsonEncode({'pin_lat': lat, 'pin_lon': lon, 'fetch_radius_m': fetchR}));
-  // A downloaded region always wins: it is local, complete and dated.
-  final region = regionFor(docs, lat, lon, fetchR);
-  if (region != null) {
-    onStatus?.call('Using downloaded region "${region.name}"…');
-    final fromRegion = extractFromRegion(
-      docs: docs,
-      region: region,
-      lat: lat,
-      lon: lon,
-      radiusM: fetchR,
-      onStatus: onStatus,
-    );
-    if (fromRegion != null) {
-      cache.writeAsStringSync(fromRegion);
+  // Downloaded region cells win wherever they exist (P19): a region that
+  // covers only PART of the study's map used to be ignored entirely and the
+  // whole map fetched again from scratch — now only the gap is fetched.
+  final have = regionCellsForBox(docs, lat, lon, fetchR);
+  if (have.used > 0) {
+    var cells = have;
+    if (have.missing.isNotEmpty) {
+      onStatus?.call(
+          'Using ${have.used} downloaded cells, fetching ${have.missing.length} more…');
+      cells = await fetchMissingCells(docs, have, onStatus: onStatus);
+    } else {
+      onStatus?.call('Using downloaded region cells (${have.used})…');
+    }
+    if (cells.ways.isNotEmpty) {
+      cache.writeAsStringSync(cellsToExtractJson(cells, lat, lon, fetchR));
       writeMeta();
       return cache.path;
     }

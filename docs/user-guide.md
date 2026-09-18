@@ -93,8 +93,10 @@ app names it after its most common main road once the first cells arrive
 the pin screen opens framed on the region with the pin at its centre; drag the
 map to place the pin — the coordinates fill themselves in. Downloaded regions
 are outlined on the pin map, and a line under the coordinates says whether the
-pin's map will load offline. On a Mac, zoom with the scroll wheel or the + / −
-buttons.
+pin's map will load offline. A map that only partly overlaps a region uses
+whatever cells the region already has and fetches just the rest from the
+network — you are never charged for the whole map twice. On a Mac, zoom with
+the scroll wheel or the + / − buttons.
 
 **Your pins follow you.** Pins, study settings, names and every correction you
 make sync automatically across your own devices through iCloud. Drop a pin on

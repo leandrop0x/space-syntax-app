@@ -14,7 +14,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'overpass.dart' show fetchTileRaw;
+import 'overpass.dart' show RawTile, fetchTileRaw;
 import 'study_names.dart' show suggestRegionName;
 
 String? _nameFrom(List<Map<String, dynamic>> ways) => suggestRegionName(ways);
@@ -210,52 +210,187 @@ List<String> regionCellPaths(
   return out;
 }
 
-/// Assemble a study extract from a downloaded region — the local equivalent
-/// of fetchStaticExtract, and the same output shape the engine expects.
-String? extractFromRegion({
-  required String docs,
-  required Region region,
-  required double lat,
-  required double lon,
-  required double radiusM,
-  void Function(String)? onStatus,
-}) {
+/// A cell file for (la, lo), from any downloaded region that has it on disk
+/// — a study's map can overlap more than one region, and a cell's presence
+/// is proof it was fetched successfully regardless of which region's folder
+/// it landed in or whether that region's download later failed elsewhere.
+File? _findCellFile(String docs, int la, int lo) {
+  final dir = Directory(regionsDir(docs));
+  if (!dir.existsSync()) return null;
+  final name = '${_cellName(la, lo)}.json.gz';
+  for (final d in dir.listSync().whereType<Directory>()) {
+    final f = File('${d.path}/$name');
+    if (f.existsSync()) return f;
+  }
+  return null;
+}
+
+/// True when some COMPLETE region's extent fully contains this cell — that
+/// download reached it and, absent a file, found no streets (e.g. water).
+/// An incomplete region proves nothing about a cell it did not finish.
+bool _cellAttempted(List<Region> regions, int la, int lo) => regions.any((r) =>
+    r.complete &&
+    la * cellStep >= r.south - 1e-9 &&
+    (la + 1) * cellStep <= r.north + 1e-9 &&
+    lo * cellStep >= r.west - 1e-9 &&
+    (lo + 1) * cellStep <= r.east + 1e-9);
+
+List<List<int>> _cellRange(double lat, double lon, double radiusM) {
   final dLat = radiusM / 110600.0;
   final dLon = radiusM / (111320.0 * math.cos(lat * math.pi / 180.0));
   final la0 = ((lat - dLat) / cellStep).floor();
   final la1 = ((lat + dLat) / cellStep).floor();
   final lo0 = ((lon - dLon) / cellStep).floor();
   final lo1 = ((lon + dLon) / cellStep).floor();
-  final nodes = <int, Map<String, dynamic>>{};
-  final ways = <int, Map<String, dynamic>>{};
-  var used = 0;
+  final out = <List<int>>[];
   for (var la = la0; la <= la1; la++) {
     for (var lo = lo0; lo <= lo1; lo++) {
-      final f = File('${regionsDir(docs)}/${region.id}/${_cellName(la, lo)}.json.gz');
-      if (!f.existsSync()) continue; // genuinely empty cell
-      try {
-        final v = jsonDecode(utf8.decode(gzip.decode(f.readAsBytesSync())))
-            as Map<String, dynamic>;
-        for (final n in (v['nodes'] as List)) {
-          nodes[(n['id'] as num).toInt()] = n as Map<String, dynamic>;
-        }
-        for (final w in (v['ways'] as List)) {
-          ways[(w['id'] as num).toInt()] = w as Map<String, dynamic>;
-        }
-        used++;
-      } catch (_) {}
+      out.add([la, lo]);
     }
   }
-  if (ways.isEmpty) return null;
-  onStatus?.call('Using downloaded region "${region.name}" ($used cells)');
+  return out;
+}
+
+/// Cells a study's fetch box needs but has neither on disk nor confirmed
+/// empty — cheap (existence checks only, no decoding), for a live status
+/// line that redraws on every crosshair move.
+(int used, int missing) regionCellCoverage(
+    String docs, double lat, double lon, double radiusM) {
+  final regions = listRegions(docs);
+  var used = 0, missing = 0;
+  for (final c in _cellRange(lat, lon, radiusM)) {
+    if (_findCellFile(docs, c[0], c[1]) != null) {
+      used++;
+    } else if (!_cellAttempted(regions, c[0], c[1])) {
+      missing++;
+    }
+  }
+  return (used, missing);
+}
+
+/// Nodes and ways assembled from downloaded region cells, plus the cell
+/// indices ([la, lo] pairs) still needed from the network.
+class RegionCells {
+  final Map<int, Map<String, dynamic>> nodes;
+  final Map<int, Map<String, dynamic>> ways;
+  final List<List<int>> missing;
+  final int used;
+  final String timestamp;
+  const RegionCells(
+      this.nodes, this.ways, this.missing, this.used, this.timestamp);
+}
+
+/// A study's fetch box, read from whatever downloaded region cells already
+/// cover it (P19) — a region covering only PART of the map used to be
+/// ignored entirely and the whole map fetched again. What is missing (never
+/// downloaded, not a confirmed-empty cell) is returned for the caller to
+/// fetch — see [fetchMissingCells].
+RegionCells regionCellsForBox(
+    String docs, double lat, double lon, double radiusM) {
+  final regions = listRegions(docs);
+  final nodes = <int, Map<String, dynamic>>{};
+  final ways = <int, Map<String, dynamic>>{};
+  final missing = <List<int>>[];
+  var used = 0;
+  var timestamp = 'unknown';
+  for (final c in _cellRange(lat, lon, radiusM)) {
+    final la = c[0], lo = c[1];
+    final f = _findCellFile(docs, la, lo);
+    if (f == null) {
+      if (!_cellAttempted(regions, la, lo)) missing.add(c);
+      continue;
+    }
+    try {
+      final v = jsonDecode(utf8.decode(gzip.decode(f.readAsBytesSync())))
+          as Map<String, dynamic>;
+      for (final n in (v['nodes'] as List)) {
+        nodes[(n['id'] as num).toInt()] = n as Map<String, dynamic>;
+      }
+      for (final w in (v['ways'] as List)) {
+        ways[(w['id'] as num).toInt()] = w as Map<String, dynamic>;
+      }
+      timestamp = (v['timestamp'] as String?) ?? timestamp;
+      used++;
+    } catch (_) {
+      missing.add(c);
+    }
+  }
+  return RegionCells(nodes, ways, missing, used, timestamp);
+}
+
+/// Signature of [fetchTileRaw] — overridable so tests can assemble a
+/// mixed region/network extract without a real Overpass call.
+typedef TileFetcher = Future<RawTile?> Function(
+    double s, double w, double n, double e);
+
+/// Fetches the cells [have] is missing, one 0.05-degree tile at a time, the
+/// same way a region download does (P19). A fetched cell is saved into
+/// whichever downloaded region's extent contains it, so the next study that
+/// overlaps that gap finds it already there; a cell outside every region is
+/// used but not saved. Returns the union with an empty `missing` — a mirror
+/// that failed on every attempt just leaves that cell's streets absent, the
+/// same as a real gap in OpenStreetMap.
+Future<RegionCells> fetchMissingCells(
+  String docs,
+  RegionCells have, {
+  TileFetcher fetchTile = fetchTileRaw,
+  void Function(String)? onStatus,
+}) async {
+  if (have.missing.isEmpty) return have;
+  final regions = listRegions(docs);
+  final nodes = Map<int, Map<String, dynamic>>.from(have.nodes);
+  final ways = Map<int, Map<String, dynamic>>.from(have.ways);
+  var timestamp = have.timestamp;
+  for (var i = 0; i < have.missing.length; i++) {
+    final la = have.missing[i][0], lo = have.missing[i][1];
+    onStatus?.call('Using ${have.used} downloaded cells, fetching the rest '
+        '(${i + 1}/${have.missing.length})…');
+    final s = la * cellStep, w = lo * cellStep;
+    final tile = await fetchTile(s, w, s + cellStep, w + cellStep);
+    if (tile == null) continue; // absent, like an OSM gap; not fatal
+    for (final n in tile.nodes) {
+      nodes[(n['id'] as num).toInt()] = n;
+    }
+    for (final wy in tile.ways) {
+      ways[(wy['id'] as num).toInt()] = wy;
+    }
+    timestamp = tile.timestamp;
+    if (tile.ways.isEmpty) continue;
+    for (final r in regions) {
+      if (la * cellStep >= r.south - 1e-9 &&
+          (la + 1) * cellStep <= r.north + 1e-9 &&
+          lo * cellStep >= r.west - 1e-9 &&
+          (lo + 1) * cellStep <= r.east + 1e-9) {
+        final dir = Directory('${regionsDir(docs)}/${r.id}');
+        if (dir.existsSync()) {
+          final payload = jsonEncode({
+            'source': 'overpass',
+            'timestamp': tile.timestamp,
+            'nodes': tile.nodes,
+            'ways': tile.ways,
+          });
+          File('${dir.path}/${_cellName(la, lo)}.json.gz')
+              .writeAsBytesSync(gzip.encode(utf8.encode(payload)));
+        }
+        break;
+      }
+    }
+  }
+  return RegionCells(nodes, ways, const [], have.used, timestamp);
+}
+
+/// The engine's extract JSON from assembled cells — same shape a fresh
+/// Overpass fetch or the pre-build cells produce.
+String cellsToExtractJson(
+    RegionCells cells, double lat, double lon, double radiusM) {
   return jsonEncode({
-    'source': 'region:${region.name} (${region.source})',
-    'timestamp': region.timestamp,
+    'source': 'region cells (${cells.used})',
+    'timestamp': cells.timestamp,
     'pin_lat': lat,
     'pin_lon': lon,
     'fetch_radius_m': radiusM,
-    'nodes': nodes.values.toList(),
-    'ways': ways.values.toList(),
+    'nodes': cells.nodes.values.toList(),
+    'ways': cells.ways.values.toList(),
   });
 }
 

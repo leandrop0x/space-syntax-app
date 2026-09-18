@@ -510,9 +510,10 @@ class _PinScreenState extends State<PinScreen> {
 
   /// The one line that answers "will this pin's map load offline?", kept
   /// live as the crosshair moves. Full cover means the whole 2 x Rmax map
-  /// comes from the region; a pin inside a region whose map runs past the
-  /// edge fetches the rest from the network; outside every region, the map
-  /// comes from pre-built cells (Philippines) or OpenStreetMap.
+  /// comes from downloaded cells; a map that only partly overlaps a region
+  /// now uses those cells and fetches just the gap (P19), not the whole
+  /// map again; outside every region, the map comes from pre-built cells
+  /// (Philippines) or OpenStreetMap.
   Widget _regionStatus() => ValueListenableBuilder<(double, double)>(
         valueListenable: _pin,
         builder: (_, pin, _) {
@@ -525,20 +526,10 @@ class _PinScreenState extends State<PinScreen> {
             text = 'Inside "${full.name}" - the map loads offline from it';
             color = const Color(0xFF7BE38B);
           } else {
-            Region? partial;
-            for (final r in _regions) {
-              if (r.complete && r.contains(lat, lon)) {
-                partial = r;
-                break;
-              }
-            }
-            if (partial != null) {
-              // The region is only used when it holds the WHOLE map; a map
-              // that runs past its edge is fetched entire from the network
-              // (the line used to say "the rest", which was not true).
-              text = 'Pin is in "${partial.name}", but its map (${(fetchR / 1000).toStringAsFixed(0)} km '
-                  'radius) runs past the region\'s edge, so the whole map comes from '
-                  'the network';
+            final (used, missing) = regionCellCoverage(appDocs, lat, lon, fetchR);
+            if (used > 0) {
+              text = 'Uses $used downloaded cells and fetches $missing more '
+                  'from the network';
               color = const Color(0xFFE8A28A);
             } else {
               text = 'Not in a downloaded region - map from pre-built cells or OpenStreetMap';
