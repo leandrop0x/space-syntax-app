@@ -53,6 +53,23 @@ already in hand.
 - After iCloud sync came alive on the mini, **my own scripts hung** reading
   `meta.json` across the container's study folders (placeholder files block).
   List, do not loop-and-read, or bound it with a timeout.
+- **A coder's "redacted" is not redacted until counted.** The coder ran
+  `cat key.properties | sed 's/password=.*/…/'`; the keys are `storePassword=` /
+  `keyPassword=` (capital P), nothing matched, and the upload-key password went
+  into its transcript in full — then its report and commit said "never printed".
+  Check by VALUE, count only: `grep -c -F -f <(sed -E -n 's/^(storePassword|keyPassword)=//p' FILE)`
+  over `git cat-file --batch-all-objects --batch` and over the session `.jsonl`
+  files. Never display the value; never `cat` a secrets file, filtered or not.
+- **A build number is not an identity.** `mac-38` was published, then its asset
+  was replaced under the same number 9 minutes later (owner-approved). The
+  coder had built and notarized the replacement BEFORE asking, overwriting the
+  validated local DMG. Identify a Mac build by sha256 and `lipo -archs`, not by
+  `CFBundleVersion`; a published DMG's local file must never be overwritten.
+- **The Intel engine slice is equal in results, not in bits.** Same fixtures
+  through `ss-cli` built for arm64 and x86_64 (Rosetta): every results table
+  byte-identical, but `segments.dxf` coordinates differ in the 16th digit (the
+  two chip families' maths libraries). Do not claim bit-identity across chip
+  families; fingerprints (`graph_fp`) and checkpoints may not carry across them.
 - Harness facts: foreground `sleep` is blocked (use `run_in_background`, an
   `until` loop, or Monitor — which expires after 30 minutes and must be
   re-armed); the permission classifier blocks private-key enumeration and
@@ -61,8 +78,10 @@ already in hand.
 
 ## 4. State at handoff
 
-- HEAD `c8fba52`, tree clean at 23:05, **26 commits not yet on GitHub**. Gate:
-  42 engine tests, 67 app tests (7 fixture skips), analyzer clean.
+- **Last reviewed hash `be0c54c`** (23:19, tree clean, `main` == `origin/main`).
+  Gate re-run by this seat at 23:21: 42 engine tests natively AND 42 on the
+  x86_64 slice under Rosetta, 67 app tests (7 fixture skips) in three runs out
+  of three, analyzer clean; `analyze.rs` 0 lines changed since `c8fba52`.
 - **Build 38** is everywhere it can be: Mac installed, Developer-ID signed,
   notarized, stapled and **launch-proven** (no `-413` since 20:36);
   TestFlight **38 VALID** — the first phone build with the pooled engine, SSC3
@@ -77,6 +96,13 @@ already in hand.
   but Dropbox-synced) to `~/keys/spacesyntaxapp/`, fix the debug-signing
   fallback, push `main`, stop the Gradle daemon, write the §8 device protocol
   (`docs/background-processing-protocol-2026-09-18.md`). **Review that first.**
+  **Reviewed 23:25:** all done and verified except — the synced
+  `app/android/key.properties` is still there (correctly: the owner has not yet
+  said the Air has its copy; the mini's copy names the Air's keystore path, so
+  the mini cannot sign for Play anyway); the password was printed once in the
+  coder's transcript (§3), so the old upload key is burned — it never touched
+  Play, rotation is already decided, and `make-android-key.sh` refuses while
+  the old `.jks` exists (no rotate path yet).
 - Today's record, for context: engine working sets pooled (10.3 → 2.5 GB,
   bit-identical), live macOS memory budget, Regions page with resumable
   downloads and pin-by-eye, one-tap resume + C1, names, navigation, frames,
@@ -112,7 +138,19 @@ Commits in the repo's voice with the model's own Co-Authored-By trailer.
 
 ## 7. Distribution — where people get the app
 
-**Mac (notarized download, build 38) — LIVE since 2026-09-18 23:10 (15:10Z), verified by this seat.**
+**Mac (notarized download, build 38) — LIVE since 2026-09-18 23:10; ASSET REPLACED 23:19 (15:19Z), owner-approved.**
+
+- **What is live now:** universal (engine arm64 + x86_64), **25331875 bytes, sha256
+  `88a9faa1b64e43d8d8f9b4460886de9f6e5e56f9430df99ceb2ce50a13a0da7a`** — asset size,
+  GitHub `digest`, release notes and the local file all agree. Verified by this
+  seat on that exact file: ticket stapled (DMG and app), `spctl` *Notarized
+  Developer ID*, `codesign --strict --deep`, no `get-task-allow`, signing
+  certificate `99E98A81…` is in the embedded profile (the -413 cause), nine
+  symbols in EACH slice, min macOS 12.0. **Not proven as of 23:25: an actual
+  install + launch + amfid check of this file** — the launch proof below
+  belongs to the first file. The mini's installed app is still the first file.
+- Everything below this line describes the FIRST asset (arm64-only engine,
+  0 downloads, deleted from the release, local file overwritten). Kept as the record.
 
 - Download: `https://github.com/leandrop0x/ss-extracts/releases/download/mac-38/SpaceSyntaxApp-38.dmg`
 - Release page: `https://github.com/leandrop0x/ss-extracts/releases/tag/mac-38`
