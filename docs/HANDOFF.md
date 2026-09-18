@@ -505,6 +505,21 @@ study started on one Mac and continued on a different one of the other chip
 family — worth a line in the user guide if that scenario ever comes up in
 practice; not urgent, not yet done.
 
+**The public `mac-38` file, as it stands right now: 25331875 bytes, sha256
+`88a9faa1b64e43d8d8f9b4460886de9f6e5e56f9430df99ceb2ce50a13a0da7a`.** As of
+the Architect-Auditor's 23:25 review this exact file had never been
+installed or launched by anyone — the launch proof earlier that night
+belonged to the FIRST (arm64-only, since deleted) asset. **Fixed the same
+night, owner-approved**: downloaded fresh from the release (not the local
+build artifact), sha256 verified against the number above BEFORE installing,
+installed over the mini's `/Applications` copy, launched. Process stayed up
+(29+ s, stable, idle CPU); `log show --predicate 'process == "amfid"'` over
+the install+launch window: 79 lines, **0** containing
+413/error/denied/reject/fail; `SyncedDefaults` logged the full
+`kvs/register → kvs/synchronize → kvs/get-change-token → kvs/save-change-token
+→ kvs/cloud-sync` sequence cleanly. This exact published file is now proven,
+not just gated.
+
 **`docs/background-processing-protocol-2026-09-18.md`** is a one-page,
 plain-language protocol for measuring §8 on the owner's own iPhone and iPad
 with build 38: two studies (~30k and ~200k segments), background (never
