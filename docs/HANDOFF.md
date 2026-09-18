@@ -505,32 +505,28 @@ the first, failing with a confusing `unknown subcommand` error that has
 nothing to do with what's actually wrong. Fixed: picks the newest version
 with `sort -V`, deterministically. Commit 2d21017.
 
-**Two things for the owner, not fixed silently:**
-1. `app/android/key.properties` on this Mac still points to the Air's
-   keystore path (`/Users/leandropoco/keys/...`), because the file itself —
-   gitignored, but physically inside `app/android/`, which IS inside the
-   Dropbox-synced tree — arrived here via Dropbox sync despite the intent
-   recorded elsewhere in this doc ("both gitignored, both outside the
-   Dropbox folder"). It is not outside the Dropbox folder; only the `.jks`
-   itself is (correctly) per-machine. Its plaintext store/key password is
-   therefore sitting in a Dropbox-synced file on every machine signed into
-   that account. Tonight's build used the documented debug-signing fallback
-   (moved `key.properties` aside, built, moved it back unchanged — verified
-   byte-identical, never read past confirming it existed) rather than
-   touching it. Worth deciding: move `key.properties` itself to live beside
-   the `.jks` (outside Dropbox, per machine) instead of inside `app/android/`,
-   and/or rotate the key if its exposure to every synced machine is unwanted.
-2. Smaller: the debug-signing fallback in `build.gradle.kts` only checks
-   whether `key.properties` **exists**, not whether the keystore path it
-   names actually resolves — so a stale synced copy (exactly tonight's case)
-   fails the build hard instead of falling back the way its own comment says
-   it should for "someone else's machine." Not fixed — it's release-signing
-   logic, left for the owner to say whether the fix should also verify the
-   file, or whether it's simpler to just fix item 1 above and make this moot.
+**Both things above, resolved the same night, owner-directed:**
+1. `key.properties` now lives at `~/keys/spacesyntaxapp/key.properties` —
+   genuinely outside the repo (and so outside Dropbox and git both), beside
+   where the `.jks` already correctly lived. `build.gradle.kts` and
+   `tools/make-android-key.sh` both read/write that path now; the old
+   `app/android/key.properties` was copied there first (content never
+   printed) — the Dropbox-synced original at `app/android/key.properties` is
+   deleted only once the owner confirms the Air holds its own independent
+   copy (asked, pending as of this entry — do not delete it first). Rotation:
+   the owner will
+   cut a fresh upload key before the first Play upload (punchlist L-item),
+   since this one's password sat in a synced file for an unknown stretch —
+   cheap and clean rather than trying to reason about who might have seen it.
+2. The fallback now checks both — file present AND its named keystore
+   actually resolving on this machine — before trusting the upload config,
+   and logs a loud `WARNING:` naming exactly what's missing when it falls
+   back to debug signing, instead of failing confusingly or succeeding
+   quietly with a stale path.
 3. **A genuine Android release/Play build on this Mac still needs the
-   upload key itself** — either copied here (a decision, not done) or Android
-   Play builds stay the Air's job. The toolchain is what was asked for
-   tonight; it is proven working, not yet used to ship anything.
+   upload key itself present at the new path** — either generated here fresh
+   (see rotation above) or Android Play builds stay the Air's job. The
+   toolchain itself is proven working; nothing Android has shipped yet.
 
 ### AUDIT 2026-08-29 — read `docs/audit-2026-08-29.md` (+ PDF) before scaling further
 
@@ -843,8 +839,14 @@ and best-fit radius (#20), R2 attraction reach (#22), R3 more measures (#19).
    **PLAY INTERNAL TESTING PREPARED (2026-08-29).** Owner already holds a Play
    developer account (fee + ID verification cleared). `tools/make-android-key.sh`
    created the UPLOAD key at `~/keys/spacesyntaxapp-upload.jks` with its
-   password in `app/android/key.properties` — both gitignored, both outside
-   the Dropbox folder, neither ever committed (checked). build.gradle.kts
+   password in `app/android/key.properties` — both gitignored, neither ever
+   committed (checked). **Correction, 2026-09-18: this entry's "both outside
+   the Dropbox folder" was wrong for key.properties** — `app/android/` is
+   inside the Dropbox-synced repo, so a gitignored file there still syncs to
+   every machine on the account; it did, and its plaintext password went
+   with it. Fixed the same day: key.properties now lives at
+   `~/keys/spacesyntaxapp/key.properties`, genuinely outside the repo. See
+   that day's entry above. build.gradle.kts
    signs release with it when present and falls back to debug signing when
    absent, so a fresh clone still builds something installable that Play will
    correctly refuse. `tools/build-android.sh play` produces a signed AAB with

@@ -52,7 +52,7 @@ done
 echo "== app"
 cd app
 if [ "$1" = "play" ]; then
-  [ -f android/key.properties ] || { echo "no upload key: run tools/make-android-key.sh"; exit 1; }
+  [ -f ~/keys/spacesyntaxapp/key.properties ] || { echo "no upload key: run tools/make-android-key.sh"; exit 1; }
   ~/dev/flutter/bin/flutter build appbundle --release
   OUT=build/app/outputs/bundle/release/app-release.aab
 else

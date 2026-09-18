@@ -215,6 +215,13 @@ fine for testing and not enough for the Play Store), and pin sync — that runs
 on iCloud, which Android has no part in, so an Android device keeps its own
 work.
 
+*2026-09-18: the upload key exists (`~/keys/spacesyntaxapp-upload.jks`, made
+2026-08-29) but its password sat in a Dropbox-synced file for an unknown
+stretch before being moved to `~/keys/spacesyntaxapp/key.properties`, outside
+the repo, on the mini. **Owner decision: rotate before the first Play
+upload** — a fresh key made with `tools/make-android-key.sh`, cheap and
+clean, rather than shipping on one whose exposure window is uncertain.*
+
 ---
 
 ## Part 1c — Audit findings, 29 August 2026 (full report: audit-2026-08-29.md)
