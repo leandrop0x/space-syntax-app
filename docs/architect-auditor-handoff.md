@@ -78,7 +78,16 @@ already in hand.
 
 ## 4. State at handoff
 
-- **Last reviewed hash `be0c54c`** (23:19, tree clean, `main` == `origin/main`).
+- **Last reviewed hash `a899b4a`** (19 Sep 00:07, tree clean, `main` == `origin/main`;
+  gate re-run 00:12, same result). At that review: the coder's correction of the
+  password claim is accurate, but while writing it the coder typed the real
+  password into a `python3 -c` command (value count in its transcript 1 → 2; still
+  0 in git, docs and memory) — rotate the key in a FRESH window. Its build-39
+  summary listed the sidecar-race fix (`88dd25d`, already inside build 38) and
+  offered to bump and gate before the approved Intel gates and review tooling
+  fixes existed; sent back. `graph_fp` hashes float bits (`ss-ffi/src/lib.rs`
+  ~748–767: lengths, coordinates, angles), so add-radii and resume WILL refuse
+  across chip families — fails safe. Previous: `be0c54c` (23:19).
   Gate re-run by this seat at 23:21: 42 engine tests natively AND 42 on the
   x86_64 slice under Rosetta, 67 app tests (7 fixture skips) in three runs out
   of three, analyzer clean; `analyze.rs` 0 lines changed since `c8fba52`.
