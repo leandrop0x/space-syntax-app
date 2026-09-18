@@ -600,6 +600,38 @@ class StudyRun extends ChangeNotifier {
   double resumedAt = 0;
   DateTime? lastSave;
 
+  /// Minutes remaining, from the pace of chunks actually completed THIS run
+  /// — never from the pre-run guess (audit M1: a Manila-calibrated density
+  /// times the engine's steep n^2.3 cost curve told the owner 740 minutes
+  /// for a Paris study that took under an hour; the pre-fetch segment count
+  /// was never going to generalise past the city it was measured on). Null
+  /// until a rolling window has enough signal to trust — a first chunk or
+  /// two, still warming up the segment map, is noise. A short window (not
+  /// the whole run's average) so it reacts when the pace actually changes,
+  /// which it does: Rn is usually the slow phase and it runs last.
+  double? liveEtaMinutes;
+  final List<(DateTime, int)> _rateSamples = [];
+
+  void _recordRateSample() {
+    final now = DateTime.now();
+    _rateSamples.add((now, anDone));
+    if (_rateSamples.length > 8) _rateSamples.removeAt(0);
+    if (_rateSamples.length < 2 || anTotal <= 0) return;
+    final (t0, d0) = _rateSamples.first;
+    final dtSeconds = now.difference(t0).inMilliseconds / 1000.0;
+    final doneInWindow = anDone - d0;
+    if (dtSeconds < 10 || doneInWindow <= 0) return;
+    final perSecond = doneInWindow / dtSeconds;
+    liveEtaMinutes = (anTotal - anDone) / perSecond / 60.0;
+  }
+
+  static String etaWords(double minutes) {
+    if (minutes < 1) return 'under a minute';
+    if (minutes < 90) return '~${minutes.round()} min';
+    final h = minutes / 60;
+    return '~${h < 10 ? h.toStringAsFixed(1) : h.round()} h';
+  }
+
   /// How many radii already have a published, openable study on disk while the
   /// rest of the run continues (P5 item 4). Rn sorts last and is most of the
   /// compute, so the finite radii are readable hours before the run ends.
@@ -1093,6 +1125,8 @@ class StudyRun extends ChangeNotifier {
     // completes.
     anDone = 0;
     anTotal = 0;
+    liveEtaMinutes = null;
+    _rateSamples.clear();
     stopRequested = false;
     refusal = null;
     // §8: ask iOS to keep this process alive if the analyst backgrounds the
@@ -1154,6 +1188,7 @@ class StudyRun extends ChangeNotifier {
       }
       anDone = (v['done'] as num).toInt();
       anTotal = (v['total'] as num).toInt();
+      _recordRateSample();
       passTotal = (v['pass_total'] as num?)?.toInt() ?? 0;
       complete = v['complete'] == true;
       if (v['resumed'] == true) {
@@ -1202,8 +1237,9 @@ class StudyRun extends ChangeNotifier {
             ? 'radii ${_radiusWords(from)}${to - from > 1 ? '-${_radiusWords(to - 1)}' : ''}: '
             : '';
         final saved = lastSave == null ? '' : ' - saved ${_ago(lastSave!)}';
+        final eta = liveEtaMinutes == null ? '' : ' - about ${etaWords(liveEtaMinutes!)} left';
         notes[2] = '$which$pd / $passTotal origins - '
-            '${(100 * progress).toStringAsFixed(0)}%$saved';
+            '${(100 * progress).toStringAsFixed(0)}%$eta$saved';
       }
       // cheap; a no-op off iOS, and the system only shows it once the
       // analyst has actually backgrounded the app

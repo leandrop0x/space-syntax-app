@@ -245,9 +245,10 @@ SizeEstimate assessStudy({
           '${Platform.isMacOS ? 'the system will be under heavy memory pressure and may stop the run' : 'iOS will probably stop the run'} '
           'before it finishes — likely more than once. Progress is saved as '
           'it goes and you can resume, so you may still get there; each '
-          'attempt takes about ${minutes.round()} minutes. Fewer radii '
-          '(dropping Rn helps most) or a smaller largest radius would make '
-          'it comfortable.',
+          'attempt takes roughly ${minutes.round()} minutes — a planning '
+          'figure from the map\'s size, not a measurement, and it can be well '
+          'off for a network this shape. Fewer radii (dropping Rn helps '
+          'most) or a smaller largest radius would make it comfortable.',
     );
   }
   if (ratio >= 0.55 || minutes >= 12) {
@@ -258,9 +259,13 @@ SizeEstimate assessStudy({
       availableBytes: avail,
       minutes: minutes,
       verdict: Verdict.tight,
-      headline: 'Large study - about ${minutes.round()} minutes',
-      detail: '$size $needs. Keep the app open and the screen on. Progress is '
-          'saved along the way, so an interrupted run can be resumed.',
+      headline: 'Large study - roughly ${minutes.round()} minutes',
+      detail: '$size $needs. That time is a planning figure from the map\'s '
+          'size, not a measurement — real pace varies a lot by network shape, '
+          'and once analysis starts its own progress screen shows a truer '
+          'estimate from the pace actually seen. Keep the app open and the '
+          'screen on. Progress is saved along the way, so an interrupted run '
+          'can be resumed.',
     );
   }
   return SizeEstimate(
@@ -270,8 +275,11 @@ SizeEstimate assessStudy({
     availableBytes: avail,
     minutes: minutes,
     verdict: Verdict.ok,
-    headline: 'About ${minutes < 1 ? "under a minute" : "${minutes.round()} minutes"}',
-    detail: '$size, ${_mb(peak)} of about ${_mb(avail)} available.',
+    headline:
+        'Roughly ${minutes < 1 ? "under a minute" : "${minutes.round()} minutes"}',
+    detail: '$size, ${_mb(peak)} of about ${_mb(avail)} available. A planning '
+        'figure, not a measurement — the analysis screen will show a truer '
+        'estimate once it is actually running.',
   );
 }
 
