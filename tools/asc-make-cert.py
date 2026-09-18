@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
-"""Create an Apple Distribution certificate for THIS machine via the ASC API.
+"""Create a signing certificate for THIS machine via the ASC API.
 
-    tools/asc-make-cert.py
+    tools/asc-make-cert.py                  # Apple Distribution (App Store / TestFlight)
+    tools/asc-make-cert.py developer-id     # Developer ID Application (direct / notarised)
+
+developer-id is the correct request, and Apple refuses it: creating a
+Developer ID certificate needs the Account Holder role, which no API key
+can hold (HTTP 403, 2026-09-18). Kept so the request shape is on record;
+mint those in Xcode (legacy type, expires with the old intermediate on
+1 Feb 2027) or at developer.apple.com (choose the G2 sub-CA, five years).
 
 Generates a private key locally (it never leaves this Mac), asks App Store
 Connect to issue a distribution certificate for it, and installs both into the
@@ -15,6 +22,22 @@ HOME = os.path.expanduser("~")
 cfg = json.load(open(f"{HOME}/.appstoreconnect/private_keys/upload.json"))
 KEY_ID, ISSUER = cfg["key_id"], cfg["issuer_id"]
 KEY_PATH = f"{HOME}/.appstoreconnect/private_keys/AuthKey_{KEY_ID}.p8"
+
+# Developer ID must be the G2 type: certificates issued under Apple's original
+# Developer ID intermediate expire when that intermediate does (1 Feb 2027),
+# not five years out. See docs/HANDOFF.md.
+KINDS = {
+    "distribution": ("DISTRIBUTION", "SpaceSyntaxApp distribution"),
+    "developer-id": ("DEVELOPER_ID_APPLICATION_G2", "SpaceSyntaxApp Developer ID"),
+}
+KIND = (sys.argv[1] if len(sys.argv) > 1 else "distribution").lower()
+if KIND not in KINDS:
+    sys.exit(f"unknown kind {KIND!r} — choose one of: {', '.join(KINDS)}")
+CERT_TYPE, CERT_CN = KINDS[KIND]
+if KIND == "developer-id":
+    print("note: Apple refuses Developer ID creation without the Account Holder role "
+          "(HTTP 403 as of 2026-09-18) - expect this to fail; use Xcode or the portal.",
+          file=sys.stderr)
 
 
 def b64(raw: bytes) -> str:
@@ -65,14 +88,14 @@ key_pem = f"{work}/dist.key"
 csr_pem = f"{work}/dist.csr"
 subprocess.run(["openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes",
                 "-keyout", key_pem, "-out", csr_pem,
-                "-subj", "/CN=SpaceSyntaxApp distribution/O=LEANDRO NICHOLAS POCO"],
+                "-subj", f"/CN={CERT_CN}/O=LEANDRO NICHOLAS POCO"],
                check=True, capture_output=True)
 
 st, b = call("POST", "certificates", {
     "data": {
         "type": "certificates",
         "attributes": {
-            "certificateType": "DISTRIBUTION",
+            "certificateType": CERT_TYPE,
             "csrContent": open(csr_pem).read(),
         },
     }
