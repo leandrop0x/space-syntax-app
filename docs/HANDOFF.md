@@ -463,6 +463,30 @@ separate from the app bundle). Output:
 github.com/leandrop0x/ss-extracts release tag `mac-38`, sha256 in the
 release notes.
 
+**Correction, same night: build 38's Mac release was NOT actually
+universal**, despite its first release notes claiming "Apple silicon or
+Intel." `tools/build-macos.sh` only ever built the engine for this Mac's own
+arch (`cargo build --release`, no `--target`); the app executable and the
+Flutter framework are universal because Xcode makes those universal without
+being asked, so the mismatch was invisible past launch — an Intel Mac would
+have opened the app and failed at the first engine call. Owner caught it
+(`lipo -archs` on the embedded dylib: `arm64` only). The `mac-38` release
+notes were corrected immediately (said arm64-only, plainly) while the real
+fix was built. `tools/build-macos.sh` now builds `aarch64-apple-darwin` and
+`x86_64-apple-darwin` separately, `lipo -create`s them into one dylib, and
+gates on `lipo -archs` showing BOTH before signing — checked on the
+intermediate dylib, on each thinned slice's nine symbols separately (a
+symbol missing from only one slice would still pass a same-arch `nm` check),
+and again on the dylib actually embedded in the signed app. Verified with a
+real build on this Mac, notarized, stapled, and **owner-approved to swap
+into the same `mac-38` release** (asset replaced, sha256 changed, notes say
+so) rather than wait for a separate numbered build — CFBundleVersion stays
+38 either way, and leaving a known-broken-on-Intel asset live under an
+already-corrected label served nobody. `docs/user-guide.md` gained an
+"Installing on a Mac" section (§1a) pointing at the ss-extracts releases page
+and saying plainly to check each release's stated architecture support
+before installing on Intel.
+
 **`docs/background-processing-protocol-2026-09-18.md`** is a one-page,
 plain-language protocol for measuring §8 on the owner's own iPhone and iPad
 with build 38: two studies (~30k and ~200k segments), background (never

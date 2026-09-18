@@ -37,6 +37,23 @@ skips the empty library and takes you straight to dropping your first pin.
 
 ---
 
+## 1a. Installing on a Mac
+
+The Mac app isn't on the App Store — it's a notarized download, which means
+Apple has checked it and your Mac will open it without a warning, the same as
+anything from the App Store.
+
+1. Download the DMG from the latest `mac-NN` release at
+   [github.com/leandrop0x/ss-extracts/releases](https://github.com/leandrop0x/ss-extracts/releases).
+2. Open it, and drag **SpaceSyntaxApp** into your **Applications** folder.
+3. Open it from Applications like any other app.
+
+Every release states which Macs it supports. A build only "universal"
+(Apple silicon **and** Intel) once its release notes say so plainly — check
+before installing on an Intel Mac.
+
+---
+
 ## 2. Setting up a study
 
 **The pin** is your point of interest — results are reported around it.

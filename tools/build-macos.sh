@@ -13,15 +13,40 @@ set -e
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 
-echo "== engine (host dylib)"
-cd core && ~/.cargo/bin/cargo build --release -p ss-ffi
+echo "== engine (universal dylib: arm64 + x86_64)"
+# Build 38's dylib was arm64-only — the app executable and Flutter framework
+# are universal (Xcode makes those without being asked), so the mismatch was
+# silent past launch: the app opened fine on an Intel Mac and only failed at
+# the first engine call. Build both slices explicitly and glue them with
+# lipo; the gate below refuses to ship anything that isn't actually both.
+cd core
+~/.cargo/bin/cargo build --release -p ss-ffi --target aarch64-apple-darwin
+~/.cargo/bin/cargo build --release -p ss-ffi --target x86_64-apple-darwin
 cd "$ROOT"
-DYLIB=core/target/release/libss_ffi.dylib
+DYLIB=core/target/libss_ffi.dylib
+mkdir -p core/target
+lipo -create \
+  core/target/aarch64-apple-darwin/release/libss_ffi.dylib \
+  core/target/x86_64-apple-darwin/release/libss_ffi.dylib \
+  -output "$DYLIB"
 
-# ship gate, same nine entry points as iOS
-GATE=$(nm -gU "$DYLIB" | grep -cE "_ss_(run_study|free_string|stage_load|stage_clean|stage_analyze|stage_analyze_chunk|stage_normalize|stage_free|route)")
-[ "$GATE" = "9" ] || { echo "GATE FAILED: $GATE/9 engine symbols in dylib"; exit 1; }
-echo "   gate: $GATE/9"
+# ship gate, part 1: both architectures actually present in the glued dylib
+ARCHS=$(lipo -archs "$DYLIB")
+echo "   archs: $ARCHS"
+echo "$ARCHS" | grep -q arm64   || { echo "GATE FAILED: no arm64 slice in $DYLIB"; exit 1; }
+echo "$ARCHS" | grep -q x86_64  || { echo "GATE FAILED: no x86_64 slice in $DYLIB — not actually universal"; exit 1; }
+
+# ship gate, part 2: same nine entry points as iOS, checked per architecture —
+# a symbol present in one slice and not the other would ship a dylib that
+# passes `nm` on this Mac's own arch and still fails on the other's.
+for arch in arm64 x86_64; do
+  SLICE=$(mktemp)
+  lipo -thin "$arch" "$DYLIB" -output "$SLICE"
+  GATE=$(nm -gU "$SLICE" | grep -cE "_ss_(run_study|free_string|stage_load|stage_clean|stage_analyze|stage_analyze_chunk|stage_normalize|stage_free|route)")
+  rm -f "$SLICE"
+  [ "$GATE" = "9" ] || { echo "GATE FAILED: $GATE/9 engine symbols in the $arch slice"; exit 1; }
+  echo "   gate ($arch): $GATE/9"
+done
 
 echo "== app"
 cd app && ~/dev/flutter/bin/flutter build macos --release
@@ -102,7 +127,13 @@ rm -f "$ENT"
 echo "== verify"
 codesign -dv "$APP" 2>&1 | grep -E '^Identifier|^Signature'
 codesign --verify --strict --deep "$APP" && echo "   codesign --verify --strict: OK"
+# The embedded copy, not just the intermediate build/ file — signing has no
+# reason to drop a slice, but this is the one that actually ships.
+EMBEDDED_ARCHS=$(lipo -archs "$APP/Contents/Frameworks/libss_ffi.dylib")
+echo "   embedded engine archs: $EMBEDDED_ARCHS"
+echo "$EMBEDDED_ARCHS" | grep -q arm64 && echo "$EMBEDDED_ARCHS" | grep -q x86_64 \
+  || { echo "GATE FAILED: the embedded dylib is not universal ($EMBEDDED_ARCHS)"; exit 1; }
 V=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")
-echo "   SpaceSyntaxApp.app build $V ready: app/$APP"
+echo "   SpaceSyntaxApp.app build $V ready, universal (arm64 + x86_64): app/$APP"
 echo "   (a signature passing this gate has not been proven to LAUNCH — that"
 echo "    needs an actual install + open + log show check; see HANDOFF §0a)"
