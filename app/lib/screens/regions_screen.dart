@@ -1,16 +1,20 @@
-// Map regions (issue #25): download an area once, anywhere in the world, and
-// every study inside it loads from disk instead of waiting on OSM servers.
+// The Regions page (issue #25): every map area downloaded to this device,
+// each with its map, size, vintage and the studies inside it — finished,
+// interrupted or left over — with the things you can do about each. Reached
+// from the Studies page; "Download a new area" is its own step from here.
 
+import 'dart:convert';
 import 'dart:io';
-import '../paths.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../location.dart';
 import '../mercator.dart' as merc;
+import '../paths.dart';
 import '../regions.dart';
 import '../tiles.dart';
+import 'pin_screen.dart';
+import 'region_download_screen.dart';
 
 const _bg = Color(0xFF10141A);
 const _mapBg = Color(0xFF0C1015);
@@ -18,9 +22,12 @@ const _surface = Color(0xFF161B22);
 const _border = Color(0xFF232A33);
 const _text = Color(0xFFEDF1F6);
 const _dim = Color(0xFF8B95A3);
+const _teal = Color(0xFF3FB3C6);
+const _amber = Color(0xFFE8A28A);
+const _green = Color(0xFF7BE38B);
 
 class RegionsScreen extends StatefulWidget {
-  /// where to centre the picker when opened fresh
+  /// where to centre the downloader when opened from here
   final double startLat, startLon;
   const RegionsScreen({super.key, this.startLat = 14.55, this.startLon = 121.02});
 
@@ -28,90 +35,117 @@ class RegionsScreen extends StatefulWidget {
   State<RegionsScreen> createState() => _RegionsScreenState();
 }
 
+class _Pin {
+  final String name;
+  final double lat, lon;
+  const _Pin(this.name, this.lat, this.lon);
+  String get label => name.isNotEmpty
+      ? name
+      : '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}';
+}
+
 class _RegionsScreenState extends State<RegionsScreen> {
   String get _docs => appDocs;
-  late double _lat = widget.startLat, _lon = widget.startLon;
-  double _sizeKm = 20;
-  final _nameCtl = TextEditingController();
-  bool _downloading = false;
-  bool _locating = false;
-  RegionProgress? _progress;
   late final TileProvider _tiles =
       TileProvider(esriWorldImagery, Directory('$_docs/tiles'));
+  /// region id -> progress while a resume is running on it
+  final Map<String, RegionProgress?> _resuming = {};
+  late List<_Pin> _pins = _studyPins();
 
-  // the square being offered, from the centre and the chosen width
-  (double, double, double, double) get _bbox {
-    final dLat = (_sizeKm * 1000) / 2 / 110600.0;
-    final dLon =
-        (_sizeKm * 1000) / 2 / (111320.0 * math.cos(_lat * math.pi / 180));
-    return (_lat - dLat, _lon - dLon, _lat + dLat, _lon + dLon);
-  }
-
-  /// Centre the region square on where the device is now — the natural first
-  /// step when downloading the area you are standing in, anywhere on earth.
-  Future<void> _locate() async {
-    if (_locating) return;
-    setState(() => _locating = true);
-    try {
-      final (lat, lon) = await currentLatLon();
-      setState(() {
-        _lat = lat;
-        _lon = lon;
-      });
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
-      }
-    } finally {
-      if (mounted) setState(() => _locating = false);
+  /// The saved studies' pins, so each region can say what was made inside it.
+  List<_Pin> _studyPins() {
+    final dir = Directory('$_docs/studies');
+    if (!dir.existsSync()) return [];
+    final out = <_Pin>[];
+    for (final d in dir.listSync().whereType<Directory>()) {
+      final f = File('${d.path}/meta.json');
+      if (!f.existsSync()) continue;
+      try {
+        final m = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+        out.add(_Pin(((m['name'] as String?) ?? '').trim(),
+            (m['lat'] as num).toDouble(), (m['lon'] as num).toDouble()));
+      } catch (_) {}
     }
+    return out;
   }
 
-  Future<void> _download() async {
-    final (s, w, n, e) = _bbox;
-    final name = _nameCtl.text.trim().isEmpty
-        ? '${_lat.toStringAsFixed(2)}, ${_lon.toStringAsFixed(2)}'
-        : _nameCtl.text.trim();
-    setState(() {
-      _downloading = true;
-      _progress = null;
-    });
+  void _refresh() => setState(() => _pins = _studyPins());
+
+  Future<void> _openDownloader({double? lat, double? lon}) async {
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => RegionDownloadScreen(
+            startLat: lat ?? widget.startLat, startLon: lon ?? widget.startLon)));
+    _refresh();
+  }
+
+  void _newStudy(Region r) {
+    Navigator.of(context)
+        .push(MaterialPageRoute(
+            builder: (_) => PinScreen(initialLat: r.centreLat, initialLon: r.centreLon)))
+        .then((_) => _refresh());
+  }
+
+  /// Fetch the cells a region is still missing. Cells on disk are kept, so
+  /// this costs only what the interrupted run did not get.
+  Future<void> _resume(Region r) async {
+    setState(() => _resuming[r.id] = null);
     try {
-      await downloadRegion(
+      final out = await downloadRegion(
         docs: _docs,
-        name: name,
-        south: s,
-        west: w,
-        north: n,
-        east: e,
+        name: r.name,
+        south: r.south,
+        west: r.west,
+        north: r.north,
+        east: r.east,
         onProgress: (p) {
-          if (mounted) setState(() => _progress = p);
+          if (mounted) setState(() => _resuming[r.id] = p);
         },
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('"$name" is ready to use offline')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(out.complete
+                ? '"${r.name}" is complete and ready to use offline'
+                : '"${r.name}": ${out.failed} cells still could not be fetched - try again later')));
       }
     } catch (err) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$err')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
       }
     } finally {
-      if (mounted) {
-        setState(() {
-          _downloading = false;
-          _progress = null;
-        });
-      }
+      if (mounted) setState(() => _resuming.remove(r.id));
     }
+  }
+
+  Future<void> _delete(Region r) async {
+    final mb = (r.bytes / 1e6).toStringAsFixed(0);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _surface,
+        title: Text('Delete "${r.name}"?',
+            style: const TextStyle(color: _text, fontSize: 16, fontWeight: FontWeight.w600)),
+        content: Text(
+            '$mb MB of map data. Studies already made from it keep their results; '
+            'new studies in this area will fetch their map from the network again.',
+            style: const TextStyle(color: _dim, fontSize: 13, height: 1.5)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Keep', style: TextStyle(color: _dim))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Delete', style: TextStyle(color: _amber))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    deleteRegion(_docs, r.id);
+    _refresh();
   }
 
   @override
   Widget build(BuildContext context) {
     final regions = listRegions(_docs);
-    final (s, w, n, e) = _bbox;
     return Scaffold(
       backgroundColor: _bg,
       body: SafeArea(
@@ -137,204 +171,60 @@ class _RegionsScreenState extends State<RegionsScreen> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Map regions',
+                      const Text('Map regions',
                           style: TextStyle(
                               fontSize: 20, fontWeight: FontWeight.w600, color: _text)),
-                      Text('Download an area once - studies inside it need no network',
-                          style: TextStyle(fontSize: 12, color: _dim)),
+                      Text(
+                          regions.isEmpty
+                              ? 'Download an area once - studies inside it need no network'
+                              : '${regions.length} on this device - '
+                                  '${(regions.fold<int>(0, (a, r) => a + r.bytes) / 1e6).toStringAsFixed(0)} MB of map data',
+                          style: const TextStyle(fontSize: 12, color: _dim)),
                     ]),
                   ),
                 ]),
-                const SizedBox(height: 12),
-                // picker map
+                const SizedBox(height: 14),
                 SizedBox(
-                  height: 240,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Stack(children: [
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _RegionPainter(_lat, _lon, _sizeKm, _tiles),
-                          size: Size.infinite,
-                        ),
-                      ),
-                      Positioned(
-                        right: 10,
-                        bottom: 10,
-                        child: Tooltip(
-                          message: 'Use my location',
-                          child: InkWell(
-                            onTap: _locating ? null : _locate,
-                            borderRadius: BorderRadius.circular(22),
-                            child: Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: const Color(0xE6161B22),
-                                border: Border.all(color: _border),
-                                borderRadius: BorderRadius.circular(22),
-                              ),
-                              child: _locating
-                                  ? const Padding(
-                                      padding: EdgeInsets.all(12),
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2, color: _dim))
-                                  : const Icon(Icons.my_location,
-                                      size: 18, color: Color(0xFFB8C2CE)),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ]),
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () => _openDownloader(),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _text,
+                      foregroundColor: _bg,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Download a new area'),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _nameCtl,
-                      style: const TextStyle(color: _text, fontSize: 14),
-                      decoration: const InputDecoration(
-                        labelText: 'Region name',
-                        labelStyle: TextStyle(color: _dim, fontSize: 13),
-                        hintText: 'e.g. Metro Manila, Barcelona',
-                        hintStyle: TextStyle(color: _dim, fontSize: 13),
-                      ),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 10),
-                Row(children: [
-                  const Text('Centre', style: TextStyle(color: _dim, fontSize: 13)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: TextEditingController(text: _lat.toStringAsFixed(4)),
-                      keyboardType: TextInputType.number,
-                      style: const TextStyle(color: _text, fontSize: 14, fontFamily: 'monospace'),
-                      onSubmitted: (v) =>
-                          setState(() => _lat = double.tryParse(v) ?? _lat),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: TextEditingController(text: _lon.toStringAsFixed(4)),
-                      keyboardType: TextInputType.number,
-                      style: const TextStyle(color: _text, fontSize: 14, fontFamily: 'monospace'),
-                      onSubmitted: (v) =>
-                          setState(() => _lon = double.tryParse(v) ?? _lon),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 10),
-                Row(children: [
-                  Text('${_sizeKm.round()} km across',
-                      style: const TextStyle(color: _text, fontSize: 13.5)),
-                  Expanded(
-                    child: Slider(
-                      value: _sizeKm,
-                      min: 5,
-                      max: 60,
-                      divisions: 11,
-                      onChanged: (v) => setState(() => _sizeKm = v),
-                    ),
-                  ),
-                ]),
-                Text(estimateRegionSize(s, w, n, e),
-                    style: const TextStyle(fontSize: 12, color: _dim)),
-                const SizedBox(height: 10),
-                if (_downloading) ...[
-                  LinearProgressIndicator(
-                    value: _progress == null || _progress!.total == 0
-                        ? null
-                        : _progress!.done / _progress!.total,
-                    minHeight: 4,
-                    backgroundColor: _border,
-                    color: const Color(0xFF3FB3C6),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                      _progress == null
-                          ? 'Starting…'
-                          : '${_progress!.done} / ${_progress!.total} cells - '
-                              '${(_progress!.bytes / 1e6).toStringAsFixed(1)} MB - '
-                              '${_progress!.message}',
-                      style: const TextStyle(fontSize: 12, color: _dim)),
-                ] else
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: _download,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _text,
-                        foregroundColor: _bg,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      child: const Text('Download this area'),
-                    ),
-                  ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
                 const Text('DOWNLOADED',
                     style: TextStyle(
                         fontSize: 11,
                         letterSpacing: 1.4,
                         color: _dim,
                         fontFamily: 'monospace')),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Expanded(
                   child: regions.isEmpty
                       ? const Text(
                           'None yet. Without a region, studies download their own '
-                          'map each time - slower, and dependent on public OSM servers.',
+                          'map each time - slower, and dependent on public OSM servers. '
+                          'Download the area you work in once and it stays.',
                           style: TextStyle(color: _dim, fontSize: 12.5, height: 1.5))
                       : ListView.separated(
                           itemCount: regions.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
-                          itemBuilder: (_, i) {
-                            final r = regions[i];
-                            return Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: _surface,
-                                border: Border.all(color: _border),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Row(children: [
-                                const Icon(Icons.public, size: 18, color: Color(0xFF7BE38B)),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(r.name,
-                                            style: const TextStyle(
-                                                fontSize: 14.5,
-                                                fontWeight: FontWeight.w600,
-                                                color: _text)),
-                                        Text(
-                                            '${r.widthKm.round()} x ${r.heightKm.round()} km - '
-                                            '${(r.bytes / 1e6).toStringAsFixed(0)} MB - '
-                                            'OSM ${r.timestamp.split("T").first}',
-                                            style: const TextStyle(
-                                                fontSize: 11.5, color: _dim)),
-                                      ]),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline,
-                                      size: 18, color: _dim),
-                                  onPressed: () {
-                                    deleteRegion(_docs, r.id);
-                                    setState(() {});
-                                  },
-                                ),
-                              ]),
-                            );
-                          },
+                          separatorBuilder: (_, _) => const SizedBox(height: 10),
+                          itemBuilder: (_, i) => _card(regions[i]),
                         ),
                 ),
+                const SizedBox(height: 10),
+                const Text(
+                    'Pre-built maps: all fourteen Philippine regions are served '
+                    'automatically - no download needed there.',
+                    style: TextStyle(fontSize: 11.5, color: _dim, height: 1.4)),
               ]),
             ),
           ),
@@ -342,25 +232,159 @@ class _RegionsScreenState extends State<RegionsScreen> {
       ),
     );
   }
+
+  Widget _badge(String text, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.15),
+          border: Border.all(color: color.withValues(alpha: 0.6)),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(text,
+            style: TextStyle(
+                fontSize: 9.5, letterSpacing: 1.2, color: color, fontFamily: 'monospace')),
+      );
+
+  Widget _card(Region r) {
+    final busy = _resuming.containsKey(r.id);
+    final progress = _resuming[r.id];
+    final onDisk = cellFilesIn(_docs, r.id);
+    final inside = _pins.where((p) => r.contains(p.lat, p.lon)).toList();
+    final vintage = r.timestamp == 'unknown' ? 'unknown' : r.timestamp.split('T').first;
+    final created = r.created.isEmpty ? 'date unknown' : r.created.split('T').first;
+    final accent = r.complete ? _green : _amber;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _surface,
+        border: Border.all(color: _border),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(
+            width: 92,
+            height: 92,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: CustomPaint(
+                  painter: RegionBoxPainter(r, _tiles), size: Size.infinite),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(Icons.public, size: 16, color: accent),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(r.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w600, color: _text)),
+                ),
+                if (busy)
+                  _badge('RESUMING', _teal)
+                else if (r.stub)
+                  _badge('NO MANIFEST', _amber)
+                else if (!r.complete)
+                  _badge('INCOMPLETE', _amber),
+              ]),
+              const SizedBox(height: 4),
+              Text(
+                  '${r.widthKm.round()} x ${r.heightKm.round()} km - '
+                  '$onDisk${r.complete || r.stub ? '' : ' of ${r.cells}'} cells - '
+                  '${(r.bytes / 1e6).toStringAsFixed(0)} MB',
+                  style: const TextStyle(fontSize: 12, color: _dim)),
+              Text('OSM $vintage - downloaded $created',
+                  style: const TextStyle(fontSize: 12, color: _dim)),
+              const SizedBox(height: 4),
+              Text(
+                  inside.isEmpty
+                      ? 'No studies inside it yet'
+                      : '${inside.length} ${inside.length == 1 ? 'study' : 'studies'} inside: '
+                          '${inside.take(3).map((p) => p.label).join(', ')}'
+                          '${inside.length > 3 ? ', +${inside.length - 3}' : ''}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: _text, height: 1.4)),
+              if (r.stub)
+                const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Text(
+                      'Downloaded before the app kept a record of the intended area - '
+                      'only the cells on disk are known. Download it again to get a full, '
+                      'resumable region.',
+                      style: TextStyle(fontSize: 11.5, color: _dim, height: 1.4)),
+                ),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        if (busy) ...[
+          LinearProgressIndicator(
+            value: progress == null || progress.total == 0
+                ? null
+                : progress.done / progress.total,
+            minHeight: 4,
+            backgroundColor: _border,
+            color: _teal,
+          ),
+          const SizedBox(height: 6),
+          Text(
+              progress == null
+                  ? 'Starting…'
+                  : '${progress.done} / ${progress.total} cells - '
+                      '${(progress.bytes / 1e6).toStringAsFixed(1)} MB - ${progress.message}',
+              style: const TextStyle(fontSize: 12, color: _dim)),
+        ] else
+          Row(children: [
+            TextButton.icon(
+              onPressed: r.complete ? () => _newStudy(r) : null,
+              style: TextButton.styleFrom(foregroundColor: _text, disabledForegroundColor: _dim),
+              icon: const Icon(Icons.push_pin_outlined, size: 16),
+              label: const Text('New study here', style: TextStyle(fontSize: 13)),
+            ),
+            if (!r.complete)
+              TextButton.icon(
+                onPressed: () => r.stub
+                    ? _openDownloader(lat: r.centreLat, lon: r.centreLon)
+                    : _resume(r),
+                style: TextButton.styleFrom(foregroundColor: _amber),
+                icon: const Icon(Icons.download_outlined, size: 16),
+                label: Text(r.stub ? 'Download again' : 'Resume',
+                    style: const TextStyle(fontSize: 13)),
+              ),
+            const Spacer(),
+            IconButton(
+              tooltip: 'Delete',
+              icon: const Icon(Icons.delete_outline, size: 18, color: _dim),
+              onPressed: () => _delete(r),
+            ),
+          ]),
+      ]),
+    );
+  }
 }
 
-/// Satellite preview with the chosen square drawn on it.
-class _RegionPainter extends CustomPainter {
-  final double lat, lon, sizeKm;
+/// Satellite thumbnail with the region's extent drawn on it.
+class RegionBoxPainter extends CustomPainter {
+  final Region r;
   final TileProvider tiles;
-  _RegionPainter(this.lat, this.lon, this.sizeKm, this.tiles)
-      : super(repaint: tiles);
+  RegionBoxPainter(this.r, this.tiles) : super(repaint: tiles);
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = _mapBg);
-    // show roughly twice the chosen square so the context is visible
-    final spanM = sizeKm * 1000 * 2;
-    final mPerPx = spanM / size.width;
+    // the region plus a margin of context around it
+    final spanM = math.max(r.widthKm, r.heightKm) * 1000 * 1.5;
+    final px = math.min(size.width, size.height);
+    final mPerPx = spanM / px;
     var zi = (math.log(2 * merc.mercHalf / 256.0 / mPerPx) / math.ln2).round();
     zi = zi.clamp(3, tiles.source.maxZoom);
     final t = 2 * merc.mercHalf / (1 << zi);
-    final cx = merc.mercX(lon), cy = merc.mercY(lat);
+    final cx = merc.mercX(r.centreLon), cy = merc.mercY(r.centreLat);
     double sx(double mx) => (mx - cx) / mPerPx + size.width / 2;
     double sy(double my) => (cy - my) / mPerPx + size.height / 2;
     final n = 1 << zi;
@@ -385,26 +409,20 @@ class _RegionPainter extends CustomPainter {
             paint);
       }
     }
-    // the square being offered
-    final halfPx = (sizeKm * 1000 / 2) / mPerPx;
-    final rect = Rect.fromCenter(
-        center: Offset(size.width / 2, size.height / 2),
-        width: halfPx * 2,
-        height: halfPx * 2);
+    final rect = Rect.fromPoints(
+        Offset(sx(merc.mercX(r.west)), sy(merc.mercY(r.north))),
+        Offset(sx(merc.mercX(r.east)), sy(merc.mercY(r.south))));
+    final edge = r.complete ? _teal : _amber;
+    canvas.drawRect(rect, Paint()..color = edge.withValues(alpha: 0.15));
     canvas.drawRect(
         rect,
         Paint()
-          ..color = const Color(0x223FB3C6)
-          ..style = PaintingStyle.fill);
-    canvas.drawRect(
-        rect,
-        Paint()
-          ..color = const Color(0xFF3FB3C6)
+          ..color = edge
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2);
+          ..strokeWidth = 1.5);
   }
 
   @override
-  bool shouldRepaint(_RegionPainter old) =>
-      old.lat != lat || old.lon != lon || old.sizeKm != sizeKm;
+  bool shouldRepaint(RegionBoxPainter old) =>
+      old.r.id != r.id || old.r.complete != r.complete;
 }

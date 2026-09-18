@@ -27,6 +27,15 @@ class Region {
   final String timestamp;
   final int cells;
   final int bytes;
+  /// false while a download is in progress, or when its last run left cells
+  /// that failed on every mirror — the Regions page offers Resume for these
+  final bool complete;
+  /// cells that failed on every mirror in the last download
+  final int failed;
+  /// a folder with cells but no manifest (downloaded before the manifest was
+  /// written first): the intended extent is unknown, so it can be deleted or
+  /// downloaded again, but not resumed
+  final bool stub;
   const Region({
     required this.id,
     required this.name,
@@ -39,7 +48,12 @@ class Region {
     required this.timestamp,
     required this.cells,
     required this.bytes,
+    this.complete = true,
+    this.failed = 0,
+    this.stub = false,
   });
+  double get centreLat => (south + north) / 2;
+  double get centreLon => (west + east) / 2;
 
   bool contains(double lat, double lon) =>
       lat >= south && lat <= north && lon >= west && lon <= east;
@@ -67,6 +81,8 @@ class Region {
         'timestamp': timestamp,
         'cells': cells,
         'bytes': bytes,
+        'complete': complete,
+        'failed': failed,
       };
 
   static Region fromJson(Map<String, dynamic> m) => Region(
@@ -81,25 +97,82 @@ class Region {
         timestamp: (m['timestamp'] ?? 'unknown') as String,
         cells: (m['cells'] as num?)?.toInt() ?? 0,
         bytes: (m['bytes'] as num?)?.toInt() ?? 0,
+        complete: (m['complete'] as bool?) ?? true,
+        failed: (m['failed'] as num?)?.toInt() ?? 0,
       );
 }
 
 String regionsDir(String docs) => '$docs/regions';
 
+/// Every region folder, including ones whose download never finished. A
+/// folder without a manifest (downloaded before the manifest was written
+/// first) is listed as a stub with its extent inferred from the cells on disk,
+/// so nothing that occupies space is invisible.
 List<Region> listRegions(String docs) {
   final dir = Directory(regionsDir(docs));
   if (!dir.existsSync()) return [];
   final out = <Region>[];
   for (final d in dir.listSync().whereType<Directory>()) {
     final f = File('${d.path}/region.json');
-    if (!f.existsSync()) continue;
-    try {
-      out.add(Region.fromJson(
-          jsonDecode(f.readAsStringSync()) as Map<String, dynamic>));
-    } catch (_) {}
+    if (f.existsSync()) {
+      try {
+        out.add(Region.fromJson(
+            jsonDecode(f.readAsStringSync()) as Map<String, dynamic>));
+        continue;
+      } catch (_) {}
+    }
+    final stub = _stubFromCells(d);
+    if (stub != null) out.add(stub);
   }
   out.sort((a, b) => b.created.compareTo(a.created));
   return out;
+}
+
+/// Cell files actually on disk for a region — the honest count for the
+/// Regions page. The manifest's `cells` is the intended count; cells with no
+/// streets in them, like open water, are legitimately absent.
+int cellFilesIn(String docs, String id) {
+  final d = Directory('${regionsDir(docs)}/$id');
+  if (!d.existsSync()) return 0;
+  return d.listSync().where((e) => e.path.endsWith('.json.gz')).length;
+}
+
+Region? _stubFromCells(Directory d) {
+  int? la0, la1, lo0, lo1;
+  var bytes = 0, n = 0;
+  String? newest;
+  final cell = RegExp(r'^c(-?\d+)_(-?\d+)\.json\.gz$');
+  for (final f in d.listSync().whereType<File>()) {
+    final m = cell.firstMatch(f.uri.pathSegments.last);
+    if (m == null) continue;
+    // _cellName writes index * 5 (cellStep * 100); divide back to the index
+    final la = int.parse(m.group(1)!) ~/ 5, lo = int.parse(m.group(2)!) ~/ 5;
+    la0 = la0 == null ? la : math.min(la0, la);
+    la1 = la1 == null ? la : math.max(la1, la);
+    lo0 = lo0 == null ? lo : math.min(lo0, lo);
+    lo1 = lo1 == null ? lo : math.max(lo1, lo);
+    bytes += f.lengthSync();
+    n++;
+    final t = f.lastModifiedSync().toIso8601String();
+    if (newest == null || t.compareTo(newest) > 0) newest = t;
+  }
+  if (n == 0) return null;
+  final id = d.uri.pathSegments.where((s) => s.isNotEmpty).last;
+  return Region(
+    id: id,
+    name: id,
+    south: la0! * cellStep,
+    west: lo0! * cellStep,
+    north: (la1! + 1) * cellStep,
+    east: (lo1! + 1) * cellStep,
+    created: newest ?? '',
+    source: 'overpass',
+    timestamp: 'unknown',
+    cells: n,
+    bytes: bytes,
+    complete: false,
+    stub: true,
+  );
 }
 
 void deleteRegion(String docs, String id) {
@@ -110,7 +183,7 @@ void deleteRegion(String docs, String id) {
 /// The best downloaded region for a study, or null if none covers it.
 Region? regionFor(String docs, double lat, double lon, double radiusM) {
   for (final r in listRegions(docs)) {
-    if (r.covers(lat, lon, radiusM)) return r;
+    if (r.complete && r.covers(lat, lon, radiusM)) return r;
   }
   return null;
 }
@@ -200,9 +273,46 @@ Future<Region> downloadRegion({
     }
   }
 
+  // The manifest is written FIRST, marked incomplete, so a download the app
+  // did not survive still appears on the Regions page with its intended
+  // extent and can be resumed — cells already on disk are skipped below.
+  // Resuming keeps the original created date and the last known OSM vintage.
+  final manifest = File('${dir.path}/region.json');
+  Region? prev;
+  if (manifest.existsSync()) {
+    try {
+      prev = Region.fromJson(
+          jsonDecode(manifest.readAsStringSync()) as Map<String, dynamic>);
+    } catch (_) {}
+  }
+  final created = prev?.created ?? DateTime.now().toIso8601String();
+  Region stamp(
+          {required bool isComplete,
+          required int nFailed,
+          required int nBytes,
+          required String ts}) =>
+      Region(
+        id: id,
+        name: name,
+        south: la0 * cellStep,
+        west: lo0 * cellStep,
+        north: (la1 + 1) * cellStep,
+        east: (lo1 + 1) * cellStep,
+        created: created,
+        source: 'overpass',
+        timestamp: ts,
+        cells: cells.length,
+        bytes: nBytes,
+        complete: isComplete,
+        failed: nFailed,
+      );
+  var timestamp = prev?.timestamp ?? 'unknown';
+  manifest.writeAsStringSync(jsonEncode(
+      stamp(isComplete: false, nFailed: 0, nBytes: 0, ts: timestamp).toJson()));
+
   var done = 0;
   var bytes = 0;
-  var timestamp = 'unknown';
+  var failed = 0;
   for (final c in cells) {
     final name0 = _cellName(c[0], c[1]);
     final out = File('${dir.path}/$name0.json.gz');
@@ -219,7 +329,8 @@ Future<Region> downloadRegion({
         RegionProgress(done, cells.length, 'downloading map data', bytes));
     final tile = await fetchTileRaw(s, w, n, e);
     if (tile == null) {
-      // leave the cell absent: retrying the region will pick it up
+      // leave the cell absent and remember it: Resume fetches it again
+      failed++;
       done++;
       continue;
     }
@@ -239,20 +350,9 @@ Future<Region> downloadRegion({
         RegionProgress(done, cells.length, 'downloading map data', bytes));
   }
 
-  final region = Region(
-    id: id,
-    name: name,
-    south: la0 * cellStep,
-    west: lo0 * cellStep,
-    north: (la1 + 1) * cellStep,
-    east: (lo1 + 1) * cellStep,
-    created: DateTime.now().toIso8601String(),
-    source: 'overpass',
-    timestamp: timestamp,
-    cells: cells.length,
-    bytes: bytes,
-  );
-  File('${dir.path}/region.json').writeAsStringSync(jsonEncode(region.toJson()));
+  final region = stamp(
+      isComplete: failed == 0, nFailed: failed, nBytes: bytes, ts: timestamp);
+  manifest.writeAsStringSync(jsonEncode(region.toJson()));
   return region;
 }
 
@@ -264,6 +364,6 @@ String estimateRegionSize(double south, double west, double north, double east) 
   final cells = math.max(1, la * lo);
   final mb = cells * 0.2;
   return mb >= 1000
-      ? '${cells} cells, roughly ${(mb / 1000).toStringAsFixed(1)} GB'
-      : '${cells} cells, roughly ${mb.round()} MB';
+      ? '$cells cells, roughly ${(mb / 1000).toStringAsFixed(1)} GB'
+      : '$cells cells, roughly ${mb.round()} MB';
 }

@@ -65,11 +65,11 @@ Future<String> fetchExtract({
               ContentType('application', 'x-www-form-urlencoded');
           req.headers.set('User-Agent', 'SpaceSyntaxApp/1.0 (research tool)');
           req.write('data=${Uri.encodeQueryComponent(query)}');
-          final resp = await req.close();
+          final resp = await req.close().timeout(const Duration(seconds: 120));
           if (resp.statusCode != 200) {
             throw HttpException('status ${resp.statusCode}', uri: Uri.parse(ep));
           }
-          final body = await resp.transform(utf8.decoder).join();
+          final body = await resp.transform(utf8.decoder).join().timeout(const Duration(seconds: 120));
           final v = jsonDecode(body) as Map<String, dynamic>;
           timestamp = (v['osm3s']?['timestamp_osm_base'] ?? timestamp).toString();
           for (final el in (v['elements'] as List)) {
@@ -139,6 +139,10 @@ class RawTile {
   const RawTile(this.nodes, this.ways, this.timestamp);
 }
 
+/// Read timeouts (audit M6): the connection timeout never covered a mirror
+/// that accepts the request and then stalls — that hung a region download
+/// at cell 3 with no error on 2026-09-18. Overpass's own limit is 90 s, so
+/// 120 s means "the server has given up too"; the catch below rotates on.
 Future<RawTile?> fetchTileRaw(double s, double w, double n, double e) async {
   final query =
       '[out:json][timeout:90][bbox:$s,$w,$n,$e];way[highway];(._;>;);out body;';
@@ -152,11 +156,11 @@ Future<RawTile?> fetchTileRaw(double s, double w, double n, double e) async {
             ContentType('application', 'x-www-form-urlencoded');
         req.headers.set('User-Agent', 'SpaceSyntaxApp/1.0 (research tool)');
         req.write('data=${Uri.encodeQueryComponent(query)}');
-        final resp = await req.close();
+        final resp = await req.close().timeout(const Duration(seconds: 120));
         if (resp.statusCode != 200) {
           throw HttpException('status ${resp.statusCode}', uri: Uri.parse(ep));
         }
-        final v = jsonDecode(await resp.transform(utf8.decoder).join())
+        final v = jsonDecode(await resp.transform(utf8.decoder).join().timeout(const Duration(seconds: 120)))
             as Map<String, dynamic>;
         final nodes = <Map<String, dynamic>>[];
         final ways = <Map<String, dynamic>>[];
