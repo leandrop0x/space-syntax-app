@@ -13,6 +13,9 @@ import '../export_share.dart';
 import '../share_anchor.dart';
 import '../pipeline.dart' show studyIdOf;
 import '../study_store.dart' show exportLabel;
+import '../frames.dart';
+import '../study_names.dart' show NamedLine, suggestStudyName;
+import 'dart:typed_data';
 import 'package:file_selector/file_selector.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart';
@@ -80,7 +83,8 @@ class ResultsScreen extends StatefulWidget {
   State<ResultsScreen> createState() => _ResultsScreenState();
 }
 
-class _ResultsScreenState extends State<ResultsScreen> {
+class _ResultsScreenState extends State<ResultsScreen>
+    with SingleTickerProviderStateMixin {
   String measure = 'NACH';
   late StudyResults res = widget.results;
   late List<Map<String, double>> gates = List.of(widget.gates);
@@ -174,6 +178,361 @@ class _ResultsScreenState extends State<ResultsScreen> {
       if (mounted) setState(() => preparingRoute = false);
     }
   }
+
+  // ---------- frames (P13) ----------
+
+  /// Frames: named views of this study, kept in its meta.json.
+  late final String _studyDir =
+      '$appDocs/studies/${studyIdOf(res.pinLat, res.pinLon)}';
+  late List<StudyFrame> frames = readFrames(_studyDir);
+
+  /// The frame last jumped to; its clip, if any, dims outside it until
+  /// another is chosen or it is tapped again.
+  StudyFrame? activeFrame;
+  late final AnimationController _flyCtl = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 420));
+  Animation<Matrix4>? _fly;
+
+  @override
+  void initState() {
+    super.initState();
+    _flyCtl.addListener(() {
+      final a = _fly;
+      if (a != null) _transform.value = a.value;
+    });
+  }
+
+  @override
+  void dispose() {
+    _flyCtl.dispose();
+    _transform.dispose();
+    super.dispose();
+  }
+
+  /// Display metres are Web Mercator, stretched by 1/cos(latitude); frames
+  /// are kept in ground metres so they mean the same thing on any device.
+  double get _groundPerDisplay => math.cos(res.pinLat * math.pi / 180);
+
+  /// What is on screen now, as a frame: the centre and ground extent of the
+  /// visible map, and the lens it is seen through.
+  StudyFrame _viewAsFrame(String name, FrameClip? clip) {
+    final fit = _NetworkPainter.fitFor(res, _mapSize);
+    final z = _transform.value.getMaxScaleOnAxis();
+    final centre = _transform.toScene(_mapSize.center(Offset.zero));
+    final (lat, lon) = res.latLonFromLocal(fit.fromCanvas(centre));
+    final groundPerPx = _groundPerDisplay / (fit.scale * z);
+    return StudyFrame(
+      name: name,
+      lat: lat,
+      lon: lon,
+      widthM: _mapSize.width * groundPerPx,
+      heightM: _mapSize.height * groundPerPx,
+      measure: measure,
+      radius: radius,
+      threshold: threshold,
+      persistent: persistent,
+      labels: showNames,
+      clip: clip,
+    );
+  }
+
+  /// The transform that fits a frame's extent into this map, centred — on a
+  /// phone or a Mac window alike.
+  Matrix4 _matrixFor(StudyFrame f) {
+    final fit = _NetworkPainter.fitFor(res, _mapSize);
+    final c = fit.toCanvas(res.mercLocal(f.lat, f.lon));
+    final w = f.widthM / _groundPerDisplay * fit.scale;
+    final h = f.heightM / _groundPerDisplay * fit.scale;
+    final z = math.min(_mapSize.width / w, _mapSize.height / h).clamp(0.5, 40.0);
+    return Matrix4.identity()
+      ..setEntry(0, 0, z)
+      ..setEntry(1, 1, z)
+      ..setEntry(0, 3, _mapSize.width / 2 - c.dx * z)
+      ..setEntry(1, 3, _mapSize.height / 2 - c.dy * z);
+  }
+
+  void _jumpTo(StudyFrame f) {
+    setState(() {
+      activeFrame = f;
+      if (const ['NACH', 'NAIN', 'CH', 'TD', 'NC'].contains(f.measure)) {
+        measure = f.measure;
+      }
+      if (res.radii.contains(f.radius)) radius = f.radius;
+      threshold = f.threshold;
+      persistent = f.persistent;
+      showNames = f.labels;
+      selected = null;
+    });
+    _fly = Matrix4Tween(begin: _transform.value.clone(), end: _matrixFor(f))
+        .animate(CurvedAnimation(parent: _flyCtl, curve: Curves.easeInOutCubic));
+    _flyCtl.forward(from: 0);
+  }
+
+  /// A name for the view: the most important named roads near its centre,
+  /// from this study's own segments.
+  String _frameNameSuggestion() {
+    final fit = _NetworkPainter.fitFor(res, _mapSize);
+    final centre = fit.fromCanvas(_transform.toScene(_mapSize.center(Offset.zero)));
+    final z = _transform.value.getMaxScaleOnAxis();
+    final k = _groundPerDisplay;
+    // a quarter of the shorter side, in ground metres
+    final r = math.min(_mapSize.width, _mapSize.height) / (fit.scale * z) * k / 4;
+    final reach = r / k * 3;
+    final lines = <NamedLine>[];
+    for (final seg in res.segments) {
+      final n = seg.name;
+      if (n == null || n.isEmpty || seg.pts.isEmpty) continue;
+      final p0 = seg.pts.first;
+      if ((p0.dx - centre.dx).abs() > reach + seg.lengthM ||
+          (p0.dy - centre.dy).abs() > reach + seg.lengthM) {
+        continue;
+      }
+      final xy = Float64List(seg.pts.length * 2);
+      for (var i = 0; i < seg.pts.length; i++) {
+        xy[2 * i] = (seg.pts[i].dx - centre.dx) * k;
+        xy[2 * i + 1] = (seg.pts[i].dy - centre.dy) * k;
+      }
+      lines.add((name: n, highway: seg.highway, xy: xy));
+    }
+    return suggestStudyName(lines, radiusM: r) ?? 'Frame';
+  }
+
+  Future<void> _saveFrame() async {
+    final ctl = TextEditingController(
+        text: uniqueFrameName(_frameNameSuggestion(), frames));
+    FrameClip? clip;
+    final rmax = widget.studyM;
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: _surface,
+          title: const Text('Save this view as a frame',
+              style: TextStyle(color: _text, fontSize: 17)),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: ctl,
+                    autofocus: true,
+                    style: const TextStyle(color: _text),
+                    decoration: const InputDecoration(
+                      hintText: 'e.g. Ayala Triangle',
+                      hintStyle: TextStyle(color: _dim),
+                    ),
+                    onSubmitted: (v) => Navigator.pop(ctx, v),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text('Around it',
+                      style: TextStyle(fontSize: 12.5, color: _dim)),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final (label, c) in const [
+                      ('Nothing dimmed', null),
+                      ('Dim outside the view', FrameClip.rect),
+                      ('Dim outside a circle', FrameClip.circle),
+                    ])
+                      _chip(label, clip == c, () => setD(() => clip = c)),
+                  ]),
+                  const SizedBox(height: 12),
+                  Text(
+                      'A frame is how the study is presented. The dashed circle '
+                      'does not move: it marks where the numbers are valid'
+                      '${rmax == null ? '' : ', within ${_distance(rmax)} of the pin'}.',
+                      style: const TextStyle(fontSize: 11.5, color: _dim, height: 1.4)),
+                ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel', style: TextStyle(color: _dim))),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, ctl.text),
+                child: const Text('Save', style: TextStyle(color: _text))),
+          ],
+        ),
+      ),
+    );
+    if (name == null || !mounted) return;
+    final f = _viewAsFrame(uniqueFrameName(name, frames), clip);
+    setState(() {
+      frames = [...frames, f];
+      activeFrame = f;
+    });
+    writeFrames(_studyDir, frames);
+  }
+
+  void _replaceFrame(StudyFrame old, StudyFrame now) {
+    setState(() {
+      frames = [for (final f in frames) f.name == old.name ? now : f];
+      if (activeFrame?.name == old.name) activeFrame = now;
+    });
+    writeFrames(_studyDir, frames);
+  }
+
+  Future<void> _frameMenu(StudyFrame f) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: _surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 8),
+          ListTile(
+            title: Text(f.name,
+                style: const TextStyle(color: _text, fontWeight: FontWeight.w600)),
+            subtitle: Text(
+                '${f.measure} R${f.radius} - ${_distance(f.widthM)} x ${_distance(f.heightM)}',
+                style: const TextStyle(color: _dim, fontSize: 12)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.drive_file_rename_outline, color: _text),
+            title: const Text('Rename', style: TextStyle(color: _text)),
+            onTap: () => Navigator.pop(ctx, 'rename'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.crop_free, color: _text),
+            title: const Text('Replace with the current view',
+                style: TextStyle(color: _text)),
+            onTap: () => Navigator.pop(ctx, 'update'),
+          ),
+          for (final (label, c) in const [
+            ('Nothing dimmed', null),
+            ('Dim outside the view', FrameClip.rect),
+            ('Dim outside a circle', FrameClip.circle),
+          ])
+            ListTile(
+              leading: Icon(f.clip == c ? Icons.radio_button_checked : Icons.radio_button_off,
+                  color: _text, size: 20),
+              title: Text(label, style: const TextStyle(color: _text)),
+              onTap: () => Navigator.pop(ctx, 'clip:${c?.name ?? ''}'),
+            ),
+          ListTile(
+            leading: const Icon(Icons.delete_outline, color: Color(0xFFE8A28A)),
+            title: const Text('Delete', style: TextStyle(color: Color(0xFFE8A28A))),
+            onTap: () => Navigator.pop(ctx, 'delete'),
+          ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'rename') {
+      final ctl = TextEditingController(text: f.name);
+      final name = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: _surface,
+          title: const Text('Rename frame', style: TextStyle(color: _text, fontSize: 17)),
+          content: TextField(
+            controller: ctl,
+            autofocus: true,
+            style: const TextStyle(color: _text),
+            onSubmitted: (v) => Navigator.pop(ctx, v),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel', style: TextStyle(color: _dim))),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, ctl.text),
+                child: const Text('Save', style: TextStyle(color: _text))),
+          ],
+        ),
+      );
+      if (name == null || name.trim().isEmpty || name.trim() == f.name) return;
+      _replaceFrame(f,
+          f.copyWith(name: uniqueFrameName(name, frames.where((x) => x.name != f.name))));
+    } else if (choice == 'update') {
+      _replaceFrame(f, _viewAsFrame(f.name, f.clip));
+    } else if (choice.startsWith('clip:')) {
+      final c = switch (choice.substring(5)) {
+        'rect' => FrameClip.rect,
+        'circle' => FrameClip.circle,
+        _ => null,
+      };
+      _replaceFrame(f, f.copyWith(clip: c, clearClip: c == null));
+    } else if (choice == 'delete') {
+      setState(() {
+        frames = [for (final x in frames) if (x.name != f.name) x];
+        if (activeFrame?.name == f.name) activeFrame = null;
+      });
+      writeFrames(_studyDir, frames);
+    }
+  }
+
+  static String _distance(double m) =>
+      m >= 1000 ? '${(m / 1000).toStringAsFixed(m >= 10000 ? 0 : 1)} km' : '${m.round()} m';
+
+  /// One frame as a chip: tap to go there — again after wandering off —
+  /// and × on the current one to leave it (and its dimming). Hold or
+  /// right-click for rename, replace, dimming and delete.
+  Widget _frameChip(StudyFrame f) {
+    final on = activeFrame?.name == f.name;
+    return GestureDetector(
+      onTap: () => _jumpTo(f),
+      onSecondaryTap: () => _frameMenu(f),
+      onLongPress: () => _frameMenu(f),
+      child: Container(
+        height: 40,
+        padding: EdgeInsets.only(left: 14, right: on ? 4 : 14),
+        decoration: BoxDecoration(
+          color: on ? _text : _surface.withValues(alpha: 0.92),
+          border: Border.all(color: on ? _text : _border),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (f.clip != null) ...[
+            Icon(f.clip == FrameClip.circle ? Icons.circle_outlined : Icons.crop_square,
+                size: 13, color: on ? _bg : _dim),
+            const SizedBox(width: 6),
+          ],
+          Text(f.name,
+              style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: on ? _bg : const Color(0xFFB8C2CE))),
+          if (on)
+            Tooltip(
+              message: 'Leave this frame',
+              child: InkWell(
+                onTap: () => setState(() => activeFrame = null),
+                borderRadius: BorderRadius.circular(14),
+                child: const Padding(
+                  padding: EdgeInsets.all(6),
+                  child: Icon(Icons.close, size: 15, color: _bg),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _addFrameChip() => Tooltip(
+        message: 'Save this view as a frame',
+        child: GestureDetector(
+          onTap: _saveFrame,
+          child: Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: _surface.withValues(alpha: 0.92),
+              border: Border.all(color: _border),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.bookmark_add_outlined, size: 16, color: _dim),
+              SizedBox(width: 6),
+              Text('Frame', style: TextStyle(fontSize: 13, color: _dim)),
+            ]),
+          ),
+        ),
+      );
 
   Future<void> _rerun() async {
     if (widget.onRerun == null) return;
@@ -331,7 +690,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
             size: _mapSize,
             painter: _NetworkPainter(res, classes, selected, showNames,
                 _transform, _tiles, satOpacity, routePts, depthVals, metricPts,
-                mask, widget.studyM),
+                mask, widget.studyM, activeFrame?.clip == null ? null : activeFrame),
           ),
         ),
       );
@@ -511,6 +870,23 @@ class _ResultsScreenState extends State<ResultsScreen> {
               ],
             ),
           ),
+          // frames, when the study has any; a new one is saved from Export
+          if (frames.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  for (final f in frames)
+                    Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: _frameChip(f)),
+                ],
+              ),
+            ),
+          ],
         ]),
       ),
       Positioned(
@@ -587,6 +963,18 @@ class _ResultsScreenState extends State<ResultsScreen> {
                 for (final r in res.radii)
                   _chip('R$r', r == radius, () => setState(() => radius = r)),
               ]),
+              const SizedBox(height: 16),
+              const Text('Frames', style: TextStyle(fontSize: 13, color: _dim)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final f in frames) _frameChip(f),
+                _addFrameChip(),
+              ]),
+              if (activeFrame?.clip != null && widget.studyM != null) ...[
+                const SizedBox(height: 6),
+                Text('Values valid within ${_distance(widget.studyM!)} of the pin',
+                    style: const TextStyle(fontSize: 11, color: _dim)),
+              ],
               const SizedBox(height: 16),
               Row(children: [
                 Expanded(
@@ -717,6 +1105,17 @@ class _ResultsScreenState extends State<ResultsScreen> {
             onTap: () {
               Navigator.pop(sheetCtx);
               _shareBundle();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.bookmark_add_outlined, color: _text),
+            title: const Text('Save this view as a frame',
+                style: TextStyle(color: _text, fontSize: 15)),
+            subtitle: const Text('A named view to come back to, and to export',
+                style: TextStyle(color: _dim, fontSize: 12)),
+            onTap: () {
+              Navigator.pop(sheetCtx);
+              _saveFrame();
             },
           ),
           ListTile(
@@ -1258,6 +1657,11 @@ class _ResultsScreenState extends State<ResultsScreen> {
           const SizedBox(height: 4),
           const Text('cleanup report',
               style: TextStyle(fontSize: 8.5, color: _dim, letterSpacing: 0.5)),
+          if (activeFrame?.clip != null && widget.studyM != null) ...[
+            const SizedBox(height: 4),
+            Text('values valid within ${_distance(widget.studyM!)} of the pin',
+                style: const TextStyle(fontSize: 8.5, color: _dim)),
+          ],
           // A sampled study must never look like an exact one, so this sits
           // on the legend, permanently, wherever choice is shown (P5 item 8).
           if (res.choiceSampled != null) ...[
@@ -1357,11 +1761,29 @@ class _NetworkPainter extends CustomPainter {
   final List<Offset>? metricPts; // shortest-distance route, for comparison
   final List<bool>? highlight; // foreground-network filter (§ threshold)
   final double? studyM; // effective-analysis radius, for the broken circle
+  /// a frame with a clip: everything outside it is dimmed, never removed
+  final StudyFrame? clipFrame;
   // repaints on pinch (constant screen widths) and on tile arrival
   _NetworkPainter(this.res, this.classes, this.selected, this.showNames, this.transform,
       this.tiles, this.satOpacity,
-      [this.routePts, this.depthVals, this.metricPts, this.highlight, this.studyM])
+      [this.routePts, this.depthVals, this.metricPts, this.highlight, this.studyM,
+      this.clipFrame])
       : super(repaint: Listenable.merge([transform, tiles]));
+
+  /// The frame's clip in scene space.
+  Path? _clipPath(_Fit fit) {
+    final f = clipFrame;
+    final c = f?.clip;
+    if (f == null || c == null) return null;
+    final k = math.cos(res.pinLat * math.pi / 180);
+    final centre = fit.toCanvas(res.mercLocal(f.lat, f.lon));
+    final w = f.widthM / k * fit.scale, h = f.heightM / k * fit.scale;
+    return switch (c) {
+      FrameClip.rect => Path()..addRect(Rect.fromCenter(center: centre, width: w, height: h)),
+      FrameClip.circle => Path()
+        ..addOval(Rect.fromCircle(center: centre, radius: math.min(w, h) / 2)),
+    };
+  }
 
   /// The broken white circle at the study radius: everything inside was
   /// analysed with its full context; outside, values increasingly miss the
@@ -1530,7 +1952,8 @@ class _NetworkPainter extends CustomPainter {
       }
     }
     }
-    _paintStudyCircle(canvas, fit, z);
+    final clip = _clipPath(fit);
+    if (clip == null) _paintStudyCircle(canvas, fit, z);
     if (selected != null) {
       final glow = Paint()
         ..color = Colors.white
@@ -1644,6 +2067,25 @@ class _NetworkPainter extends CustomPainter {
         tp.paint(canvas, mid + Offset(3 / z, 3 / z));
       }
     }
+    if (clip != null) {
+      // Everything outside the frame recedes; the study circle is drawn
+      // after, undimmed — it says where the numbers are valid, and a frame
+      // is only presentation.
+      final inv = Matrix4.inverted(transform.value);
+      final visible = MatrixUtils.transformRect(inv, Offset.zero & size).inflate(4 / z);
+      final veil = Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(visible)
+        ..addPath(clip, Offset.zero);
+      canvas.drawPath(veil, Paint()..color = const Color(0xB30C1015));
+      canvas.drawPath(
+          clip,
+          Paint()
+            ..color = const Color(0x99FFFFFF)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0 / z);
+      _paintStudyCircle(canvas, fit, z);
+    }
   }
 
   @override
@@ -1654,5 +2096,7 @@ class _NetworkPainter extends CustomPainter {
       old.satOpacity != satOpacity ||
       old.routePts != routePts ||
       old.depthVals != depthVals ||
-      old.metricPts != metricPts;
+      old.metricPts != metricPts ||
+      old.highlight != highlight ||
+      old.clipFrame != clipFrame;
 }
