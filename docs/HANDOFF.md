@@ -459,9 +459,9 @@ containing 413/error/denied/reject/fail; `SyncedDefaults` logged
 `kvs/save-change-token` → `kvs/cloud-sync` cleanly on launch (iCloud KVS sync
 alive); all 16 studies present, untouched by the reinstall (the container is
 separate from the app bundle). Output:
-`app/build/macos/SpaceSyntaxApp-38.dmg`. **Not published anywhere** — hosting
-(proposed: a release on the public ss-extracts repo, tag `mac-38`) needs
-owner approval first.
+`app/build/macos/SpaceSyntaxApp-38.dmg`. **Published, owner-approved**:
+github.com/leandrop0x/ss-extracts release tag `mac-38`, sha256 in the
+release notes.
 
 **`docs/background-processing-protocol-2026-09-18.md`** is a one-page,
 plain-language protocol for measuring §8 on the owner's own iPhone and iPad
