@@ -530,15 +530,24 @@ nothing to do with what's actually wrong. Fixed: picks the newest version
 with `sort -V`, deterministically. Commit 2d21017.
 
 **Both things above, resolved the same night, owner-directed:**
-1. `key.properties` now lives at `~/keys/spacesyntaxapp/key.properties` —
-   genuinely outside the repo (and so outside Dropbox and git both), beside
-   where the `.jks` already correctly lived. `build.gradle.kts` and
-   `tools/make-android-key.sh` both read/write that path now; the old
+1. `key.properties` now lives at `~/keys/spacesyntaxapp/key.properties` on
+   the mini — genuinely outside the repo (and so outside Dropbox and git
+   both), beside where the `.jks` already correctly lived. `build.gradle.kts`
+   and `tools/make-android-key.sh` both read/write that path now; the old
    `app/android/key.properties` was copied there first (content never
-   printed) — the Dropbox-synced original at `app/android/key.properties` is
-   deleted only once the owner confirms the Air holds its own independent
-   copy (asked, pending as of this entry — do not delete it first). Rotation:
-   the owner will
+   printed). **NOT deleted, and staying that way for now**: asked whether the
+   Air held its own independent copy before deleting the Dropbox-synced
+   original — the owner's answer was that it does not; the Air was reading
+   this SAME synced file, not a separate copy, so deleting it would have
+   removed the Air's only copy too. `app/android/key.properties` therefore
+   stays on disk (still gitignored, still physically inside the Dropbox-synced
+   tree — the thing this whole fix was about) until the Air has its own local
+   `~/keys/spacesyntaxapp/key.properties` (copy the still-present Dropbox file
+   there once on that machine, the same way it was done here), at which point
+   the synced copy can finally go. Whoever is next on the Air: do that copy
+   before pulling this repo's `build.gradle.kts` change, or an Android release
+   build there will silently fall back to debug signing (loudly, at least —
+   see item 2) until it's done. Rotation: the owner will
    cut a fresh upload key before the first Play upload (punchlist L-item),
    since this one's password sat in a synced file for an unknown stretch —
    cheap and clean rather than trying to reason about who might have seen it.
