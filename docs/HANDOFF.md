@@ -476,6 +476,62 @@ start/stop times, expiry reasons) is possible but is its own small addition
 and its own TestFlight build; not done, pending the owner seeing these first
 results and deciding whether it's worth it.
 
+### 2026-09-18 (night, later still) — the Android toolchain, on the mini for the first time (owner-directed)
+
+From nothing: Temurin JDK 17 at `~/dev/jdk-17` (Adoptium, official OpenJDK
+distribution — no Homebrew on this Mac), Android SDK cmdline-tools +
+platform-tools + `platforms;android-34` + `build-tools;34.0.0` +
+**NDK 28.2.13676358** (the exact version the Air uses) at
+`~/Library/Android/sdk`, `cargo-ndk`, and the three Rust Android targets
+(`aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`).
+`JAVA_HOME`/`ANDROID_HOME`/`ANDROID_NDK_HOME` + PATH added to `~/.zshrc`,
+mirroring the Air's layout exactly. ~5 GB on disk, not the ~10 GB estimated.
+
+**Proved with a real build, not just installed**: `tools/build-android.sh
+all` cross-compiled the engine for all three ABIs and Gradle assembled a
+real APK (64 MB) — verified INTERNET permission present and
+`libss_ffi.so` bundled for arm64-v8a/armeabi-v7a/x86_64, all fresh from this
+machine's own compile (the two that already existed in the tree, dated
+Aug 29, were stale — evidently synced from the Air via Dropbox, since
+`app/android/app/src/main/jniLibs/` sits inside the synced tree and isn't
+one of the `com.dropbox.ignored` build directories).
+
+**A real bug found and fixed**: `tools/build-android.sh`'s INTERNET-gate
+globbed `build-tools/*/aapt2` unquoted, assuming exactly one build-tools
+version would ever exist. The moment Gradle auto-installed 36.0.0 on top of
+the 34.0.0 from sdkmanager (ordinary AGP behaviour — expect it again),
+the glob expanded to both paths and the second became a bogus argument to
+the first, failing with a confusing `unknown subcommand` error that has
+nothing to do with what's actually wrong. Fixed: picks the newest version
+with `sort -V`, deterministically. Commit 2d21017.
+
+**Two things for the owner, not fixed silently:**
+1. `app/android/key.properties` on this Mac still points to the Air's
+   keystore path (`/Users/leandropoco/keys/...`), because the file itself —
+   gitignored, but physically inside `app/android/`, which IS inside the
+   Dropbox-synced tree — arrived here via Dropbox sync despite the intent
+   recorded elsewhere in this doc ("both gitignored, both outside the
+   Dropbox folder"). It is not outside the Dropbox folder; only the `.jks`
+   itself is (correctly) per-machine. Its plaintext store/key password is
+   therefore sitting in a Dropbox-synced file on every machine signed into
+   that account. Tonight's build used the documented debug-signing fallback
+   (moved `key.properties` aside, built, moved it back unchanged — verified
+   byte-identical, never read past confirming it existed) rather than
+   touching it. Worth deciding: move `key.properties` itself to live beside
+   the `.jks` (outside Dropbox, per machine) instead of inside `app/android/`,
+   and/or rotate the key if its exposure to every synced machine is unwanted.
+2. Smaller: the debug-signing fallback in `build.gradle.kts` only checks
+   whether `key.properties` **exists**, not whether the keystore path it
+   names actually resolves — so a stale synced copy (exactly tonight's case)
+   fails the build hard instead of falling back the way its own comment says
+   it should for "someone else's machine." Not fixed — it's release-signing
+   logic, left for the owner to say whether the fix should also verify the
+   file, or whether it's simpler to just fix item 1 above and make this moot.
+3. **A genuine Android release/Play build on this Mac still needs the
+   upload key itself** — either copied here (a decision, not done) or Android
+   Play builds stay the Air's job. The toolchain is what was asked for
+   tonight; it is proven working, not yet used to ship anything.
+
 ### AUDIT 2026-08-29 — read `docs/audit-2026-08-29.md` (+ PDF) before scaling further
 
 Full codebase audit for the largest-network goal. The numbers are right and the
