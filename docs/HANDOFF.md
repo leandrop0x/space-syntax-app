@@ -24,6 +24,80 @@ Eleven builds shipped on 22–23 August (14–24). Builds 12 and 13 never reache
 TestFlight — 12 was blocked on a locked machine, 13 was rejected for a stale
 version number.
 
+### 2026-09-18 (later still) — BUILD 3 cut, installed ad hoc, click-through done — Developer ID signing still broken
+
+Architect-Auditor reviewed and approved the §2 engine diff (fingerprints
+only, traversal untouched) before this. Ship gate: engine 42 tests green,
+`flutter analyze` clean, `flutter test` 58→64 pass / 7 skip (fixture gaps,
+unchanged), `flutter build ios --no-codesign` compiles the §8 Swift for
+real (not just typechecked). `results_bin_roundtrip_test.dart` added per
+the Architect's request: a results.bin read by Dart and written back
+unchanged is byte-identical to the engine's own file, first try — nothing
+to document as a difference because there is none.
+
+**Developer ID + notarization is not enough to launch on this Mac.**
+`tools/build-macos.sh`'s recipe (Developer ID sign + embedded
+`SpaceSyntaxApp Developer ID` profile) built and gated clean, and
+notarized successfully (`xcrun notarytool submit ... --wait` → Accepted,
+stapled, `spctl` accepts it) — but the app still would not launch:
+`RBSRequestErrorDomain Code=5 "Launchd job spawn failed"`, no crash report
+at all (nothing runs long enough to crash). Re-signing with the
+entitlement corrected to match the profile exactly (wildcard
+`ubiquity-kvstore-identifier` instead of the specific one) did not fix it
+either, re-notarized and cleanly re-tested. **This needs the Apple
+Developer Portal looked at directly** — the provisioning profile itself is
+the remaining suspect, not the entitlement text. The SSapp
+Architect-Auditor session ad-hoc signed the build in the meantime (plain
+`codesign --sign -`, the four `com.apple.security.*` entitlements only, no
+team/App-ID/iCloud entitlements at all) and that launches fine — matching
+how build 2 also ran (HANDOFF's earlier note: "ad-hoc signed, owner
+approved"). **Local Mac testing has no iCloud pin/correction sync until
+the Developer ID problem is actually solved** — ad-hoc is a stopgap for
+today's click-through, not a fix.
+
+**Click-through, on the ad-hoc build, against the owner's real London and
+Manila studies**: Studies list renders both correctly; opening London
+shows the P11/P12 window title, radius chips, measures; the new Re-run…
+sheet opens with all four choices worded as designed; Remove radii lists
+every current radius; Move pin's coordinate dialog and "choice depends on
+every street" summary dialog both work, correctly reporting "nothing to
+carry over" for this zero-gate study. **Two real defects found and fixed
+on the spot:**
+1. **Add radii offered R10000 for a 5 km study that cannot support it.**
+   `radiusFitsExistingMap` existed in rerun.dart as a safety check inside
+   `addRadii` but the results screen's candidate list never called it —
+   the sheet would have offered a radius, spent real compute, and only
+   then refused at the fingerprint check. Fixed by extracting
+   `radiusFitsMap` (same logic, no meta.json read needed) and calling it
+   from the candidate filter; `rerun_test.dart` added to pin the check
+   itself. Confirmed on the rebuilt app: "Nothing available" now, correctly.
+2. **The Library's long-press menu never got a Re-run… entry at all** —
+   only the results screen did. Both were meant to have it (§2, the ux-round
+   doc, and this file's own build-3 write-up said so before this was caught).
+   Added `_rerunMenu` to studies_screen.dart, reusing `handleRerun` and the
+   existing `_movePin`.
+
+**A real near-miss during testing, worth recording so it is not repeated:**
+raw synthetic mouse clicks (System Events' AX-based `click` does not
+register on this app at all — Flutter's macOS accessibility tree is one
+opaque `AXGroup` with no per-widget semantics, so real `CGEventPost`
+clicks were used instead) landed on a moving target when the app's window
+changed size/position between screenshots, and one stray click reached
+"Run" on a just-opened Paris pin screen — a real 96k-street, ~79-minute
+study started computing on the owner's device before it was caught.
+Stopped cleanly at 22% via the app's own Stop button (checkpointed, no
+data lost — same mechanism as any other interruption), then the whole
+study folder was deleted from disk once the app was fully quit. Nothing
+of the owner's was touched; both real studies (London, Manila) are
+untouched. Lesson for next time: re-verify window position immediately
+before every click, not just at the start of a sequence — a screenshot
+even a few seconds old is not a bound on where the window still is.
+
+**Not done from build 3**: TestFlight (phone engine libraries need
+rebuilding first, and that needs its own approval — next). §8 remains
+unmeasured on a real device. The Developer ID/notarization launch failure
+is unresolved; ad-hoc is what is actually installed right now.
+
 ### 2026-09-18 (evening) — RESUME, NAMES, NAVIGATION (read before touching the pipeline or a checkpoint)
 
 Build-1 work of `docs/ux-round-2026-09-18.md` (§9 + C1, §5, §1), in the tree;

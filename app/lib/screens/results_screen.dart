@@ -604,11 +604,15 @@ class _ResultsScreenState extends State<ResultsScreen>
     if (choice == null || !mounted) return;
     switch (choice) {
       case 'add':
+        final existing = [for (final r in res.radii) if (r != 'n') double.parse(r)];
+        final studyM = widget.studyM ?? 2000.0;
         final picked = await _pickRadii(
             title: 'Add radii',
             candidates: [
               for (final r in PinScreen.allRadii)
-                if (!res.radii.contains('${r.round()}')) r
+                if (!res.radii.contains('${r.round()}') &&
+                    radiusFitsMap(studyM, existing, r))
+                  r
             ],
             confirmLabel: 'Add');
         if (picked != null && picked.isNotEmpty) await _runRerun(AddRadii(picked));

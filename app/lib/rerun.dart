@@ -77,9 +77,16 @@ Future<(int, int)> _planFor(List<double> radii) async {
 /// fingerprint check after the (cheap) compute is the real guarantee.
 bool radiusFitsExistingMap(Map<String, dynamic> meta, double candidate) {
   final studyM = (meta['study_m'] as num?)?.toDouble() ?? 2000.0;
-  final existing = _radiiFromMeta(meta);
-  if (existing.isEmpty) return true;
-  final oldFetch = fetchRadiusFor(existing.reduce(math.max), studyM);
+  return radiusFitsMap(studyM, _radiiFromMeta(meta), candidate);
+}
+
+/// Same check, from what a screen already holds in memory (studyM + the
+/// radii it is displaying) rather than a meta map — so the results screen's
+/// Add radii sheet can filter its own candidate list without reading
+/// meta.json a second time. See radiusFitsExistingMap for why this matters.
+bool radiusFitsMap(double studyM, List<double> existingRadii, double candidate) {
+  if (existingRadii.isEmpty) return true;
+  final oldFetch = fetchRadiusFor(existingRadii.reduce(math.max), studyM);
   final needed = fetchRadiusFor(candidate, studyM);
   return needed <= oldFetch + 1.0; // metres of slack for rounding
 }

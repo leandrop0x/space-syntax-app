@@ -332,6 +332,17 @@ class _StudiesScreenState extends State<StudiesScreen> {
             ),
           if (e.status == StudyStatus.complete)
             ListTile(
+              leading: const Icon(Icons.history, color: _text),
+              title: const Text('Re-run…', style: TextStyle(color: _text, fontSize: 15)),
+              subtitle: const Text('Add or remove radii, recompute, or move the pin',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _rerunMenu(e);
+              },
+            ),
+          if (e.status == StudyStatus.complete)
+            ListTile(
               leading: const Icon(Icons.ios_share, color: _text),
               title: const Text('Send to another device',
                   style: TextStyle(color: _text, fontSize: 15)),
@@ -587,6 +598,151 @@ class _StudiesScreenState extends State<StudiesScreen> {
               initialIncludePrivate: plan.includePrivate,
               initialName: plan.suggestedName.isEmpty ? null : plan.suggestedName,
             )));
+  }
+
+  /// §2's Re-run… sheet, reached from the Library without opening results
+  /// first — the same four choices results_screen.dart offers, dispatched
+  /// through the same lib/rerun.dart:handleRerun.
+  Future<void> _rerunMenu(StudyEntry e) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: _surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 8),
+          const ListTile(
+            title: Text('Re-run…', style: TextStyle(color: _text, fontWeight: FontWeight.w600)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.add_circle_outline, color: _text),
+            title: const Text('Add radii…', style: TextStyle(color: _text)),
+            subtitle: const Text('Exact — costs only the new radii',
+                style: TextStyle(color: _dim, fontSize: 12)),
+            onTap: () => Navigator.pop(ctx, 'add'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.remove_circle_outline, color: _text),
+            title: const Text('Remove radii…', style: TextStyle(color: _text)),
+            subtitle: const Text('No compute — just fewer columns',
+                style: TextStyle(color: _dim, fontSize: 12)),
+            onTap: () => Navigator.pop(ctx, 'remove'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.refresh, color: _text),
+            title: const Text('Recompute all', style: TextStyle(color: _text)),
+            subtitle: const Text('Whole study, current settings',
+                style: TextStyle(color: _dim, fontSize: 12)),
+            onTap: () => Navigator.pop(ctx, 'recompute'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.pin_drop_outlined, color: _text),
+            title: const Text('Move pin…', style: TextStyle(color: _text)),
+            subtitle: const Text(
+                'A new study at a new pin — this is always a full re-run',
+                style: TextStyle(color: _dim, fontSize: 12)),
+            onTap: () => Navigator.pop(ctx, 'move'),
+          ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'move') {
+      await _movePin(e);
+      return;
+    }
+    final current = [for (final r in e.radii) r];
+    List<double>? picked;
+    if (choice == 'add') {
+      picked = await _pickRadiiDialog(
+          title: 'Add radii',
+          candidates: [
+            for (final r in PinScreen.allRadii)
+              if (!current.contains(r) &&
+                  radiusFitsMap(e.studyM, current, r))
+                r
+          ],
+          confirmLabel: 'Add');
+    } else if (choice == 'remove') {
+      if (current.length <= 1) {
+        _snack('A study must keep at least one radius');
+        return;
+      }
+      picked = await _pickRadiiDialog(
+          title: 'Remove radii', candidates: current, confirmLabel: 'Remove');
+    }
+    if (choice != 'recompute' && (picked == null || picked.isEmpty)) return;
+
+    final req = switch (choice) {
+      'add' => AddRadii(picked!),
+      'remove' => RemoveRadii(picked!),
+      _ => const RecomputeAll(),
+    };
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        backgroundColor: _surface,
+        content: Row(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: _text)),
+          SizedBox(width: 16),
+          Text('Re-running…', style: TextStyle(color: _text)),
+        ]),
+      ),
+    );
+    try {
+      await handleRerun(e.dir, _docs, req, onProgress: (_, _) {});
+    } catch (err) {
+      if (mounted) _snack('$err');
+    } finally {
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<List<double>?> _pickRadiiDialog(
+      {required String title,
+      required List<double> candidates,
+      required String confirmLabel}) {
+    final picked = <double>{};
+    return showDialog<List<double>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: _surface,
+          title: Text(title, style: const TextStyle(color: _text, fontSize: 17)),
+          content: candidates.isEmpty
+              ? const Text('Nothing available.', style: TextStyle(color: _dim))
+              : SizedBox(
+                  width: 280,
+                  child: Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final r in candidates)
+                      FilterChip(
+                        label: Text('R${r.round()}'),
+                        selected: picked.contains(r),
+                        onSelected: (v) => setD(() => v ? picked.add(r) : picked.remove(r)),
+                        selectedColor: const Color(0xFFE23B2B),
+                        backgroundColor: _bg,
+                        labelStyle: TextStyle(
+                            color: picked.contains(r) ? _text : _dim, fontSize: 12.5),
+                        side: BorderSide(color: picked.contains(r) ? const Color(0xFFE23B2B) : _border),
+                      ),
+                  ]),
+                ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel', style: TextStyle(color: _dim))),
+            TextButton(
+                onPressed: picked.isEmpty ? null : () => Navigator.pop(ctx, picked.toList()),
+                child: Text(confirmLabel, style: const TextStyle(color: _text))),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _open(StudyEntry e) async {
