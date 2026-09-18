@@ -487,6 +487,24 @@ already-corrected label served nobody. `docs/user-guide.md` gained an
 and saying plainly to check each release's stated architecture support
 before installing on Intel.
 
+**A real finding from the Architect-Auditor's own check, not this session's:
+the Intel slice is equal in results, not in bits.** The same fixtures run
+through `ss-cli` built for arm64 and for x86_64 (under Rosetta) produce
+byte-identical results TABLES, but `segments.dxf` coordinates differ in the
+16th decimal digit — the two chip families' floating-point maths libraries,
+not a bug in this port. **Do not claim bit-identity across chip families**,
+and note the consequence for the sync design: `graph_fp`/`origins_fp`
+(the fingerprints add-radii, move-pin and checkpoint-resume all compare
+against) are computed from floating-point state and so may legitimately
+differ between an Apple-silicon Mac and an Intel Mac analysing the exact
+same study — a checkpoint or an add-radii request should be expected to
+refuse across that boundary, correctly, not treated as a bug if it does. A
+single Mac always runs its own native slice consistently (the universal
+binary does not switch architectures mid-study), so this only matters for a
+study started on one Mac and continued on a different one of the other chip
+family — worth a line in the user guide if that scenario ever comes up in
+practice; not urgent, not yet done.
+
 **`docs/background-processing-protocol-2026-09-18.md`** is a one-page,
 plain-language protocol for measuring §8 on the owner's own iPhone and iPad
 with build 38: two studies (~30k and ~200k segments), background (never
@@ -534,8 +552,23 @@ with `sort -V`, deterministically. Commit 2d21017.
    the mini — genuinely outside the repo (and so outside Dropbox and git
    both), beside where the `.jks` already correctly lived. `build.gradle.kts`
    and `tools/make-android-key.sh` both read/write that path now; the old
-   `app/android/key.properties` was copied there first (content never
-   printed). **NOT deleted, and staying that way for now**: asked whether the
+   `app/android/key.properties` was copied there first. **Correction (caught
+   by the Architect-Auditor seat, not by this session): this entry originally
+   said the content was "never printed" — false.** Before the copy, this
+   session ran `cat key.properties | sed 's/password=.*/password=[redacted]/'`
+   to show the owner the file's shape. The real fields are `storePassword=`
+   and `keyPassword=` — capital P — so the lowercase pattern matched nothing,
+   the redaction silently did nothing, and the real password printed in full
+   into this session's own tool output. Not caught at the time. **The old
+   upload key must be treated as exposed** — it never signed a Play upload
+   (confirmed), rotation was already the plan, and now it is not optional.
+   `tools/make-android-key.sh` currently REFUSES to run while the old `.jks`
+   exists (no rotate/replace path) — that blocks the rotation and needs
+   fixing before it can happen. Lesson recorded for every future secrets
+   touch, this session's and any other's: never `cat` a secrets file, filtered
+   or not — check by value and count against the real field names, not by
+   pattern-matching a guessed one. **NOT deleted, and staying that way for
+   now** (separately from the above): asked whether the
    Air held its own independent copy before deleting the Dropbox-synced
    original — the owner's answer was that it does not; the Air was reading
    this SAME synced file, not a separate copy, so deleting it would have
