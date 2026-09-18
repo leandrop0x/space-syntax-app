@@ -216,6 +216,28 @@ and open ground want different settings and no single value is right everywhere.
 The number beside the slider lets you repeat a setting that works. At zero the
 atlas prints a clean network map with no imagery at all.
 
+### Frames: the part of the study you want to show
+
+A **frame** is a named view of a study — the area on screen, and the measure,
+radius, filter and labels you were looking at. On a Mac or iPad, the
+**Frames** row in the sidebar has **+ Frame** to save the current view; on a
+phone, *Save this view as a frame* is in the Export menu. The app suggests a
+name from the most important roads near the middle of the view.
+
+- **Tap a frame** to fly back to it — on any device, since a frame records the
+  area in metres, not a zoom level. The **×** on the current frame leaves it.
+- **Hold (or right-click) a frame** to rename it, replace it with the current
+  view, change its dimming, or delete it.
+- **Dimming**: a frame can dim everything outside its rectangle, or outside the
+  circle inside it, so the eye goes where you want it. Dimmed, never removed —
+  the context stays readable.
+- **The broken circle never moves.** It marks where the numbers are valid —
+  within your largest radius of the pin — and a frame is only how you present
+  them. A dimmed frame still draws the circle on top, and its legend says
+  "values valid within 10 km of the pin".
+
+Frames are saved with the study and travel with *Send to another device*.
+
 ### The foreground network
 
 The filter button (funnel icon on the phone; the panel below the satellite
@@ -354,6 +376,17 @@ manifest recording the parameters, the data source and its timestamp, the
 engine version, and every rule applied. The bundle is the point: anyone can
 check what the app did, or redo the analysis in depthmapX or QGIS.
 
+**Pictures of a frame** — *Picture of a frame (JPEG or PNG)* in the Export
+menu lays one frame out as a page of the atlas: the same title, legend and
+value ranges, scale bar, north arrow, attribution and footer, over exactly
+the area you framed. Choose this view, a saved frame, or all frames at once;
+JPEG (the default) or PNG; 2048, 3000 or 4096 pixels wide (3000 is sharp in a
+report; 4096 for a wall). Satellite imagery is fetched at the resolution the
+picture needs, so there are no grey squares. On a Mac it saves where you choose
+(all frames into one folder); on a phone or iPad it goes to the share sheet. The
+file is named after the study, the frame, the measure and radius, and the
+width: `Makati_CBD_Ayala_Triangle_NACH_R1200_3000px.jpg`.
+
 **The atlas** — a printed report, *Space Syntax Baseline Analysis*, as a PDF.
 Its cleaned-network page uses the same symbols as the cleanup editor — white
 dots for junctions, peach diamonds for dead ends, green for repairs and joins,
@@ -383,6 +416,13 @@ most recent run on the device. Exporting the bundle of an *older* study used to
 package the newest run's tables under the older study's name; the app now
 refuses and says so. The atlas and *Send to another device* are unaffected.
 Re-run the older study to export its tables.
+
+**Scale bars are in ground metres.** Until September 2026 the atlas's scale
+bar was drawn in the map projection's metres, which are stretched away from
+the equator: a bar labelled 500 m spanned about 485 m of ground in Manila, 370
+m in Chicago and 310 m in London. The bars in every atlas and picture made
+since measure the ground. Atlases printed before then: read distances from the
+broken circle (always correct) rather than the bar.
 
 All exports carry OpenStreetMap attribution under the Open Database License.
 

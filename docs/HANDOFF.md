@@ -68,6 +68,14 @@ punchlist P9, P11, P12, P17-P19 and C1 say what and why. How to think about it:
 - **Found on the way**: results.bin was never used (written before its
   payload; P17, fixed); a bundle could carry another study's tables (P18,
   guarded); a region is used only when it holds the WHOLE map (P19, proposed).
+- **Frames and pictures (§3, §4, build 2)**: a frame is centre + GROUND
+  extent (`lib/frames.dart`), stored under `frames` in meta.json. Pictures
+  (`lib/sheet.dart`) use the atlas page geometry in PDF points and the
+  atlas's shared wording functions (`atlasMapTitle`, `atlasLegendRows`, …
+  in atlas_pdf.dart) — change a word or a break in one place and both
+  follow; `sheet_test` fails if they drift. Draw anything metric in GROUND
+  metres: display metres are Mercator (x 1/cos lat) — the atlas scale bar
+  got that wrong until P20.
 
 ### 2026-09-18 — THE MEMORY STUDY: it was one fold (read before touching analyze.rs)
 
