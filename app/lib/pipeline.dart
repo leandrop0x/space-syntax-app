@@ -893,6 +893,12 @@ class StudyRun extends ChangeNotifier {
           rawPreview = pv;
           epsg = (hdr['epsg'] as num?)?.toInt();
           final utmOk = hdr['utm_ok'] != false;
+          // which OpenStreetMap snapshot this study is made of, for the
+          // pictures and anyone reproducing it
+          updateStudyMeta(sdir, {
+            'osm_source': hdr['source'],
+            'osm_timestamp': hdr['timestamp'],
+          });
           preview = pv;
           previewIsCleaned = false;
           // the projection is chosen from the pin, so it changes with

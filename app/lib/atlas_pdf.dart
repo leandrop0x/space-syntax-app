@@ -32,7 +32,7 @@ import 'atlas_data.dart';
 /// map uses. Values are chosen to hold their identity on a darkened aerial —
 /// pure yellow in particular disappears on a pale ground, so it is pulled down
 /// towards gold.
-const _rampHex = [
+const atlasRampHex = [
   0xFF7E3FA8, // violet  - lowest
   0xFF3B3FA8, // indigo
   0xFF1E7FD4, // blue
@@ -41,6 +41,65 @@ const _rampHex = [
   0xFFF07C1E, // orange
   0xFFE01B24, // red     - highest
 ];
+const _rampHex = atlasRampHex;
+
+// ---- the words and numbers every atlas map page prints ----
+//
+// Shared with the picture export (sheet.dart), which lays a frame out as a
+// page of this atlas: a reader must be able to put the two side by side and
+// find the same title, the same legend ranges, the same notes. One source
+// for each, and test/sheet_test.dart holds them together.
+
+/// "NACH - R1200 m", "NAIN - Rn"
+String atlasMapTitle(String measure, String radius) =>
+    '$measure - ${radius == 'n' ? 'Rn' : 'R$radius m'}';
+
+/// The line under the title: the study's name with its coordinates, or the
+/// coordinates alone — a name is a label, the pin is data (owner ruling
+/// 2026-08-22).
+String atlasSubject(String? studyName, double lat, double lon) {
+  final coords = '${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}';
+  return (studyName == null || studyName.isEmpty) ? coords : '$studyName  ($coords)';
+}
+
+String atlasAttribution(String date) =>
+    'Map data (c) OpenStreetMap contributors, ODbL 1.0. Satellite imagery: '
+    'Esri, Maxar, Earthstar Geographics. Generated $date by SpaceSyntaxApp.';
+
+const atlasMapNote = 'Quantile classes within the study area; the faded spectrum '
+    'beyond the broken circle is the analysed buffer - values '
+    'there increasingly miss the network past the map edge. ';
+
+String atlasSampledNote(Map<String, dynamic>? choiceSampled) => choiceSampled == null
+    ? ''
+    : 'CHOICE SAMPLED: estimated from a '
+        '${(((choiceSampled['fraction'] as num?)?.toDouble() ?? 0) * 100).round()}% '
+        'sample of origins outside the study area (seed '
+        '${choiceSampled['seed']}). Unbiased, but carrying sampling '
+        'error; node count and total depth are exact where shown. ';
+
+/// A legend value at the precision its size deserves.
+String atlasLegendValue(double v) => v.abs() >= 100
+    ? v.toStringAsFixed(0)
+    : v.abs() >= 10
+        ? v.toStringAsFixed(2)
+        : v.toStringAsFixed(3);
+
+/// The legend's rows, highest class first — the order the eye looks for the
+/// foreground network — and only the classes something landed in.
+List<({int klass, String range, int count})> atlasLegendRows(
+        List<({double lo, double hi, int count})> ranges) =>
+    [
+      for (var c = ranges.length - 1; c >= 0; c--)
+        if (ranges[c].count > 0)
+          (
+            klass: c,
+            range: '${atlasLegendValue(ranges[c].lo)} - ${atlasLegendValue(ranges[c].hi)}',
+            count: ranges[c].count,
+          ),
+    ];
+
+const atlasLegendTitle = 'Quantiles - equal count per class';
 
 PdfColor _c(int argb) => PdfColor.fromInt(argb);
 
@@ -77,6 +136,8 @@ Future<String> buildAtlasPdf({
   List<String>? measures,
   List<String>? radii,
   bool foregroundSection = true,
+  // tests read the page text, which a compressed document hides
+  bool compress = true,
 }) =>
     Isolate.run(() => _buildSync(
           enginePayloadPath: enginePayloadPath,
@@ -92,6 +153,7 @@ Future<String> buildAtlasPdf({
           measures: measures,
           radii: radii,
           foregroundSection: foregroundSection,
+          compress: compress,
         ));
 
 /// Pages an atlas will have for a given selection — the same arithmetic the
@@ -124,6 +186,7 @@ Future<String> _buildSync({
   List<String>? measures,
   List<String>? radii,
   bool foregroundSection = true,
+  bool compress = true,
 }) async {
   // Compact, atlas-only view of the study: flat typed arrays, drawn measures
   // only, decoded without materialising the JSON as a string. See atlas_data.dart
@@ -133,19 +196,16 @@ Future<String> _buildSync({
   final doc = pw.Document(
     title: 'Space Syntax Baseline Analysis - ${studyName ?? place}',
     producer: 'SpaceSyntaxApp',
+    compress: compress,
   );
   final now = DateTime.now().toIso8601String().split('T').first;
   final cleaning = res.cleaning;
   // A named study still has to carry its coordinates: the name is a label,
   // the pin is data (owner ruling 2026-08-22).
   final coords = '${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}';
-  final subject = (studyName == null || studyName.isEmpty)
-      ? coords
-      : '$studyName  ($coords)';
+  final subject = atlasSubject(studyName, lat, lon);
 
-  final attribution =
-      'Map data (c) OpenStreetMap contributors, ODbL 1.0. Satellite imagery: '
-      'Esri, Maxar, Earthstar Geographics. Generated $now by SpaceSyntaxApp.';
+  final attribution = atlasAttribution(now);
 
   // the site label that sits beside the pin on every map page
   final siteLabel =
@@ -195,13 +255,7 @@ Future<String> _buildSync({
   // cover + as-mapped (when we kept it) + after-cleaning + one per
   // measure/radius (five measures) + the foreground-network section
   // (one per radius, plus the at-every-radius page)
-  final sampledNote = res.choiceSampled == null
-      ? ''
-      : 'CHOICE SAMPLED: estimated from a '
-          '${(((res.choiceSampled!['fraction'] as num?)?.toDouble() ?? 0) * 100).round()}% '
-          'sample of origins outside the study area (seed '
-          '${res.choiceSampled!['seed']}). Unbiased, but carrying sampling '
-          'error; node count and total depth are exact where shown. ';
+  final sampledNote = atlasSampledNote(res.choiceSampled);
   // What the analyst asked for. A metropolitan study has a quarter of a
   // million streets, and every map page draws all of them: five measures
   // across eleven radii is seventy pages and a PDF no reader can open. The
@@ -365,7 +419,7 @@ Future<String> _buildSync({
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
               pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-                pw.Text('$measure - ${radius == 'n' ? 'Rn' : 'R$radius m'}',
+                pw.Text(atlasMapTitle(measure, radius),
                     style: pw.TextStyle(fontSize: 17, fontWeight: pw.FontWeight.bold)),
                 pw.SizedBox(width: 10),
                 pw.Text(subject,
@@ -395,14 +449,7 @@ Future<String> _buildSync({
                 ),
               ),
               pw.SizedBox(height: 4),
-              _footer(
-                  '$sampledNote'
-                  'Quantile classes within the study area; the faded spectrum '
-                  'beyond the broken circle is the analysed buffer - values '
-                  'there increasingly miss the network past the map edge. '
-                  '$attribution',
-                  myPage,
-                  totalPages),
+              _footer('$sampledNote$atlasMapNote$attribution', myPage, totalPages),
             ],
           );
         },
@@ -555,15 +602,7 @@ pw.Widget _footer(String text, int page, int total) => pw.Row(
 /// Ranges matter. "low to high" tells a reader nothing about whether the red
 /// streets are marginally ahead or in a different league; the numbers do.
 pw.Widget _legend(List<({double lo, double hi, int count})> ranges) {
-  String fmt(double v) => v.abs() >= 100
-      ? v.toStringAsFixed(0)
-      : v.abs() >= 10
-          ? v.toStringAsFixed(2)
-          : v.toStringAsFixed(3);
-  final shown = [
-    for (var c = ranges.length - 1; c >= 0; c--)
-      if (ranges[c].count > 0) (c, ranges[c]),
-  ];
+  final shown = atlasLegendRows(ranges);
   if (shown.isEmpty) {
     return pw.Row(children: [
       pw.Text('low ', style: const pw.TextStyle(fontSize: 7.5)),
@@ -582,19 +621,19 @@ pw.Widget _legend(List<({double lo, double hi, int count})> ranges) {
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       mainAxisSize: pw.MainAxisSize.min,
       children: [
-        pw.Text('Quantiles - equal count per class',
+        pw.Text(atlasLegendTitle,
             style: pw.TextStyle(
                 fontSize: 6.5,
                 fontWeight: pw.FontWeight.bold,
                 color: PdfColors.grey300)),
         pw.SizedBox(height: 2),
-        for (final (c, r) in shown)
+        for (final r in shown)
           pw.Padding(
             padding: const pw.EdgeInsets.only(bottom: 1),
             child: pw.Row(children: [
-              pw.Container(width: 16, height: 7, color: _c(_rampHex[c])),
+              pw.Container(width: 16, height: 7, color: _c(_rampHex[r.klass])),
               pw.SizedBox(width: 4),
-              pw.Text('${fmt(r.lo)} - ${fmt(r.hi)}',
+              pw.Text(r.range,
                   style: const pw.TextStyle(
                       fontSize: 7, color: PdfColors.white)),
               pw.SizedBox(width: 4),
@@ -984,13 +1023,17 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
 
   _sitePin(g, px(0), py(0));
   _northArrow(g, size, font);
-  _scaleBar(g, size, scale, font);
+  _scaleBar(g, size, atlasPointsPerGroundMetre(scale, res.pinLat), font);
   g.restoreContext();
 }
 
 /// Each spectrum colour blended toward the dark ground, for the analysed
 /// buffer beyond the study circle — coloured, but clearly secondary.
-int _dimmedHex(int hex) {
+int _dimmedHex(int hex) => atlasDimmedHex(hex);
+
+/// A ramp colour blended toward the map ground: the analysed buffer's
+/// spectrum, faded so the study area reads first.
+int atlasDimmedHex(int hex) {
   const g = 0xFF0E1116;
   int mix(int shift) {
     final a = (hex >> shift) & 0xFF, b = (g >> shift) & 0xFF;
@@ -1113,7 +1156,7 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
   // the study pin sits at local (0,0) by construction
   _sitePin(g, px(0.0), py(0.0));
   _northArrow(g, size, font);
-  _scaleBar(g, size, scale, font);
+  _scaleBar(g, size, atlasPointsPerGroundMetre(scale, res.pinLat), font);
   g.restoreContext();
 }
 
@@ -1173,7 +1216,18 @@ void _northArrow(PdfGraphics g, PdfPoint size, PdfFont font) {
   g.restoreContext();
 }
 
-/// A bar in round numbers, sized from this page's own metres-per-point.
+/// Page points per GROUND metre, from points per display metre.
+///
+/// The page is drawn in Web Mercator display metres, which are stretched by
+/// 1/cos(latitude). Until 2026-09-18 the scale bar took display metres for
+/// ground metres, so a bar labelled 500 m spanned 500 x cos(lat) m of ground
+/// — 3% short in Manila, 26% in Chicago, 38% in London. The broken circle
+/// beside it always converted; now the bar does too.
+double atlasPointsPerGroundMetre(double pointsPerDisplayMetre, double lat) =>
+    pointsPerDisplayMetre / math.cos(lat * math.pi / 180.0);
+
+/// A bar in round numbers, sized from this page's own points per ground
+/// metre.
 void _scaleBar(PdfGraphics g, PdfPoint size, double scale, PdfFont font) {
   const candidates = [100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0];
   var metres = candidates.first;

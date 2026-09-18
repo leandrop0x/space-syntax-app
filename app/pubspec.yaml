@@ -36,6 +36,8 @@ dependencies:
   wakelock_plus: ^1.2.8
   share_plus: ^10.0.0
   archive: ^3.6.0
+  # JPEG for the picture export (P14); pure Dart, already in the lock file
+  image: ^4.3.0
   path_provider: ^2.1.4
   geolocator: ^13.0.1
 

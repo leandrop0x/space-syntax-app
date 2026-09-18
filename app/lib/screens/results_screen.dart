@@ -12,8 +12,9 @@ import '../atlas_options.dart';
 import '../export_share.dart';
 import '../share_anchor.dart';
 import '../pipeline.dart' show studyIdOf;
-import '../study_store.dart' show exportLabel;
+import '../study_store.dart' show exportLabel, readStudyMeta;
 import '../frames.dart';
+import '../sheet.dart';
 import '../study_names.dart' show NamedLine, suggestStudyName;
 import 'dart:typed_data';
 import 'package:file_selector/file_selector.dart';
@@ -1119,6 +1120,17 @@ class _ResultsScreenState extends State<ResultsScreen>
             },
           ),
           ListTile(
+            leading: const Icon(Icons.image_outlined, color: _text),
+            title: const Text('Picture of a frame (JPEG or PNG)',
+                style: TextStyle(color: _text, fontSize: 15)),
+            subtitle: const Text('A page of the atlas for exactly this area',
+                style: TextStyle(color: _dim, fontSize: 12)),
+            onTap: () {
+              Navigator.pop(sheetCtx);
+              _exportPicture();
+            },
+          ),
+          ListTile(
             leading: const Icon(Icons.picture_as_pdf_outlined, color: _text),
             title: const Text('Atlas PDF',
                 style: TextStyle(color: _text, fontSize: 15)),
@@ -1164,12 +1176,16 @@ class _ResultsScreenState extends State<ResultsScreen>
   Future<void> _deliver(
       String path, String suggested, String subject, String mime) async {
     if (Platform.isMacOS || Platform.isLinux || Platform.isWindows) {
+      final ext = switch (mime) {
+        'application/pdf' => 'pdf',
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        _ => 'zip',
+      };
       final loc = await getSaveLocation(
         suggestedName: suggested,
         acceptedTypeGroups: [
-          XTypeGroup(label: mime.contains('pdf') ? 'PDF' : 'Zip', extensions: [
-            mime.contains('pdf') ? 'pdf' : 'zip',
-          ])
+          XTypeGroup(label: ext.toUpperCase(), extensions: [ext]),
         ],
       );
       if (loc == null) return; // cancelled — not an error
@@ -1188,6 +1204,150 @@ class _ResultsScreenState extends State<ResultsScreen>
       // iPad presents this as a popover and throws without an anchor
       sharePositionOrigin: shareAnchor(context),
     );
+  }
+
+  /// A frame as a picture laid out like an atlas page (P14): this view, a
+  /// saved frame, or every frame at once; JPEG (default) or PNG; 2048, 3000
+  /// or 4096 pixels wide.
+  Future<void> _exportPicture() async {
+    final here = _viewAsFrame('This view', activeFrame?.clip);
+    final picked = await showDialog<(List<StudyFrame>, SheetFormat, int)>(
+      context: context,
+      builder: (ctx) {
+        var which = activeFrame?.name ?? here.name;
+        var format = SheetFormat.jpeg;
+        var width = 3000;
+        return StatefulBuilder(
+          builder: (ctx, setD) => AlertDialog(
+            backgroundColor: _surface,
+            title: const Text('Picture of a frame',
+                style: TextStyle(color: _text, fontSize: 17)),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Which', style: TextStyle(fontSize: 12.5, color: _dim)),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      _chip(here.name, which == here.name, () => setD(() => which = here.name)),
+                      for (final f in frames)
+                        _chip(f.name, which == f.name, () => setD(() => which = f.name)),
+                      if (frames.length > 1)
+                        _chip('All ${frames.length} frames', which == '*',
+                            () => setD(() => which = '*')),
+                    ]),
+                    const SizedBox(height: 14),
+                    const Text('Format', style: TextStyle(fontSize: 12.5, color: _dim)),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, children: [
+                      _chip('JPEG', format == SheetFormat.jpeg,
+                          () => setD(() => format = SheetFormat.jpeg)),
+                      _chip('PNG', format == SheetFormat.png,
+                          () => setD(() => format = SheetFormat.png)),
+                    ]),
+                    const SizedBox(height: 14),
+                    const Text('Width', style: TextStyle(fontSize: 12.5, color: _dim)),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, children: [
+                      for (final w in sheetWidths)
+                        _chip('$w px', width == w, () => setD(() => width = w)),
+                    ]),
+                    const SizedBox(height: 12),
+                    const Text(
+                        'Laid out as a page of the atlas - title, legend, scale bar, '
+                        'north arrow, attribution - with the measure, radius and '
+                        'filter each frame was saved with.',
+                        style: TextStyle(fontSize: 11.5, color: _dim, height: 1.4)),
+                  ]),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel', style: TextStyle(color: _dim))),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, (
+                        which == '*'
+                            ? frames
+                            : which == here.name
+                                ? [here]
+                                : frames.where((f) => f.name == which).toList(),
+                        format,
+                        width,
+                      )),
+                  child: const Text('Export', style: TextStyle(color: _text))),
+            ],
+          ),
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    final (targets, format, width) = picked;
+    setState(() => _sharing = true);
+    final written = <String>[];
+    try {
+      final data = await loadSheetData(_studyDir, res.pinLat, res.pinLon);
+      final meta = readStudyMeta(_studyDir) ?? const {};
+      final name = (widget.studyName?.trim().isNotEmpty ?? false)
+          ? widget.studyName!.trim()
+          : (meta['name'] as String?)?.trim();
+      final osm = (meta['osm_timestamp'] as String?)?.split('T').first;
+      final names = [for (final seg in res.segments) seg.name];
+      final outDir = Directory('$appDocs/exports')..createSync(recursive: true);
+      final today = DateTime.now().toIso8601String().split('T').first;
+      for (final f in targets) {
+        final spec = SheetSpec(
+          frame: f,
+          studyName: name,
+          pinLat: res.pinLat,
+          pinLon: res.pinLon,
+          studyM: widget.studyM,
+          satOpacity: satOpacity,
+          date: today,
+          osmDate: (osm == null || osm == 'unknown') ? null : osm,
+          engineBuild: (meta['engine_build'] as num?)?.toInt(),
+        );
+        final tiles = await loadSheetTiles(spec, data, width, '$appDocs/tiles');
+        try {
+          final bytes = await renderSheet(spec, data, tiles, width, format, names: names);
+          final path = '${outDir.path}/${spec.fileName(width, format)}';
+          File(path).writeAsBytesSync(bytes);
+          written.add(path);
+        } finally {
+          for (final t in tiles) {
+            t.image.dispose();
+          }
+        }
+      }
+      if (!mounted || written.isEmpty) return;
+      final mime = format == SheetFormat.png ? 'image/png' : 'image/jpeg';
+      if (written.length == 1) {
+        await _deliver(written.single, written.single.split('/').last,
+            'Space syntax - ${targets.single.name}', mime);
+      } else if (Platform.isMacOS || Platform.isLinux || Platform.isWindows) {
+        // every frame into one folder the analyst picks
+        final dir = await getDirectoryPath(confirmButtonText: 'Save here');
+        if (dir == null) return;
+        for (final p in written) {
+          await File(p).copy('$dir/${p.split('/').last}');
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              duration: const Duration(seconds: 6),
+              content: Text('${written.length} pictures saved to $dir')));
+        }
+      } else {
+        await Share.shareXFiles([for (final p in written) XFile(p, mimeType: mime)],
+            subject: 'Space syntax frames', sharePositionOrigin: shareAnchor(context));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
+      }
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
   }
 
   Future<void> _shareAtlas() async {
