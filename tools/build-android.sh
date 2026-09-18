@@ -69,7 +69,13 @@ if [ "$1" = "play" ]; then
   unzip -p "$OUT" base/manifest/AndroidManifest.xml | strings \
     | grep -q 'android.permission.INTERNET'
 else
-  "$ANDROID_HOME"/build-tools/*/aapt2 dump permissions "$OUT" \
+  # More than one build-tools version can be installed at once (Gradle pulls
+  # in whatever AGP wants on top of whatever sdkmanager already has) — an
+  # unquoted glob here expands to every aapt2 path as separate words, so the
+  # second version's path becomes a bogus argument to the first invocation.
+  # Pick one deterministically: the newest, sorted as versions not as text.
+  AAPT2=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2
+  "$AAPT2" dump permissions "$OUT" \
     | grep -q 'android.permission.INTERNET'
 fi || { echo "GATE FAILED: no INTERNET permission in $OUT"; exit 1; }
 echo "   INTERNET permission present"
