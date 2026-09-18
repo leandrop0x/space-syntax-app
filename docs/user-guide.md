@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Feature and User Guide
 
-**Build 24 (1.0.0/24).** Updated 2026-08-23.
+**Build 37, plus the Mac build of 2026-09-18.** Updated 2026-09-18.
 
 This app runs a full space syntax analysis on your phone: it downloads the
 street network around a point, repairs it, computes angular segment analysis
@@ -12,13 +12,21 @@ imagery — with everything it did to the data written down.
 ## 1. The five-minute version
 
 1. **Studies** → *Drop a new pin*.
-2. Type coordinates or move the pin; choose your **radii**; tap **Run analysis**.
+2. Move the pin (or type coordinates); check the **name** the app suggests; choose
+   your **radii**; tap **Run analysis**.
 3. Watch the four stages run. Tap **Inspect / edit** at any point to look at the network.
 4. When it finishes, tap **Open results**.
 5. Switch between **NACH** and **NAIN**, tap a radius, tap any street for its numbers.
 6. Tap the **share** button for either the **data bundle** or the **printed atlas**.
 
-Long-press a study to **rename** it, send it to another device, or share just its pin.
+The **house button** beside every back button takes you straight back to
+Studies — even in the middle of an analysis, which keeps running. If a run is
+cut short (the app closed, the Mac restarted, iOS ended it), Studies shows it
+as **Interrupted** with how far it got, and **Continue** picks it up with one
+tap.
+
+Long-press a study to **rename** it, continue it, send it to another device, or
+share just its pin.
 
 **The library** shows each study as a small map of its own network over the
 satellite photo, two per row, viewing an 800 m radius around the centre of the
@@ -32,6 +40,19 @@ skips the empty library and takes you straight to dropping your first pin.
 ## 2. Setting up a study
 
 **The pin** is your point of interest — results are reported around it.
+
+**The name.** Every study gets a name before anything is computed, so no screen
+has to call it by its coordinates. The app suggests one from the map itself —
+the two most important named roads within about 600 m of the pin, "Ayala
+Avenue · Paseo de Roxas", with the downloaded region in front when the pin is
+inside one: "London — Oxford Street · Regent Street". It never asks an
+online service where you are; the street names are already in the map.
+Type your own and the suggestion stops. If there is no downloaded region
+under the pin, the suggestion appears as soon as the map loads, in the
+pipeline's header — tap the header to change it. The name follows the study
+everywhere: the pipeline and results headers, the Mac's window title, the
+atlas cover and pages, exported file names, and the Library. The coordinates
+stay beside it: they are what makes a study reproducible.
 
 **Radii** are the ranges of movement you want to analyse. Choosing 400 m asks
 "what is the local structure a pedestrian experiences"; 5 km asks "what is the
@@ -60,13 +81,15 @@ If you proceed, the milestone saves below make a large run survivable.
 
 ## 3. Working anywhere, and on more than one device
 
-**Map regions.** Under **Regions**, pick anywhere in the world, choose an area
+**Map regions.** Under **Regions** (the globe on Studies, or ⌘R on a Mac), pick anywhere in the world, choose an area
 between 5 and 60 km across, and download it once. Everything inside it then
 works offline and instantly, without waiting on OpenStreetMap servers. This is
 the right first move before fieldwork in an area with poor signal. The Regions
 page lists every area on the device — its map, size and OSM date, the studies
 made inside it, and whether a download finished (an interrupted one can be
-resumed). **To start a study in a region, tap its map** (or *New study here*):
+resumed). Name an area when you download it, or leave the name blank and the
+app names it after its most common main road once the first cells arrive
+("Oxford Street area"); either way the pencil on its card renames it. **To start a study in a region, tap its map** (or *New study here*):
 the pin screen opens framed on the region with the pin at its centre; drag the
 map to place the pin — the coordinates fill themselves in. Downloaded regions
 are outlined on the pin map, and a line under the coordinates says whether the
@@ -113,15 +136,53 @@ shows progress as origins completed, names the sub-step it is on — building th
 segment map, running the angular traversal, finalising choice — and the map
 colours in live as it goes.
 
-It also **saves milestones as it works**. If iOS kills the app partway (which it
-will, on a big study), reopening offers to resume from the last milestone rather
-than starting again.
+It also **saves as it works** — every few minutes, after every group of radii,
+and after every chunk while the app is in the background. The save records
+exactly what was computed: which radii, on which network, how far each radius
+has got. That is what makes resuming safe:
+
+- **Continue from Studies.** A study whose run was cut short is listed as
+  *Interrupted — 32% done, saved 10:53*, and a banner at the top of Studies
+  offers **Continue**. One tap: no pin screen, no coordinates, no radii to
+  re-enter. The map comes from the study's own copy, kept until it finishes,
+  so a study you run meanwhile cannot change the network under it.
+- **Stop** (on the Segment analysis card) saves first and then stops. Nothing is
+  lost; continue whenever you like.
+- **You can leave the screen.** The analysis keeps running; Studies shows it as
+  *Running now* with its progress, and tapping it brings the pipeline back.
+  One analysis runs at a time — the app says so if you try to start another.
+- **If the settings changed**, the saved work is not silently thrown away. Run
+  the same pin with different radii and the pin screen warns first ("it is 32%
+  done; running with these radii discards it"). If anything else no longer
+  matches — a gate or correction changed the network, sampling differs — the
+  analysis stops and asks, naming the reason, before discarding a thing.
+- **Free memory can differ between attempts** and it does not matter: the app
+  plans the radius groups afresh each time, and the result is identical to the
+  last digit (the engine's tests prove this on every build).
+
+When the analysis finishes, **Normalisation runs by itself** — the finished
+analysis used to live only in memory until you pressed stage 4, and leaving in
+between lost it.
 
 **4. Normalisation** — turns the raw numbers into NACH and NAIN, which are
 comparable between cities and between radii, and writes the export bundle.
 
 Every stage has a **Re-run** button, so you can change something and redo only
 what is needed.
+
+---
+
+## 4a. Getting around
+
+- **Back** is the arrow at the top left of every screen; **Studies** is the house
+  beside it, from anywhere, one click.
+- **On a Mac** (and an iPad with a keyboard): **Esc** or **⌘[** goes back (Esc in a
+  text box just leaves the box), **⌘⇧H** goes to Studies, **⌘R** to Map regions.
+  The same are in the **Go** menu.
+- **The Mac's window title** says where you are: *Makati CBD — Results*,
+  *Makati CBD — Pipeline*, *Map regions*.
+- **iPad**: to use another app while a study runs, use Split View or Slide Over —
+  the app stays active beside it.
 
 ---
 
@@ -313,15 +374,27 @@ This is the artefact that goes to a client, a barangay, or a reviewer. The
 bundle is for people who will check your work; the atlas is for people who will
 read it.
 
+Exported files are named after the study — `study_Makati_CBD_14.5547_121.0244.zip`,
+`atlas_Makati_CBD_14.5547_121.0244.pdf` — with the coordinates kept in the name as
+the reproducibility key.
+
+**One caution about the bundle.** Its tables (CSV, GeoJSON) are written by the
+most recent run on the device. Exporting the bundle of an *older* study used to
+package the newest run's tables under the older study's name; the app now
+refuses and says so. The atlas and *Send to another device* are unaffected.
+Re-run the older study to export its tables.
+
 All exports carry OpenStreetMap attribution under the Open Database License.
 
 ---
 
 ## 10. Practical notes
 
-- **Keep the screen on** during long analyses. The app holds it awake, but do
-  not switch away for long — iOS may still reclaim the memory. If it does, the
-  milestone saves mean you resume rather than restart.
+- **Keep the screen on** during long analyses on a phone. The app holds it
+  awake, but do not switch away for long — iOS may still reclaim the memory. If
+  it does, Studies shows the run as interrupted and **Continue** resumes it. For
+  metropolitan studies, run them on the Mac and send the finished study to the
+  phone: it opens there without recomputing.
 - **Large studies take minutes.** A 30,000-segment network at six radii is
   several minutes of honest computation. The progress display is real.
 - **Download a region before fieldwork.** Anywhere in the world, once, and the
@@ -335,15 +408,12 @@ All exports carry OpenStreetMap attribution under the Open Database License.
   where you are, so distances are always metres on the ground rather than map
   units. This has been checked worldwide; the worst round-trip error is under a
   millimetre.
-- **What has now been checked, and what has not.** The app's numbers are now
-  compared directly against depthmapX, the reference implementation the field
-  uses. With no radius limit (Rn), two of the three core numbers — how many
-  streets are reachable, and how far everything is in turning — match it
-  **exactly** on your own Alabang network. With a radius set (R400 to R2000)
-  they do not yet: depthmapX counts streets reachable *by a route staying inside
-  the radius*, while we count streets within the radius by the straightest
-  route, and we miss roughly 9% of what it finds. Treat finite-radius NACH and
-  NAIN as indicative until that is corrected; Rn is on firmer ground.
+- **What has been checked.** The app's numbers are compared directly against
+  depthmapX, the reference implementation the field uses. Since build 25 all
+  three core numbers — how many streets are reachable, how far everything is in
+  turning, and choice — match it on your own Alabang network (14,656 streets) at
+  Rn, R1200 and R400: node count and choice exactly, total depth to the sixth
+  decimal. Studies computed before build 25 say *re-run needed*.
 - **Builds 11–23 differ from builds 7–9** — the cleaning rules, the NAIN
   formula and the angular arithmetic all changed for the better. Re-run old
   studies rather than comparing across builds. Builds 11 to 23 are

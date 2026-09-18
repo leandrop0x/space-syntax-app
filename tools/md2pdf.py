@@ -30,7 +30,9 @@ THBG = HexColor("#E8EBEF")
 def sanitize(s):
     repl = {"≤": "<=", "≥": ">=", "→": "->", "∈": " in ",
             "≈": "~", "≠": "!=", "θ": "theta", "…": "...",
-            "–": "-", "“": '"', "”": '"', "‘": "'", "’": "'"}
+            "–": "-", "“": '"', "”": '"', "‘": "'", "’": "'",
+            # Mac key symbols: not in the standard PDF fonts, so spelled out
+            "⌘": "Cmd+", "⇧": "Shift+", "⌥": "Option+", "⌃": "Ctrl+"}
     for k, v in repl.items():
         s = s.replace(k, v)
     return s

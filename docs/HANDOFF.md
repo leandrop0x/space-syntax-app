@@ -24,6 +24,51 @@ Eleven builds shipped on 22–23 August (14–24). Builds 12 and 13 never reache
 TestFlight — 12 was blocked on a locked machine, 13 was rejected for a stale
 version number.
 
+### 2026-09-18 (evening) — RESUME, NAMES, NAVIGATION (read before touching the pipeline or a checkpoint)
+
+Build-1 work of `docs/ux-round-2026-09-18.md` (§9 + C1, §5, §1), in the tree;
+punchlist P9, P11, P12, P17-P19 and C1 say what and why. How to think about it:
+
+- **A run is a `StudyRun` (lib/pipeline.dart), not a screen.** It owns the
+  engine session — ONE per process — and outlives `PipelineScreen`
+  (lib/screens/pipeline_screen.dart), which is only a view (`attach`/`detach`).
+  A busy run keeps going when its screen closes; an idle unwatched one frees
+  the engine. Anything else that loads a network (`prepareRouting`,
+  `runFullPipeline`) calls `StudyRun.releaseIdle()` first, which refuses while
+  a run is busy. Never call `engine.stageFree()` from a screen again.
+- **Checkpoint "SSC3"** (ss-ffi `CKPT_MAGIC`) stores origins-done PER RADIUS
+  plus identity (radii values, graph fingerprint, origin-set fingerprint,
+  sampling). `next_pass` regroups from any state, so the planner may pick any
+  grouping on resume. A mismatch returns `checkpoint_rejected` + reason and
+  touches nothing; the app asks. `checkpoint_now:true` saves without
+  computing (Stop, and §8's expiry). A final checkpoint is written at the
+  finish line; the APP deletes it after normalisation. The header layout is
+  pinned by `app/test/fixtures/ckpt_v3.bin`, read by both sides' tests —
+  change the layout, update `lib/study_store.dart`, regenerate with
+  `SS_WRITE_FIXTURES=1 cargo test -p ss-ffi checkpoint_v3_layout`.
+- **Chunk responses changed meaning**: `done`/`total` are radius-origin units;
+  `pass_from`/`pass_to`/`pass_done`/`pass_total`, `segments`,
+  `radii_complete` are new. Size chunks from `pass_total`.
+- **meta.json is manifest-first**: written at stage 0 with `status: running`,
+  `started`, `plan`, `gate_list`; `analysis_started` at stage 3;
+  `last_error` on failure; `status: complete` at the end. ALWAYS merge through
+  `updateStudyMeta` — never rewrite meta.json whole (frames, §3, will live there).
+- **An unfinished study keeps its own `extract.json`**; on completion it moves
+  back to the shared cache. Analysis chains into normalisation by itself.
+- **SSC2 checkpoints are listed but not continued** — including the London
+  R10k run the owner started at 15:03 in the c165e65 app, if it is interrupted.
+- **Tests**: widget tests set `containerRoot` once in `setUpAll` and mock the
+  window, menu, cloud, device and wakelock channels (navigation_test.dart is
+  the template). Flutter tests run as Android, so the Mac menu keys on
+  `defaultTargetPlatform`, not `Platform.isMacOS`.
+- **GUI testing while the owner's app runs**: never launch a second copy of
+  the real bundle — it shares his container. Copy the .app, set
+  CFBundleIdentifier to `dev.leandrop0x.foreground.uitest`, re-sign ad hoc
+  with the extracted entitlements: its own empty container.
+- **Found on the way**: results.bin was never used (written before its
+  payload; P17, fixed); a bundle could carry another study's tables (P18,
+  guarded); a region is used only when it holds the WHOLE map (P19, proposed).
+
 ### 2026-09-18 — THE MEMORY STUDY: it was one fold (read before touching analyze.rs)
 
 The Mac app reached 10–19 GB on a 246,398-segment × 11-radius study and got
