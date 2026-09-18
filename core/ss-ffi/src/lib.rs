@@ -781,6 +781,13 @@ fn origins_fingerprint(origins: &[u32], weights: &[f32]) -> u64 {
     h.0
 }
 
+/// Hex, not a JSON number: u64 is already used here only as an opaque
+/// identity token (never arithmetic), and a JSON number above 2^53 risks
+/// losing precision in a reader whose integers are IEEE doubles.
+fn fp_hex(fp: u64) -> String {
+    format!("{fp:016x}")
+}
+
 fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
     let mut guard = SESSION.lock().unwrap();
     let s = guard.as_mut().ok_or("no session: run load first")?;
@@ -1034,6 +1041,13 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
         "checkpointed": saved,
         "radii_published": published,
         "nc_preview": preview,
+        // Identity of the analysed graph and origin set (§2, add-radii): two
+        // sessions with the same fingerprint analysed the same network, so a
+        // later session's radii can be unioned with this one's stored results
+        // without recomputing them. Always valid once this call returns — the
+        // segment map is built unconditionally above.
+        "graph_fp": fp_hex(s.graph_fp),
+        "origins_fp": fp_hex(s.origins_fp),
     })
     .to_string())
 }
@@ -1059,11 +1073,21 @@ fn stage_analyze() -> Result<String, String> {
     // measure — a full metropolitan payload built, copied across the FFI and
     // decoded in Dart so the caller could read two integers. The app's
     // pipeline only ever used the counts; the real payload is normalize's.
+    // Compat path (ss_run_study): the chunked path sets these from the real
+    // origin set (which may be sampled); this one always runs every segment.
+    if s.graph_fp == 0 {
+        let all: Vec<u32> = (0..seg.segs.len() as u32).collect();
+        let w = vec![1.0f32; seg.segs.len()];
+        s.graph_fp = graph_fingerprint(seg);
+        s.origins_fp = origins_fingerprint(&all, &w);
+    }
     let out = serde_json::json!({
         "stage": "analyze",
         "radii": radii_labels,
         "counts": {"segments": seg.segs.len(),
                     "in_study": in_study.iter().filter(|&&b| b).count()},
+        "graph_fp": fp_hex(s.graph_fp),
+        "origins_fp": fp_hex(s.origins_fp),
     })
     .to_string();
     Ok(out)
@@ -1204,6 +1228,8 @@ fn publish_partial(
         );
     }
     header.insert("radii_pending".into(), serde_json::json!(s.radii.len() - done_radii));
+    header.insert("graph_fp".into(), serde_json::json!(fp_hex(s.graph_fp)));
+    header.insert("origins_fp".into(), serde_json::json!(fp_hex(s.origins_fp)));
 
     // payload first, sidecar second — see stage_normalize for why the order
     // matters
@@ -1214,6 +1240,7 @@ fn publish_partial(
         let trailer = serde_json::json!({
             "gates": [], "cleaning": s.summary,
             "choice_sampled": header.get("choice_sampled"),
+            "graph_fp": header.get("graph_fp"), "origins_fp": header.get("origins_fp"),
         });
         write_results_bin(results_bin_path, seg, &analysis, s.zone, &in_study, &trailer)?;
     }
@@ -1289,6 +1316,13 @@ and absent for segments that were not run.",
         );
     }
 
+    // Identity of the analysed graph and origin set (§2, add-radii): a later
+    // session with the SAME fingerprint analysed the same network, so its
+    // radii can be unioned with this study's stored results without
+    // recomputing them; a different fingerprint must refuse the merge.
+    header.insert("graph_fp".into(), serde_json::json!(fp_hex(s.graph_fp)));
+    header.insert("origins_fp".into(), serde_json::json!(fp_hex(s.origins_fp)));
+
     // Streaming path: write the payload straight to disk and hand back only
     // the header. The caller reads the file; nothing metropolitan-sized ever
     // crosses the FFI or sits in Dart as a string.
@@ -1308,6 +1342,7 @@ and absent for segments that were not run.",
             // carried here too: opening the fast sidecar must not lose the
             // fact that choice was estimated
             "choice_sampled": header.get("choice_sampled"),
+            "graph_fp": header["graph_fp"], "origins_fp": header["origins_fp"],
         });
         write_results_bin(bp, seg, analysis, s.zone, &in_study, &trailer)?;
     }
@@ -1883,6 +1918,84 @@ mod tests {
         }
         assert!(resumed_runs > 100, "only {resumed_runs} runs actually resumed");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// THE add-radii proof (§2). Radii computed in two INDEPENDENT, freshly
+    /// opened sessions — not a resume, no shared state at all — union into
+    /// exactly the same per-segment values a single session computing every
+    /// radius together would produce. This is the guarantee the app's
+    /// add-radii merge (lib/radii_merge.dart) relies on: it unions two
+    /// sessions' already-finalised per-radius columns and recomputes nothing,
+    /// so it is only exact if two independent builds of the same network
+    /// agree bit for bit — which is also what graph_fp/origins_fp exist to
+    /// verify before the app trusts a merge.
+    #[test]
+    fn add_radii_from_independent_sessions_matches_one_shot() {
+        let _guard = PIPELINE.lock().unwrap_or_else(|e| e.into_inner());
+        let extract = fixture("irregular"); // cyclic, so choice has alternatives
+
+        // The base study already has Rn; adding radii asks only for the new
+        // finite ones — exactly how the app's add-radii session is built.
+        open_session(
+            &study_cfg(&[100.0, 250.0, 400.0], 0, serde_json::json!({"include_rn": true})),
+            &extract,
+        );
+        let one_shot: serde_json::Value =
+            serde_json::from_str(&finish(serde_json::json!({"count": 3}))).unwrap();
+
+        open_session(
+            &study_cfg(&[100.0, 250.0], 0, serde_json::json!({"include_rn": true})),
+            &extract,
+        );
+        let study_a: serde_json::Value =
+            serde_json::from_str(&finish(serde_json::json!({"count": 3}))).unwrap();
+
+        open_session(
+            &study_cfg(&[400.0], 0, serde_json::json!({"include_rn": false})),
+            &extract,
+        );
+        let study_b: serde_json::Value =
+            serde_json::from_str(&finish(serde_json::json!({"count": 3}))).unwrap();
+
+        // The premise add-radii relies on: opening the same network twice,
+        // independently, gives the same graph and the same origin set, bit
+        // for bit, every time.
+        assert_eq!(study_a["graph_fp"], study_b["graph_fp"]);
+        assert_eq!(study_a["graph_fp"], one_shot["graph_fp"]);
+        assert_eq!(study_a["origins_fp"], study_b["origins_fp"]);
+        assert_eq!(study_a["origins_fp"], one_shot["origins_fp"]);
+        assert_ne!(study_a["graph_fp"].as_str().unwrap(), "0000000000000000");
+
+        let segs_a = study_a["segments"].as_array().unwrap();
+        let segs_b = study_b["segments"].as_array().unwrap();
+        let segs_1 = one_shot["segments"].as_array().unwrap();
+        assert_eq!(segs_a.len(), segs_1.len());
+        assert_eq!(segs_b.len(), segs_1.len());
+
+        let labels_a = ["100", "250", "n"]; // study_a's own radii, Rn included
+        let labels_b = ["400"]; // the radii being added
+        let measures = ["NACH_R", "NAIN_R", "CH_R", "TD_R", "NC_R"];
+        let mut checked = 0;
+        for i in 0..segs_1.len() {
+            let (pa, pb, p1) = (&segs_a[i]["props"], &segs_b[i]["props"], &segs_1[i]["props"]);
+            assert_eq!(pa["segment_id"], p1["segment_id"], "segment order must match at {i}");
+            assert_eq!(pb["segment_id"], p1["segment_id"], "segment order must match at {i}");
+            for l in labels_a {
+                for m in measures {
+                    let k = format!("{m}{l}");
+                    assert_eq!(pa[&k], p1[&k], "seg {i} key {k} (from the base study)");
+                    checked += 1;
+                }
+            }
+            for l in labels_b {
+                for m in measures {
+                    let k = format!("{m}{l}");
+                    assert_eq!(pb[&k], p1[&k], "seg {i} key {k} (from the added radius)");
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 0, "fixture gave nothing to check");
     }
 
     /// A checkpoint made for something else is REFUSED, with a reason the
