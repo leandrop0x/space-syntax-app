@@ -329,6 +329,21 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
   );
 }
 
+/// Sidecar-writing isolates still in flight, tracked so [StudyRun.releaseIdle]
+/// can wait for them — see [buildStudySidecars].
+final List<Future<void>> _pendingSidecarWrites = [];
+
+/// Waits for every sidecar write started so far to finish. Called from
+/// [StudyRun.releaseIdle], which already runs before anything that starts a
+/// new network operation or hands the engine to another run — so by the time
+/// that happens, a study's own background thumbnail/atlas write can no longer
+/// race a delete, a transfer, or the next run reusing the same folder.
+Future<void> _drainSidecarWrites() async {
+  while (_pendingSidecarWrites.isNotEmpty) {
+    await Future.wait(List.of(_pendingSidecarWrites));
+  }
+}
+
 /// Build the small files the library and the atlas read, off the UI thread.
 ///
 /// Both are derived from the study payload, and deriving them is the expensive
@@ -337,7 +352,9 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
 /// draw a card and the atlas never parses the payload at export time. That
 /// parse, running beside the copy the results screen already holds, is what got
 /// the app killed mid-export.
-Future<void> buildStudySidecars(String studyDir) => Isolate.run(() {
+Future<void> buildStudySidecars(String studyDir) {
+  final raw = Isolate.run(() {
+    try {
       final payload = File('$studyDir/engine_out.json');
       if (!payload.existsSync()) return;
       writeThumbnail(studyDir, payload.readAsStringSync());
@@ -350,7 +367,20 @@ Future<void> buildStudySidecars(String studyDir) => Isolate.run(() {
       } catch (_) {
         // no sidecar: the atlas falls back to the payload, just more expensively
       }
-    });
+    } catch (_) {
+      // The folder can vanish under this — deleted, or a re-run already
+      // rewrote it — while the isolate is mid-read. No sidecar is fine; a
+      // study that failed to save is the only thing that isn't (thumbnail.dart).
+    }
+  });
+  // A future that can never throw, so `_drainSidecarWrites` is safe to await
+  // unconditionally — the raw future above still carries its own errors for
+  // anyone who awaits `buildStudySidecars` directly (nobody currently does).
+  final tracked = raw.catchError((_) {});
+  _pendingSidecarWrites.add(tracked);
+  unawaited(tracked.whenComplete(() => _pendingSidecarWrites.remove(tracked)));
+  return raw;
+}
 
 /// Give a study a legible name (owner request: studies should not be
 /// identified by coordinates). Stored in meta.json and preserved on re-runs.
@@ -640,13 +670,15 @@ class StudyRun extends ChangeNotifier {
   /// is working.
   static Future<void> releaseIdle() async {
     final cur = _active;
-    if (cur == null) return;
-    if (cur.busy) {
-      throw Exception('"${cur.displayName}" is still running '
-          '(${(cur.progress * 100).floor()}%). Let it finish, or stop it from '
-          'its pipeline screen, first.');
+    if (cur != null) {
+      if (cur.busy) {
+        throw Exception('"${cur.displayName}" is still running '
+            '(${(cur.progress * 100).floor()}%). Let it finish, or stop it from '
+            'its pipeline screen, first.');
+      }
+      await cur._release();
     }
-    await cur._release();
+    await _drainSidecarWrites();
   }
 
   Future<void> _release() async {
