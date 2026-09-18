@@ -109,3 +109,32 @@ results needs a bitwise equivalence test. Never delete or move his data
 without asking. Plain language. Every feature updates the user guide, the
 punchlist, HANDOFF §0a and the PDFs (`python3 tools/md2pdf.py docs/<file>.md`).
 Commits in the repo's voice with the model's own Co-Authored-By trailer.
+
+## 7. Distribution — where people get the app
+
+**Mac (notarized download, build 38).** PUBLISHED under tag mac-38 — verify the asset digest against the hash below.
+
+- Expected download: `https://github.com/leandrop0x/ss-extracts/releases/download/mac-38/SpaceSyntaxApp-38.dmg`
+- Expected release page: `https://github.com/leandrop0x/ss-extracts/releases/tag/mac-38`
+- The file itself: `app/build/macos/SpaceSyntaxApp-38.dmg` — 24706287 bytes,
+  sha256 `e8ebbab1293d5a31a0008b9036b4dfd047ad6c78e9b270d8c6e154c621384c1a`. Validated by this seat on 2026-09-18: ticket stapled to both
+  the DMG and the app inside; `spctl` says *accepted — Notarized Developer ID*
+  for both; `CFBundleVersion` 38; no `get-task-allow`; this Mac's certificate is
+  in the embedded profile; nine engine symbols. It can be AirDropped to another
+  Mac as it is. Recipe: `tools/notarize-macos.sh`.
+- **Check after any publish, without downloading:** `gh release view <tag> -R
+  leandrop0x/ss-extracts --json assets` — the asset's `size` and `digest` must
+  equal the numbers above; the notes should carry the hash and plain install
+  steps (download, open the DMG, drag to Applications, open). The map cells are
+  fetched by fixed tag (`extracts-b5`, `-b10`, `-b15`), so a new "Latest"
+  release does not disturb the app — confirm those tags are intact anyway.
+- `ss-extracts` is a PUBLIC repo; the app repo is private. Nothing but the DMG
+  and the map cells belongs there.
+
+**iPhone / iPad.** TestFlight build 38 (VALID). The public invite link is in the
+memory file `ref-spacesyntaxapp-links`. Check a build with
+`python3 tools/asc-status.py <build>`.
+
+**Android.** Nothing shipped. The toolchain now exists on the mini; a Play
+build still needs the upload key on the building machine, and the owner means
+to make a fresh upload key before the first Play upload.
