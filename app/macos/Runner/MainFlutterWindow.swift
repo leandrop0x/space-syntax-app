@@ -87,9 +87,12 @@ class MainFlutterWindow: NSWindow {
     cloudChannel?.invokeMethod("changed", arguments: nil)
   }
 
-  /// Device memory budget. macOS has no jetsam headroom call; physical RAM
-  /// minus a safety floor is honest here — the machine swaps rather than
-  /// kills, so "available" means "comfortable", not "or else".
+  /// Device memory budget. macOS has no jetsam headroom call, so this reports
+  /// what the machine can give a run RIGHT NOW — free, inactive, speculative
+  /// and purgeable pages — the way iOS reports its headroom. It used to be a
+  /// constant 60% of RAM, which meant the planner never saw another process
+  /// eating the machine: on 2026-09-18 two Synology processes held ~40 GB of
+  /// a 48 GB mini while the app planned every run as if it had 31.
   private func registerDeviceBudgetChannel(_ messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(
       name: "dev.leandrop0x.foreground/device", binaryMessenger: messenger)
@@ -106,8 +109,22 @@ class MainFlutterWindow: NSWindow {
            let f = v.volumeAvailableCapacityForImportantUsage {
           free = Int(truncatingIfNeeded: f)
         }
+        var stats = vm_statistics64_data_t()
+        var count = mach_msg_type_number_t(
+          MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride)
+        let kr = withUnsafeMutablePointer(to: &stats) {
+          $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
+          }
+        }
+        var available = physical * 6 / 10 // the old constant, kept as the fallback
+        if kr == KERN_SUCCESS {
+          let pages = Int(stats.free_count) + Int(stats.inactive_count)
+            + Int(stats.speculative_count) + Int(stats.purgeable_count)
+          available = min(pages * Int(vm_kernel_page_size), physical * 9 / 10)
+        }
         result([
-          "available_bytes": max(0, physical * 6 / 10),
+          "available_bytes": max(0, available),
           "physical_bytes": physical,
           "processors": ProcessInfo.processInfo.activeProcessorCount,
           "low_power": ProcessInfo.processInfo.isLowPowerModeEnabled,

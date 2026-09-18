@@ -367,7 +367,19 @@ impl Acc {
     pub fn new(n: usize, nr: usize) -> Acc {
         Acc { nc: vec![0.0; nr * n], td: vec![0.0; nr * n], ch: vec![0.0; nr * n] }
     }
+    /// The reduce identity. Rayon asks for one per leaf of its join tree, so
+    /// a real `Acc::new` here was a zeroed 65 MB per split on a city network.
+    /// Empty costs nothing and `merge` treats it as zero.
+    pub fn empty() -> Acc {
+        Acc { nc: Vec::new(), td: Vec::new(), ch: Vec::new() }
+    }
     pub fn merge(mut self, o: Acc) -> Acc {
+        if self.nc.is_empty() {
+            return o;
+        }
+        if o.nc.is_empty() {
+            return self;
+        }
         for i in 0..self.nc.len() {
             self.nc[i] += o.nc[i];
             self.td[i] += o.td[i];
@@ -485,20 +497,70 @@ where
         return Acc::new(n, nr);
     }
     let lens: Vec<f32> = g.segs.iter().map(|s| s.len as f32).collect();
-    (start..end)
-        .into_par_iter()
-        .fold(
-            || (Acc::new(n, nr), Trav::new(n, nr, g.angular_bins)),
-            |(mut acc, mut tr), i| {
-                let (origin, w) = get(i);
-                tr.origin_pass(g, radii, &lens, origin, &mut acc, n, w);
-                tr.reset();
-                ORIGINS_DONE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                (acc, tr)
-            },
-        )
+    // One working set per WORKER, not per split. Rayon calls a fold's
+    // identity once for every piece it splits the range into, and under
+    // work-stealing a 2,000-origin chunk on 14 cores split 40-60 ways; each
+    // piece zeroed its own accumulator and traversal table (~120 MB at 246k
+    // segments x 11 radii), so a chunk peaked at 10 GB over a 2.5 GB floor.
+    // Capping the pieces at the thread count (with_min_len) cost 55% of the
+    // throughput instead: one piece per thread means nothing can be stolen,
+    // so cores idle at the tail of every chunk. So keep rayon's splitting
+    // and LEASE the working sets from a pool: a piece takes a set when it
+    // starts and hands it back, sums intact, when it ends. At most one set
+    // per running piece - the thread count - ever exists, and the sets are
+    // summed once at the end. Same numbers: every origin still runs exactly
+    // once, and unsampled sums are whole bin counts, exact in f64 in any
+    // order.
+    let pool: std::sync::Mutex<Vec<(Acc, Trav)>> = std::sync::Mutex::new(Vec::new());
+    (start..end).into_par_iter().for_each_init(
+        || Lease::take(&pool, n, nr, g.angular_bins),
+        |lease, i| {
+            let (acc, tr) = lease.set();
+            let (origin, w) = get(i);
+            tr.origin_pass(g, radii, &lens, origin, acc, n, w);
+            tr.reset();
+            ORIGINS_DONE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        },
+    );
+    let acc = pool
+        .into_inner()
+        .unwrap_or_else(|e| e.into_inner())
+        .into_iter()
         .map(|(acc, _)| acc)
-        .reduce(|| Acc::new(n, nr), Acc::merge)
+        .fold(Acc::empty(), Acc::merge);
+    // an empty range leaves the pool empty; callers expect full width
+    if acc.nc.is_empty() { Acc::new(n, nr) } else { acc }
+}
+
+/// A working set on loan from the pool for one of rayon's pieces: taken (or
+/// created, when the pool is dry) as the piece starts, returned with its
+/// sums intact when the piece is dropped.
+struct Lease<'a> {
+    pool: &'a std::sync::Mutex<Vec<(Acc, Trav)>>,
+    set: Option<(Acc, Trav)>,
+}
+
+impl<'a> Lease<'a> {
+    fn take(pool: &'a std::sync::Mutex<Vec<(Acc, Trav)>>, n: usize, nr: usize, bins: u32) -> Lease<'a> {
+        let set = pool
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pop()
+            .unwrap_or_else(|| (Acc::new(n, nr), Trav::new(n, nr, bins)));
+        Lease { pool, set: Some(set) }
+    }
+    fn set(&mut self) -> (&mut Acc, &mut Trav) {
+        let s = self.set.as_mut().expect("a lease holds its set until dropped");
+        (&mut s.0, &mut s.1)
+    }
+}
+
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        if let Some(set) = self.set.take() {
+            self.pool.lock().unwrap_or_else(|e| e.into_inner()).push(set);
+        }
+    }
 }
 
 /// Every origin in `start..end`, each counting once — the exact computation.
