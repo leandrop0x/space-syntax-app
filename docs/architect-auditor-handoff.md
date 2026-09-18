@@ -112,12 +112,15 @@ Commits in the repo's voice with the model's own Co-Authored-By trailer.
 
 ## 7. Distribution — where people get the app
 
-**Mac (notarized download, build 38).** PUBLISHED under tag mac-38 — verify the asset digest against the hash below.
+**Mac (notarized download, build 38) — LIVE since 2026-09-18 23:10 (15:10Z), verified by this seat.**
 
-- Expected download: `https://github.com/leandrop0x/ss-extracts/releases/download/mac-38/SpaceSyntaxApp-38.dmg`
-- Expected release page: `https://github.com/leandrop0x/ss-extracts/releases/tag/mac-38`
+- Download: `https://github.com/leandrop0x/ss-extracts/releases/download/mac-38/SpaceSyntaxApp-38.dmg`
+- Release page: `https://github.com/leandrop0x/ss-extracts/releases/tag/mac-38`
+- Verified at publish: the asset's size and GitHub `digest` equal the local file's
+  (below); the notes carry the hash and plain install steps; the map-cell tags
+  (`extracts-b5/-b10/-b15`, `extracts`, `extracts-overture`) are intact.
 - The file itself: `app/build/macos/SpaceSyntaxApp-38.dmg` — 24706287 bytes,
-  sha256 `e8ebbab1293d5a31a0008b9036b4dfd047ad6c78e9b270d8c6e154c621384c1a`. Validated by this seat on 2026-09-18: ticket stapled to both
+  sha256 `e8ebbab1293d5a31a0008b9036b4dfd047ad6c78e9b270d8c6e154c621384c1a`. This exact file (rebuilt 20:45, after the launch proof — an earlier 20:09 DMG had a different hash) was validated by this seat: ticket stapled to both
   the DMG and the app inside; `spctl` says *accepted — Notarized Developer ID*
   for both; `CFBundleVersion` 38; no `get-task-allow`; this Mac's certificate is
   in the embedded profile; nine engine symbols. It can be AirDropped to another
