@@ -81,7 +81,8 @@ class _RegionsScreenState extends State<RegionsScreen> {
   void _newStudy(Region r) {
     Navigator.of(context)
         .push(MaterialPageRoute(
-            builder: (_) => PinScreen(initialLat: r.centreLat, initialLon: r.centreLon)))
+            builder: (_) => PinScreen(
+                initialLat: r.centreLat, initialLon: r.centreLon, initialRegionId: r.id)))
         .then((_) => _refresh());
   }
 
@@ -262,13 +263,20 @@ class _RegionsScreenState extends State<RegionsScreen> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(
-            width: 92,
-            height: 92,
-            child: ClipRRect(
+          Tooltip(
+            message: r.complete ? 'Drop a pin in this region' : 'Finish the download to use it',
+            child: InkWell(
+              onTap: r.complete ? () => _newStudy(r) : null,
               borderRadius: BorderRadius.circular(10),
-              child: CustomPaint(
-                  painter: RegionBoxPainter(r, _tiles), size: Size.infinite),
+              child: SizedBox(
+                width: 92,
+                height: 92,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: CustomPaint(
+                      painter: RegionBoxPainter(r, _tiles), size: Size.infinite),
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 12),

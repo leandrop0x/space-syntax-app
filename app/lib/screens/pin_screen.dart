@@ -28,12 +28,16 @@ class PinScreen extends StatefulWidget {
   final double? initialLat, initialLon;
   final List<double>? initialRadii;
   final bool? initialIncludePrivate;
+  /// a downloaded region to frame the map on, so the pin is dropped inside
+  /// it by eye rather than by typing coordinates (from the Regions page)
+  final String? initialRegionId;
   const PinScreen({
     super.key,
     this.initialLat,
     this.initialLon,
     this.initialRadii,
     this.initialIncludePrivate,
+    this.initialRegionId,
   });
   @override
   State<PinScreen> createState() => _PinScreenState();
@@ -44,6 +48,15 @@ class _PinScreenState extends State<PinScreen> {
   final lonCtl = TextEditingController(text: '121.0237');
   final _mapKey = GlobalKey<PinMapViewState>();
   bool _locating = false;
+  /// downloaded regions, outlined on the map and offered as places to drop
+  /// the pin; read once — the pin screen does not download regions itself
+  late final List<Region> _regions = listRegions(appDocs);
+  /// the crosshair, for the one line that updates as the map moves (a
+  /// whole-screen setState per drag frame would be needlessly heavy)
+  late final _pin = ValueNotifier<(double, double)>((
+    double.tryParse(latCtl.text) ?? 14.4059,
+    double.tryParse(lonCtl.text) ?? 121.0237,
+  ));
   late final tiles = TileProvider(
       esriWorldImagery, Directory('$appDocs/tiles'));
 
@@ -68,6 +81,10 @@ class _PinScreenState extends State<PinScreen> {
     }
     if (widget.initialIncludePrivate != null) {
       includePrivate = widget.initialIncludePrivate!;
+    }
+    // opened from a region: frame the map on it once the map has a size
+    if (widget.initialRegionId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _frameRegion(widget.initialRegionId!));
     }
     final container = containerRoot;
     final flag = File('$container/Documents/ss_autorun').existsSync();
@@ -390,19 +407,130 @@ class _PinScreenState extends State<PinScreen> {
     }
   }
 
+  /// Frame the map on a downloaded region and put the crosshair at its
+  /// centre; the map reports the move, so the coordinate fields follow.
+  void _frameRegion(String id) {
+    for (final r in _regions) {
+      if (r.id == id) {
+        _mapKey.currentState?.fitBounds(r.south, r.west, r.north, r.east);
+        return;
+      }
+    }
+  }
+
+  /// The one line that answers "will this pin's map load offline?", kept
+  /// live as the crosshair moves. Full cover means the whole 2 x Rmax map
+  /// comes from the region; a pin inside a region whose map runs past the
+  /// edge fetches the rest from the network; outside every region, the map
+  /// comes from pre-built cells (Philippines) or OpenStreetMap.
+  Widget _regionStatus() => ValueListenableBuilder<(double, double)>(
+        valueListenable: _pin,
+        builder: (_, pin, _) {
+          if (_regions.isEmpty) return const SizedBox.shrink();
+          final (lat, lon) = pin;
+          final full = regionFor(appDocs, lat, lon, fetchR);
+          String text;
+          Color color;
+          if (full != null) {
+            text = 'Inside "${full.name}" - the map loads offline from it';
+            color = const Color(0xFF7BE38B);
+          } else {
+            Region? partial;
+            for (final r in _regions) {
+              if (r.complete && r.contains(lat, lon)) {
+                partial = r;
+                break;
+              }
+            }
+            if (partial != null) {
+              text = 'Pin is in "${partial.name}" but the ${(fetchR / 1000).toStringAsFixed(0)} km map '
+                  'runs past its edge - the rest comes from the network';
+              color = const Color(0xFFE8A28A);
+            } else {
+              text = 'Not in a downloaded region - map from pre-built cells or OpenStreetMap';
+              color = _dim;
+            }
+          }
+          return Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(children: [
+              Icon(Icons.public, size: 13, color: color),
+              const SizedBox(width: 6),
+              Expanded(
+                  child: Text(text,
+                      maxLines: 2,
+                      style: TextStyle(fontSize: 11.5, color: color, height: 1.3))),
+            ]),
+          );
+        },
+      );
+
+  /// Chips for the downloaded regions: tap one and the map frames it with
+  /// the pin at its centre — no coordinates involved.
+  List<Widget> _regionChips() {
+    if (_regions.isEmpty) return const [];
+    return [
+      const Text('Drop the pin in a downloaded region',
+          style: TextStyle(fontSize: 13, color: _dim)),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final r in _regions)
+          Tooltip(
+            message: r.complete
+                ? '${r.widthKm.round()} x ${r.heightKm.round()} km, OSM ${r.timestamp.split("T").first}'
+                : 'incomplete - finish it on the Regions page to use it offline',
+            child: _chip(r.complete ? r.name : '${r.name} (incomplete)', false,
+                () => _frameRegion(r.id)),
+          ),
+      ]),
+      const SizedBox(height: 14),
+    ];
+  }
+
+  Widget _zoomButton(IconData icon, String tip, VoidCallback onTap) => Tooltip(
+        message: tip,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(22),
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: const Color(0xE6161B22),
+              border: Border.all(color: _border),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Icon(icon, size: 18, color: const Color(0xFFB8C2CE)),
+          ),
+        ),
+      );
+
   Widget _mapView({bool rounded = true}) {
     final map = PinMapView(
       key: _mapKey,
       initialLat: double.tryParse(latCtl.text) ?? 14.4059,
       initialLon: double.tryParse(lonCtl.text) ?? 121.0237,
       tiles: tiles,
+      regions: _regions,
       onMoved: (lat, lon) {
         latCtl.text = lat.toStringAsFixed(5);
         lonCtl.text = lon.toStringAsFixed(5);
+        _pin.value = (lat, lon);
       },
     );
     final stack = Stack(children: [
       Positioned.fill(child: map),
+      // zoom buttons: a mouse has no pinch, and the scroll wheel is not
+      // something everyone discovers
+      Positioned(
+        right: 10,
+        top: 10,
+        child: Column(children: [
+          _zoomButton(Icons.add, 'Zoom in', () => _mapKey.currentState?.zoomBy(1.6)),
+          const SizedBox(height: 6),
+          _zoomButton(Icons.remove, 'Zoom out', () => _mapKey.currentState?.zoomBy(1 / 1.6)),
+        ]),
+      ),
       Positioned(
         right: 10,
         bottom: 10,
@@ -435,14 +563,16 @@ class _PinScreenState extends State<PinScreen> {
       );
 
   List<Widget> _controls() => [
+        ..._regionChips(),
         Row(children: [
           Expanded(child: _field('Latitude', latCtl)),
           const SizedBox(width: 12),
           Expanded(child: _field('Longitude', lonCtl)),
         ]),
         const SizedBox(height: 4),
-        const Text('West and south are negative (Chicago: 41.88, -87.63)',
+        const Text('Drag the map to place the pin - the fields follow. West and south are negative (Chicago: 41.88, -87.63)',
             style: TextStyle(fontSize: 11, color: Color(0xFF6E7987))),
+        _regionStatus(),
         const SizedBox(height: 16),
         const Text('Ranges of analysis (metric radii)',
             style: TextStyle(fontSize: 13, color: _dim)),

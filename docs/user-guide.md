@@ -63,7 +63,15 @@ If you proceed, the milestone saves below make a large run survivable.
 **Map regions.** Under **Regions**, pick anywhere in the world, choose an area
 between 5 and 60 km across, and download it once. Everything inside it then
 works offline and instantly, without waiting on OpenStreetMap servers. This is
-the right first move before fieldwork in an area with poor signal.
+the right first move before fieldwork in an area with poor signal. The Regions
+page lists every area on the device — its map, size and OSM date, the studies
+made inside it, and whether a download finished (an interrupted one can be
+resumed). **To start a study in a region, tap its map** (or *New study here*):
+the pin screen opens framed on the region with the pin at its centre; drag the
+map to place the pin — the coordinates fill themselves in. Downloaded regions
+are outlined on the pin map, and a line under the coordinates says whether the
+pin's map will load offline. On a Mac, zoom with the scroll wheel or the + / −
+buttons.
 
 **Your pins follow you.** Pins, study settings, names and every correction you
 make sync automatically across your own devices through iCloud. Drop a pin on

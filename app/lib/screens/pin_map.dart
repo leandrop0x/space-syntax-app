@@ -1,21 +1,31 @@
-// Pin-drop map: satellite tiles, drag to pan / pinch to zoom, the crosshair
-// centre IS the pin (mockup 01). Reports the centre lat/lon as you move.
+// Pin-drop map: satellite tiles, drag to pan, pinch / scroll wheel / buttons
+// to zoom; the crosshair centre IS the pin (mockup 01). Reports the centre
+// lat/lon as you move. Downloaded regions are drawn as outlines, so a pin can
+// be placed inside one by eye instead of by typing coordinates.
 
 import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+
 import '../mercator.dart' as merc;
+import '../regions.dart';
 import '../tiles.dart';
 
 class PinMapView extends StatefulWidget {
   final double initialLat, initialLon;
   final TileProvider tiles;
   final void Function(double lat, double lon) onMoved;
+  /// downloaded regions to outline on the map (complete in teal, incomplete
+  /// in amber); empty when there are none
+  final List<Region> regions;
   const PinMapView(
       {super.key,
       required this.initialLat,
       required this.initialLon,
       required this.tiles,
-      required this.onMoved});
+      required this.onMoved,
+      this.regions = const []});
 
   @override
   State<PinMapView> createState() => PinMapViewState();
@@ -27,6 +37,9 @@ class PinMapViewState extends State<PinMapView> {
   double mPerPx = 8.0; // zoom level as resolution
   Offset? _lastFocal;
   double _lastScale = 1.0;
+  Size _size = Size.zero; // last laid-out size, for fitBounds and cursor zoom
+
+  static const _minMPerPx = 0.3, _maxMPerPx = 5000.0;
 
   void _report() =>
       widget.onMoved(merc.latFromMercY(cy), merc.lonFromMercX(cx));
@@ -43,61 +56,108 @@ class PinMapViewState extends State<PinMapView> {
     _report();
   }
 
+  /// Zoom by a factor (> 1 zooms in), about a point on the map if given —
+  /// the mouse wheel keeps whatever is under the cursor where it is — or
+  /// about the crosshair, which then does not move.
+  void zoomBy(double factor, {Offset? at}) {
+    setState(() {
+      final next = (mPerPx / factor).clamp(_minMPerPx, _maxMPerPx);
+      if (at != null && _size != Size.zero) {
+        final dx = at.dx - _size.width / 2, dy = at.dy - _size.height / 2;
+        cx += dx * (mPerPx - next);
+        cy -= dy * (mPerPx - next);
+      }
+      mPerPx = next;
+    });
+    _report();
+  }
+
+  /// Frame a bounding box — a downloaded region — with a little margin, and
+  /// put the crosshair at its centre.
+  void fitBounds(double south, double west, double north, double east) {
+    final x0 = merc.mercX(west), x1 = merc.mercX(east);
+    final y0 = merc.mercY(south), y1 = merc.mercY(north);
+    setState(() {
+      cx = (x0 + x1) / 2;
+      cy = (y0 + y1) / 2;
+      if (_size != Size.zero) {
+        mPerPx = (math.max((x1 - x0) / _size.width, (y1 - y0) / _size.height) * 1.15)
+            .clamp(_minMPerPx, _maxMPerPx);
+      }
+    });
+    _report();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: GestureDetector(
-        onScaleStart: (d) {
-          _lastFocal = d.focalPoint;
-          _lastScale = 1.0;
-        },
-        onScaleUpdate: (d) {
-          setState(() {
-            final delta = d.focalPoint - (_lastFocal ?? d.focalPoint);
-            _lastFocal = d.focalPoint;
-            cx -= delta.dx * mPerPx;
-            cy += delta.dy * mPerPx;
-            final s = d.scale / _lastScale;
-            _lastScale = d.scale;
-            mPerPx = (mPerPx / s).clamp(0.3, 5000.0);
-          });
-          _report();
-        },
-        child: CustomPaint(
-          painter: _PinMapPainter(widget.tiles, cx, cy, mPerPx),
-          child: Stack(children: [
-            // crosshair pin at centre
-            Center(
-              child: IgnorePointer(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.location_on, color: Color(0xFFFF5C38), size: 34),
-                  Container(width: 4, height: 4,
-                      decoration: const BoxDecoration(
-                          color: Color(0xFFFF5C38), shape: BoxShape.circle)),
-                  const SizedBox(height: 34),
-                ]),
-              ),
+    return LayoutBuilder(builder: (context, c) {
+      _size = Size(c.maxWidth, c.maxHeight);
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Listener(
+          // scroll wheel and two-finger scroll: zoom about the cursor. Without
+          // this a Mac with a mouse could not zoom the pin map at all, which
+          // is why coordinates were being typed instead of pins dropped.
+          onPointerSignal: (e) {
+            if (e is PointerScrollEvent) {
+              zoomBy(math.exp(-e.scrollDelta.dy / 300), at: e.localPosition);
+            }
+          },
+          child: GestureDetector(
+            onScaleStart: (d) {
+              _lastFocal = d.focalPoint;
+              _lastScale = 1.0;
+            },
+            onScaleUpdate: (d) {
+              setState(() {
+                final delta = d.focalPoint - (_lastFocal ?? d.focalPoint);
+                _lastFocal = d.focalPoint;
+                cx -= delta.dx * mPerPx;
+                cy += delta.dy * mPerPx;
+                final s = d.scale / _lastScale;
+                _lastScale = d.scale;
+                mPerPx = (mPerPx / s).clamp(_minMPerPx, _maxMPerPx);
+              });
+              _report();
+            },
+            child: CustomPaint(
+              painter: _PinMapPainter(widget.tiles, cx, cy, mPerPx, widget.regions),
+              child: Stack(children: [
+                // crosshair pin at centre
+                Center(
+                  child: IgnorePointer(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.location_on, color: Color(0xFFFF5C38), size: 34),
+                      Container(width: 4, height: 4,
+                          decoration: const BoxDecoration(
+                              color: Color(0xFFFF5C38), shape: BoxShape.circle)),
+                      const SizedBox(height: 34),
+                    ]),
+                  ),
+                ),
+                Positioned(
+                  right: 6,
+                  bottom: 4,
+                  child: Text(widget.tiles.source.attribution,
+                      style: const TextStyle(fontSize: 8, color: Color(0xCCEDF1F6), shadows: [
+                        Shadow(color: Colors.black, blurRadius: 3)
+                      ])),
+                ),
+              ]),
             ),
-            Positioned(
-              right: 6,
-              bottom: 4,
-              child: Text(widget.tiles.source.attribution,
-                  style: const TextStyle(fontSize: 8, color: Color(0xCCEDF1F6), shadows: [
-                    Shadow(color: Colors.black, blurRadius: 3)
-                  ])),
-            ),
-          ]),
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 }
 
 class _PinMapPainter extends CustomPainter {
   final TileProvider tiles;
   final double cx, cy, mPerPx;
-  _PinMapPainter(this.tiles, this.cx, this.cy, this.mPerPx) : super(repaint: tiles);
+  final List<Region> regions;
+  _PinMapPainter(this.tiles, this.cx, this.cy, this.mPerPx, this.regions)
+      : super(repaint: tiles);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -131,9 +191,45 @@ class _PinMapPainter extends CustomPainter {
             paint);
       }
     }
+    // downloaded regions: outline, faint fill, and the name when there is room
+    for (final r in regions) {
+      final rect = Rect.fromPoints(
+        Offset(size.width / 2 + (merc.mercX(r.west) - cx) / mPerPx,
+            size.height / 2 - (merc.mercY(r.north) - cy) / mPerPx),
+        Offset(size.width / 2 + (merc.mercX(r.east) - cx) / mPerPx,
+            size.height / 2 - (merc.mercY(r.south) - cy) / mPerPx),
+      );
+      if (!rect.overlaps(Offset.zero & size)) continue;
+      final edge = r.complete ? const Color(0xFF3FB3C6) : const Color(0xFFE8A28A);
+      canvas.drawRect(rect, Paint()..color = edge.withValues(alpha: 0.10));
+      canvas.drawRect(
+          rect,
+          Paint()
+            ..color = edge
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5);
+      if (rect.width > 70 && rect.height > 30) {
+        final tp = TextPainter(
+          text: TextSpan(
+              text: r.complete ? r.name : '${r.name} (incomplete)',
+              style: TextStyle(
+                  color: edge,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  shadows: const [Shadow(color: Colors.black, blurRadius: 3)])),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+          ellipsis: '…',
+        )..layout(maxWidth: rect.width - 12);
+        tp.paint(canvas, rect.topLeft + const Offset(6, 4));
+      }
+    }
   }
 
   @override
   bool shouldRepaint(_PinMapPainter old) =>
-      old.cx != cx || old.cy != cy || old.mPerPx != mPerPx;
+      old.cx != cx ||
+      old.cy != cy ||
+      old.mPerPx != mPerPx ||
+      old.regions.length != regions.length;
 }
