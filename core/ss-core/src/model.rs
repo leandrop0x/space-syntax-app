@@ -396,7 +396,7 @@ impl<'de, N: FnMut(RawNode), W: FnMut(RawWay)> Visitor<'de> for ExtractVisitor<'
     fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str("an extract object")
     }
-    fn visit_map<A: MapAccess<'de>>(mut self, mut m: A) -> Result<ExtractMeta, A::Error> {
+    fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> Result<ExtractMeta, A::Error> {
         let mut meta = ExtractMeta::default();
         while let Some(k) = m.next_key::<String>()? {
             match k.as_str() {

@@ -42,7 +42,22 @@ fn install_panic_hook() {
 
 struct Session {
     cfg: StudyConfig,
-    analyzed: usize,
+    /// Origins finished, per radius — a prefix of `origins` for each. This is
+    /// the whole progress state, and it deliberately knows nothing about how
+    /// the radii were grouped into passes: the grouping is chosen from free
+    /// memory, which changes between attempts, and a checkpoint that recorded
+    /// only "group 2, origin 500" meant different radii under a different
+    /// grouping — resumed, it counted some radii twice (audit C1). Radii are
+    /// independent, so any grouping that gives each radius every origin
+    /// exactly once is the same computation.
+    done_r: Vec<usize>,
+    /// Radii already published as an openable partial study this session.
+    published: usize,
+    /// Identity of what is being computed, stamped into every checkpoint and
+    /// checked on resume: the analysed graph exactly (geometry, lengths,
+    /// connections, turn bins) and the origin set with its weights.
+    graph_fp: u64,
+    origins_fp: u64,
     chunks_since_ckpt: usize,
     /// Radius batching (P3): radii processed per traversal pass. 0 = all at
     /// once. The per-thread traversal state scales with the radius count, so
@@ -63,7 +78,6 @@ struct Session {
     /// and every output must say so.
     choice_sample: f64,
     choice_seed: u64,
-    group_idx: usize,
     partial: Option<ss_core::analyze::Acc>,
     zone: UtmZone,
     build: BuildStats,
@@ -211,7 +225,10 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
     .to_string();
     *SESSION.lock().unwrap() = Some(Session {
         cfg,
-        analyzed: 0,
+        done_r: Vec::new(),
+        published: 0,
+        graph_fp: 0,
+        origins_fp: 0,
         chunks_since_ckpt: 0,
         radii_per_pass: cfg_v["radii_per_pass"].as_u64().unwrap_or(0) as usize,
         max_threads: cfg_v["max_threads"].as_u64().unwrap_or(0) as usize,
@@ -219,7 +236,6 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
         ch_weights: Vec::new(),
         choice_sample: cfg_v["choice_sample"].as_f64().unwrap_or(1.0).clamp(0.01, 1.0),
         choice_seed: cfg_v["choice_sample_seed"].as_u64().unwrap_or(0x5EED_1234),
-        group_idx: 0,
         partial: None,
         zone,
         build,
@@ -424,7 +440,11 @@ fn write_payload_streaming(
     with_norm: bool,
 ) -> Result<(), String> {
     use std::io::Write;
-    let f = std::fs::File::create(path).map_err(|e| format!("payload_path: {e}"))?;
+    // Written beside the target and swapped in whole: an app killed halfway
+    // through a publish must leave the previous payload, not a truncated one
+    // the library would choke on.
+    let tmp = format!("{path}.tmp");
+    let f = std::fs::File::create(&tmp).map_err(|e| format!("payload_path: {e}"))?;
     let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
     let err = |e: std::io::Error| format!("payload write: {e}");
     w.write_all(b"{").map_err(err)?;
@@ -443,7 +463,9 @@ fn write_payload_streaming(
         serde_json::to_writer(&mut w, &feat).map_err(|e| format!("payload write: {e}"))?;
     }
     w.write_all(b"]}").map_err(err)?;
-    w.flush().map_err(err)
+    w.flush().map_err(err)?;
+    drop(w);
+    std::fs::rename(&tmp, path).map_err(|e| format!("payload rename: {e}"))
 }
 
 fn variant_str(s: &Session) -> &'static str {
@@ -458,34 +480,106 @@ fn variant_str(s: &Session) -> &'static str {
 /// Milestone save (owner request, 2026-08-22): the chunked analysis writes
 /// its partial accumulator to disk every `checkpoint_every` chunks, so a run
 /// killed by iOS (memory, suspension, a reboot) can be resumed instead of
-/// starting over. Format is a plain little-endian dump - version, analyzed
-/// count, radii count, segment count, then the three f64 arrays - because
-/// this file is written repeatedly and must be cheap.
-// "SSC2": v2 adds the radius-group cursor for batched runs. A v1 checkpoint
-// is simply not resumed — one stale pre-batching run restarts, nothing worse.
-const CKPT_MAGIC: u32 = 0x5353_4332;
+/// starting over. A plain little-endian dump, because it is written
+/// repeatedly and must be cheap.
+///
+/// "SSC3", 2026-09-18 (audit C1). SSC2 recorded a group index and an origin
+/// cursor, which name different radii under a different grouping, and it
+/// checked only the COUNT of radii and of segments. So a resumed run could
+/// count radii twice, carry R1200's sums on as R1500's, or continue on a
+/// network whose gates had changed — all without a word. v3 records WHAT was
+/// computed rather than how it was scheduled:
+///
+///   u32  magic "SSC3"
+///   u64  n            segments
+///   u64  nr           radii
+///   u64  no           origins run (n unless choice was sampled)
+///   u64  graph_fp     fingerprint of the analysed graph
+///   u64  origins_fp   fingerprint of the origin set and its weights
+///   f64  choice_sample
+///   u64  choice_seed
+///   f64 x nr          the radii, ascending, Rn as +inf
+///   u64 x nr          origins finished, per radius
+///   f64 x nr*n        nc, then td, then ch
+///
+/// The app reads the header — everything before the arrays — to say how far
+/// an interrupted study got (lib/study_store.dart; keep the two in step, the
+/// ckpt_v3 fixture test holds them together).
+const CKPT_MAGIC: u32 = 0x5353_4333;
+/// The previous format: recognised only to say plainly why it cannot go on.
+const CKPT_MAGIC_V2: u32 = 0x5353_4332;
+
+/// Everything a checkpoint must match to be continued.
+struct CkptKey<'a> {
+    n: usize,
+    no: usize,
+    graph_fp: u64,
+    origins_fp: u64,
+    choice_sample: f64,
+    choice_seed: u64,
+    radii: &'a [f64],
+}
+
+/// Why a saved analysis cannot be continued — in words for the analyst — and
+/// how far it had got, so the app can say what starting over would cost.
+struct Rejected {
+    reason: String,
+    progress: f64,
+}
+
+fn write_f64s(w: &mut impl std::io::Write, arr: &[f64]) -> std::io::Result<()> {
+    let mut buf = Vec::with_capacity(8 * 65536);
+    for block in arr.chunks(65536) {
+        buf.clear();
+        for v in block {
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+        w.write_all(&buf)?;
+    }
+    Ok(())
+}
+
+/// Whole blocks at a time (audit M8: eight bytes per call was nine million
+/// reads for a 70 MB checkpoint).
+fn read_f64s(r: &mut impl std::io::Read, out: &mut [f64]) -> std::io::Result<()> {
+    let mut buf = vec![0u8; 8 * 65536];
+    for block in out.chunks_mut(65536) {
+        let b = &mut buf[..block.len() * 8];
+        r.read_exact(b)?;
+        for (slot, bytes) in block.iter_mut().zip(b.chunks_exact(8)) {
+            let mut a = [0u8; 8];
+            a.copy_from_slice(bytes);
+            *slot = f64::from_le_bytes(a);
+        }
+    }
+    Ok(())
+}
 
 fn checkpoint_write(
     path: &str,
-    analyzed: usize,
-    group_idx: usize,
-    nr: usize,
-    n: usize,
+    key: &CkptKey,
+    done_r: &[usize],
     acc: &ss_core::analyze::Acc,
 ) -> std::io::Result<()> {
     use std::io::Write;
     let tmp = format!("{path}.tmp");
     {
         let f = std::fs::File::create(&tmp)?;
-        let mut w = std::io::BufWriter::new(f);
+        let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
         w.write_all(&CKPT_MAGIC.to_le_bytes())?;
-        for v in [analyzed as u64, group_idx as u64, nr as u64, n as u64] {
+        for v in [key.n as u64, key.radii.len() as u64, key.no as u64, key.graph_fp, key.origins_fp] {
             w.write_all(&v.to_le_bytes())?;
         }
+        w.write_all(&key.choice_sample.to_le_bytes())?;
+        w.write_all(&key.choice_seed.to_le_bytes())?;
+        for r in key.radii {
+            w.write_all(&r.to_le_bytes())?;
+        }
+        for d in done_r {
+            w.write_all(&(*d as u64).to_le_bytes())?;
+        }
         for arr in [&acc.nc, &acc.td, &acc.ch] {
-            for v in arr.iter() {
-                w.write_all(&v.to_le_bytes())?;
-            }
+            write_f64s(&mut w, arr)?;
         }
         w.flush()?;
     }
@@ -493,48 +587,198 @@ fn checkpoint_write(
     std::fs::rename(&tmp, path)
 }
 
-fn checkpoint_read(
-    path: &str,
-    nr: usize,
-    n: usize,
-) -> Option<(usize, usize, ss_core::analyze::Acc)> {
-    use std::io::Read;
-    let f = std::fs::File::open(path).ok()?;
-    let mut r = std::io::BufReader::new(f);
-    let mut u32b = [0u8; 4];
-    r.read_exact(&mut u32b).ok()?;
-    if u32::from_le_bytes(u32b) != CKPT_MAGIC {
-        return None;
-    }
-    let mut u64b = [0u8; 8];
-    let mut head = [0usize; 4];
-    for slot in head.iter_mut() {
-        r.read_exact(&mut u64b).ok()?;
-        *slot = u64::from_le_bytes(u64b) as usize;
-    }
-    let (analyzed, group_idx, ckpt_nr, ckpt_n) = (head[0], head[1], head[2], head[3]);
-    // a checkpoint from a different network or radius set is useless
-    if ckpt_nr != nr || ckpt_n != n || analyzed > n {
-        return None;
-    }
-    let len = nr * n;
-    let mut acc = ss_core::analyze::Acc::new(n, nr);
-    for arr in [&mut acc.nc, &mut acc.td, &mut acc.ch] {
-        for slot in arr.iter_mut().take(len) {
-            r.read_exact(&mut u64b).ok()?;
-            *slot = f64::from_le_bytes(u64b);
-        }
-    }
-    Some((analyzed, group_idx, acc))
+fn radii_list(radii: &[f64]) -> String {
+    radii.iter().map(|r| format!("R{}", radius_label(*r))).collect::<Vec<_>>().join(", ")
 }
 
-/// Contiguous radius-index groups for batched analysis. `per` = 0 (or >= nr)
-/// means one group: the classic single pass.
-fn radius_groups(nr: usize, per: usize) -> Vec<std::ops::Range<usize>> {
-    if per == 0 || per >= nr {
-        return vec![0..nr];
+fn sampling_words(p: f64) -> String {
+    if p >= 1.0 {
+        "exact choice".to_string()
+    } else {
+        format!("choice sampled at {:.0}%", p * 100.0)
     }
-    (0..nr).step_by(per).map(|s| s..(s + per).min(nr)).collect()
+}
+
+/// Read a checkpoint for `key`, or say why it belongs to something else.
+fn checkpoint_read(
+    path: &str,
+    key: &CkptKey,
+) -> Result<(Vec<usize>, ss_core::analyze::Acc), Rejected> {
+    use std::io::Read;
+    let rej = |reason: &str, progress: f64| Rejected { reason: reason.to_string(), progress };
+    let cut = || rej("the saved file is incomplete", 0.0);
+    let f = std::fs::File::open(path).map_err(|_| rej("the saved file could not be opened", 0.0))?;
+    let mut r = std::io::BufReader::with_capacity(1 << 20, f);
+    let mut b4 = [0u8; 4];
+    r.read_exact(&mut b4).map_err(|_| cut())?;
+    match u32::from_le_bytes(b4) {
+        CKPT_MAGIC => {}
+        CKPT_MAGIC_V2 => {
+            return Err(rej(
+                "it was saved by an earlier version of the app, which did not record \
+                 which radii and which network it belonged to, so it cannot be \
+                 continued safely",
+                0.0,
+            ))
+        }
+        _ => return Err(rej("the saved file is not an analysis this app can read", 0.0)),
+    }
+    let mut u64s = |count: usize| -> Result<Vec<u64>, Rejected> {
+        let mut out = Vec::with_capacity(count);
+        let mut b8 = [0u8; 8];
+        for _ in 0..count {
+            r.read_exact(&mut b8).map_err(|_| cut())?;
+            out.push(u64::from_le_bytes(b8));
+        }
+        Ok(out)
+    };
+    let h = u64s(7)?;
+    let (n, nr, no) = (h[0] as usize, h[1] as usize, h[2] as usize);
+    let (graph_fp, origins_fp) = (h[3], h[4]);
+    let (sample, seed) = (f64::from_bits(h[5]), h[6]);
+    // a corrupt header must not make us allocate the moon
+    if nr == 0 || nr > 64 || n == 0 || n > 50_000_000 || no > n {
+        return Err(rej("the saved file is damaged", 0.0));
+    }
+    let radii: Vec<f64> = u64s(nr)?.into_iter().map(f64::from_bits).collect();
+    let done: Vec<usize> = u64s(nr)?.into_iter().map(|d| d as usize).collect();
+    let progress = if no == 0 {
+        0.0
+    } else {
+        done.iter().map(|&d| d.min(no) as f64).sum::<f64>() / (nr as f64 * no as f64)
+    };
+    // In the order an analyst would look for the cause.
+    let same_radii = nr == key.radii.len()
+        && radii.iter().zip(key.radii).all(|(a, b)| a.to_bits() == b.to_bits());
+    if !same_radii {
+        return Err(rej(
+            &format!(
+                "the radii are different (saved with {}; this run asks for {})",
+                radii_list(&radii),
+                radii_list(key.radii)
+            ),
+            progress,
+        ));
+    }
+    if n != key.n {
+        return Err(rej(
+            &format!(
+                "the street network is different ({n} segments when it was saved, {} now) \
+                 — the map, the private-roads setting, a gate or a correction has changed",
+                key.n
+            ),
+            progress,
+        ));
+    }
+    if graph_fp != key.graph_fp {
+        return Err(rej(
+            "the street network has changed since it was saved (the same number of \
+             segments, connected differently) — a gate or a correction has probably changed",
+            progress,
+        ));
+    }
+    if sample.to_bits() != key.choice_sample.to_bits() || (sample < 1.0 && seed != key.choice_seed) {
+        return Err(rej(
+            &format!(
+                "choice sampling is different (saved with {}; this run asks for {})",
+                sampling_words(sample),
+                sampling_words(key.choice_sample)
+            ),
+            progress,
+        ));
+    }
+    if no != key.no || origins_fp != key.origins_fp {
+        return Err(rej(
+            "the set of streets analysed as origins is different (the study radius \
+             changed)",
+            progress,
+        ));
+    }
+    if done.iter().any(|&d| d > no) {
+        return Err(rej("the saved file is damaged", 0.0));
+    }
+    let mut acc = ss_core::analyze::Acc::new(n, nr);
+    for arr in [&mut acc.nc, &mut acc.td, &mut acc.ch] {
+        read_f64s(&mut r, arr).map_err(|_| cut())?;
+    }
+    Ok((done, acc))
+}
+
+/// The next pass: the first radius not yet finished, plus the radii after it
+/// that stand at the same origin — up to `per` of them (0 = no limit).
+///
+/// With every radius at zero this reproduces the old fixed grouping exactly.
+/// After a resume it first finishes whatever the saved run left half-done,
+/// then starts the untouched radii, so the grouping in force when the
+/// checkpoint was written no longer matters: the planner can choose a smaller
+/// one from today's free memory (audit C1). Numerically this is the same
+/// computation, because radii are independent and every radius still sees
+/// every origin exactly once — the resume tests prove it bit for bit.
+fn next_pass(done_r: &[usize], no: usize, per: usize) -> Option<(std::ops::Range<usize>, usize)> {
+    let nr = done_r.len();
+    let per = if per == 0 { nr } else { per };
+    let a = done_r.iter().position(|&d| d < no)?;
+    let start = done_r[a];
+    let mut b = a + 1;
+    while b < nr && b - a < per && done_r[b] == start {
+        b += 1;
+    }
+    Some((a..b, start))
+}
+
+/// Word-at-a-time mixing (SplitMix64's finaliser). For telling two networks
+/// apart, not for security.
+struct Fp(u64);
+
+impl Fp {
+    fn new() -> Fp {
+        Fp(0x243F_6A88_85A3_08D3)
+    }
+    fn eat(&mut self, x: u64) {
+        let mut z = (self.0 ^ x).wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        self.0 = z ^ (z >> 31);
+    }
+}
+
+/// Everything the traversal reads from the graph: geometry, lengths, the
+/// connections and their turn costs. Two runs with the same fingerprint are
+/// analysing the same network, whatever map, gates or corrections made it.
+fn graph_fingerprint(g: &SegGraph) -> u64 {
+    let mut h = Fp::new();
+    h.eat(g.segs.len() as u64);
+    h.eat(g.angular_bins as u64);
+    for s in &g.segs {
+        h.eat(s.len.to_bits());
+        h.eat(s.poly.len() as u64);
+        for p in &s.poly {
+            h.eat(p.x.to_bits());
+            h.eat(p.y.to_bits());
+        }
+    }
+    for ends in &g.conns {
+        for list in ends.iter() {
+            h.eat(list.len() as u64);
+            for c in list {
+                h.eat(c.seg as u64);
+                h.eat(c.end as u64);
+                h.eat(c.bin as u64);
+                h.eat(c.ang.to_bits());
+            }
+        }
+    }
+    h.0
+}
+
+fn origins_fingerprint(origins: &[u32], weights: &[f32]) -> u64 {
+    let mut h = Fp::new();
+    h.eat(origins.len() as u64);
+    for (o, w) in origins.iter().zip(weights) {
+        h.eat(*o as u64);
+        h.eat(w.to_bits() as u64);
+    }
+    h.0
 }
 
 fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
@@ -542,16 +786,15 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
     let s = guard.as_mut().ok_or("no session: run load first")?;
     let opts: serde_json::Value = serde_json::from_str(opts_json).unwrap_or_default();
     let ckpt_path = opts["checkpoint_path"].as_str().unwrap_or("");
-    let ckpt_every = opts["checkpoint_every"].as_u64().unwrap_or(6) as usize;
+    let ckpt_every = (opts["checkpoint_every"].as_u64().unwrap_or(6) as usize).max(1);
     // sub-phase 3a: build the segment map (reported so the UI can show it)
     let mut phase = "traversing";
     if s.seg.is_none() {
         let net = s.net.as_ref().ok_or("no network: run clean first")?;
         s.seg = Some(ss_core::segment::build(net, &s.cfg.params));
         s.net = None;
-        s.analyzed = 0;
-        s.group_idx = 0;
         s.partial = None;
+        s.published = 0;
         s.chunks_since_ckpt = 0;
         phase = "segment_map";
         // decide the origin set now that the segments exist
@@ -605,106 +848,148 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
             s.origins = origins;
             s.ch_weights = weights;
         }
+        s.done_r = vec![0; s.radii.len()];
+        s.graph_fp = graph_fingerprint(s.seg.as_ref().unwrap());
+        s.origins_fp = origins_fingerprint(&s.origins, &s.ch_weights);
     }
     let seg = s.seg.as_ref().unwrap();
     let n = seg.segs.len();
     // origins may be a sampled subset, so progress counts them, not segments
     let no = s.origins.len();
-    if s.analysis.is_some() {
-        return Ok(serde_json::json!({"stage":"analyze","phase":"done","done":n,"total":n,"complete":true}).to_string());
-    }
     let nr = s.radii.len();
-    let groups = radius_groups(nr, s.radii_per_pass);
-    let ng = groups.len();
-    // resume from a milestone save if one matches this network exactly
+    if s.analysis.is_some() {
+        return Ok(serde_json::json!({
+            "stage": "analyze", "phase": "done", "done": nr * no, "total": nr * no,
+            "segments": n, "radii_complete": nr, "complete": true,
+        })
+        .to_string());
+    }
+    let key = CkptKey {
+        n,
+        no,
+        graph_fp: s.graph_fp,
+        origins_fp: s.origins_fp,
+        choice_sample: s.choice_sample,
+        choice_seed: s.choice_seed,
+        radii: &s.radii,
+    };
+    // Resume from a milestone save — on the first call of a fresh run only,
+    // and only if it is the same computation. A mismatch is REFUSED rather
+    // than silently restarted: the app asks the analyst, and the file stays
+    // untouched until they decide.
     let mut resumed = false;
-    if s.analyzed == 0 && s.group_idx == 0 && s.partial.is_none() && !ckpt_path.is_empty() {
-        if let Some((done, gi, acc)) = checkpoint_read(ckpt_path, nr, n) {
-            if gi < ng && (done > 0 || gi > 0) && done < n {
-                s.analyzed = done;
-                s.group_idx = gi;
+    let fresh = s.partial.is_none() && s.done_r.iter().all(|&d| d == 0);
+    if fresh && !ckpt_path.is_empty() && std::path::Path::new(ckpt_path).exists() {
+        match checkpoint_read(ckpt_path, &key) {
+            Ok((done, acc)) => {
+                s.done_r = done;
                 s.partial = Some(acc);
                 resumed = true;
             }
+            Err(rej) => {
+                return Ok(serde_json::json!({
+                    "stage": "analyze",
+                    "phase": phase,
+                    "checkpoint_rejected": rej.reason,
+                    "checkpoint_progress": rej.progress,
+                    "done": 0,
+                    "total": nr * no,
+                    "segments": n,
+                    "complete": false,
+                })
+                .to_string());
+            }
         }
     }
-    let count = opts["count"].as_u64().unwrap_or(2000) as usize;
-    let grp = groups[s.group_idx].clone();
-    let start = s.analyzed;
-    let end = (start + count).min(no);
-    // Batched: this pass traverses only the current radius group, so the
-    // per-thread audit state — the dominant memory term at metropolitan
-    // size — is bounded by the group, not the full radius set.
-    let chunk = ss_core::analyze::run_origin_subset_capped(
-        seg,
-        &s.radii[grp.clone()],
-        &s.origins,
-        &s.ch_weights,
-        start,
-        end,
-        s.max_threads,
-    );
-    // NC preview values for this chunk's origins at the first radius. Only
-    // the first group holds radius 0, so later passes send no preview and
-    // the live colouring simply stays as group one painted it.
-    let preview: Vec<serde_json::Value> = if s.group_idx == 0 {
-        (start..end)
-            .map(|i| {
-                let o = s.origins[i] as usize;
-                serde_json::json!([o, chunk.nc[o]])
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let mut full = s
-        .partial
-        .take()
-        .unwrap_or_else(|| ss_core::analyze::Acc::new(n, nr));
-    ss_core::analyze::merge_group(&mut full, &chunk, grp.start, n);
-    s.partial = Some(full);
-    s.analyzed = end;
-    let done_units = s.group_idx * no + end;
-    let group_done = end >= no;
-    let complete = group_done && s.group_idx + 1 >= ng;
-    if group_done && !complete {
-        s.group_idx += 1;
-        s.analyzed = 0;
-    }
-    // milestone save every N chunks (and never at completion - the result
-    // itself is about to be written, and a stale checkpoint would be worse
-    // than none)
+    let mut pass = 0..0;
+    let mut pass_done = 0usize;
+    let mut preview: Vec<serde_json::Value> = Vec::new();
     let mut saved = false;
+    // Save now and do nothing else: the app is stopping the run (the analyst
+    // left, or iOS is ending a background leg) and wants nothing lost.
+    let save_only = opts["checkpoint_now"].as_bool() == Some(true);
+    if !save_only {
+        if let Some((grp, start)) = next_pass(&s.done_r, no, s.radii_per_pass) {
+            let count = (opts["count"].as_u64().unwrap_or(2000) as usize).max(1);
+            let end = (start + count).min(no);
+            // Batched: this pass traverses only its own radii, so the
+            // per-thread audit state — the dominant memory term at
+            // metropolitan size — is bounded by the pass, not the radius set.
+            let chunk = ss_core::analyze::run_origin_subset_capped(
+                seg,
+                &s.radii[grp.clone()],
+                &s.origins,
+                &s.ch_weights,
+                start,
+                end,
+                s.max_threads,
+            );
+            // NC preview values for this chunk's origins at the first radius.
+            // Only a pass that includes radius 0 has them; later passes send
+            // none and the live colouring stays as the first pass painted it.
+            if grp.start == 0 {
+                preview = (start..end)
+                    .map(|i| {
+                        let o = s.origins[i] as usize;
+                        serde_json::json!([o, chunk.nc[o]])
+                    })
+                    .collect();
+            }
+            let mut full = s
+                .partial
+                .take()
+                .unwrap_or_else(|| ss_core::analyze::Acc::new(n, nr));
+            ss_core::analyze::merge_group(&mut full, &chunk, grp.start, n);
+            s.partial = Some(full);
+            for r in grp.clone() {
+                s.done_r[r] = end;
+            }
+            s.chunks_since_ckpt += 1;
+            pass = grp;
+            pass_done = end;
+        }
+    }
+    let complete = !save_only && s.done_r.iter().all(|&d| d >= no);
+    let pass_finished = !pass.is_empty() && pass_done >= no;
+    let radii_complete = s.done_r.iter().take_while(|&&d| d >= no).count();
     if !ckpt_path.is_empty() {
-        s.chunks_since_ckpt += 1;
-        // a finished group is always worth a milestone — losing one would
-        // cost a whole pass over every origin
-        if !complete && (s.chunks_since_ckpt >= ckpt_every || group_done) {
+        // Every N chunks; always when a pass finishes, since losing one would
+        // cost a whole pass over every origin; and at the finish line, so an
+        // app killed before normalisation writes the results can still
+        // recover them without recomputing — the app deletes the file once
+        // the results are on disk.
+        let due = save_only || complete || pass_finished || s.chunks_since_ckpt >= ckpt_every;
+        if due {
             if let Some(acc) = s.partial.as_ref() {
-                if checkpoint_write(ckpt_path, s.analyzed, s.group_idx, nr, n, acc).is_ok() {
+                if checkpoint_write(ckpt_path, &key, &s.done_r, acc).is_ok() {
                     saved = true;
                     s.chunks_since_ckpt = 0;
                 }
             }
         }
     }
-    // A radius group just finished and more remain: publish what is ready so
-    // the finite radii can be opened while Rn is still running.
+    // Radii finished and more to come: publish what is ready so the finite
+    // radii can be opened while Rn is still running. After a resume this
+    // republishes once, so the study on disk matches the checkpoint even if
+    // the app died halfway through writing it last time.
     let mut published = 0usize;
-    if group_done && !complete {
+    if !complete && !save_only && radii_complete > s.published {
         let pp = opts["payload_path"].as_str().unwrap_or("");
         let bp = opts["results_bin_path"].as_str().unwrap_or("");
         if !pp.is_empty() || !bp.is_empty() {
-            match publish_partial(s, s.group_idx, pp, bp) {
-                Ok(()) => published = s.group_idx * if s.radii_per_pass == 0 { s.radii.len() } else { s.radii_per_pass },
-                // a failed interim publish must never end a good run
-                Err(_) => {}
+            // a failed interim publish must never end a good run
+            if publish_partial(s, radii_complete, pp, bp).is_ok() {
+                s.published = radii_complete;
+                published = radii_complete;
             }
         }
     }
     if complete {
         // sub-phase 3c: seal the accumulator into final measures
-        let acc = s.partial.take().unwrap();
+        let acc = s
+            .partial
+            .take()
+            .unwrap_or_else(|| ss_core::analyze::Acc::new(n, nr));
         let mut analysis = ss_core::analyze::finalize(acc, &s.radii, n);
         // Under sampling, a segment that never ran as an origin has no node
         // count and no total depth of its own — those are not sums over other
@@ -726,18 +1011,24 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
             }
         }
         s.analysis = Some(analysis);
-        if !ckpt_path.is_empty() {
-            let _ = std::fs::remove_file(ckpt_path);
-        }
         phase = "finalising";
     }
+    let done_units: usize = s.done_r.iter().map(|&d| d.min(no)).sum();
     Ok(serde_json::json!({
         "stage": "analyze",
         "phase": phase,
-        // work units are origins x radius groups, so a batched run's bar
-        // still moves monotonically to 100%
+        // Work units are radius-origins, so the bar moves monotonically to
+        // 100% under any grouping, before and after a resume.
         "done": done_units,
-        "total": ng * no,
+        "total": nr * no,
+        "segments": n,
+        // the pass this call worked on: radius indices [from, to) and its
+        // origin cursor, for "radii 1.5-3 km: 12,345 of 246,398"
+        "pass_from": pass.start,
+        "pass_to": pass.end,
+        "pass_done": pass_done,
+        "pass_total": no,
+        "radii_complete": radii_complete,
         "complete": complete,
         "resumed": resumed,
         "checkpointed": saved,
@@ -800,7 +1091,9 @@ fn write_results_bin(
     trailer: &serde_json::Value,
 ) -> Result<(), String> {
     use std::io::Write;
-    let f = std::fs::File::create(path).map_err(|e| format!("results_bin: {e}"))?;
+    // swapped in whole, like the payload
+    let tmp = format!("{path}.tmp");
+    let f = std::fs::File::create(&tmp).map_err(|e| format!("results_bin: {e}"))?;
     let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
     let err = |e: std::io::Error| format!("results_bin write: {e}");
     w.write_all(b"SSRB").map_err(err)?;
@@ -845,7 +1138,9 @@ fn write_results_bin(
     let tj = trailer.to_string();
     w.write_all(&(tj.len() as u32).to_le_bytes()).map_err(err)?;
     w.write_all(tj.as_bytes()).map_err(err)?;
-    w.flush().map_err(err)
+    w.flush().map_err(err)?;
+    drop(w);
+    std::fs::rename(&tmp, path).map_err(|e| format!("results_bin rename: {e}"))
 }
 
 /// Publish the radii finished so far (P5 item 4).
@@ -853,20 +1148,20 @@ fn write_results_bin(
 /// Rn always sorts last, and Rn is 71-91% of the compute at metropolitan
 /// radii, so a run that only writes at the very end makes the analyst wait
 /// days for maps that were ready in hours. This seals a COPY of the partial
-/// accumulator for the first `groups_done * per` radii and writes the same
-/// payload and sidecar the finished run would, listing only those radii. The
-/// live accumulator is untouched, so the run carries on unaffected.
+/// accumulator for the first `done_radii` radii — the ones every origin has
+/// finished — and writes the same payload and sidecar the finished run would,
+/// listing only those radii. The live accumulator is untouched, so the run
+/// carries on unaffected.
 fn publish_partial(
     s: &Session,
-    groups_done: usize,
+    done_radii: usize,
     payload_path: &str,
     results_bin_path: &str,
 ) -> Result<(), String> {
     let seg = s.seg.as_ref().ok_or("no segments")?;
     let acc = s.partial.as_ref().ok_or("no partial")?;
     let n = seg.segs.len();
-    let per = if s.radii_per_pass == 0 { s.radii.len() } else { s.radii_per_pass };
-    let done_radii = (groups_done * per).min(s.radii.len());
+    let done_radii = done_radii.min(s.radii.len());
     if done_radii == 0 {
         return Ok(());
     }
@@ -910,15 +1205,17 @@ fn publish_partial(
     }
     header.insert("radii_pending".into(), serde_json::json!(s.radii.len() - done_radii));
 
+    // payload first, sidecar second — see stage_normalize for why the order
+    // matters
+    if !payload_path.is_empty() {
+        write_payload_streaming(payload_path, &header, seg, &analysis, s.zone, &in_study, true)?;
+    }
     if !results_bin_path.is_empty() {
         let trailer = serde_json::json!({
             "gates": [], "cleaning": s.summary,
             "choice_sampled": header.get("choice_sampled"),
         });
         write_results_bin(results_bin_path, seg, &analysis, s.zone, &in_study, &trailer)?;
-    }
-    if !payload_path.is_empty() {
-        write_payload_streaming(payload_path, &header, seg, &analysis, s.zone, &in_study, true)?;
     }
     Ok(())
 }
@@ -995,6 +1292,16 @@ and absent for segments that were not run.",
     // Streaming path: write the payload straight to disk and hand back only
     // the header. The caller reads the file; nothing metropolitan-sized ever
     // crosses the FFI or sits in Dart as a string.
+    //
+    // Payload FIRST, sidecar second. The app opens results.bin only when it
+    // is at least as new as engine_out.json (a sidecar older than its payload
+    // is stale). Written the other way round, every finished study's sidecar
+    // was two seconds older than its payload, so the app never used it and
+    // decoded the whole JSON on every open — 373 MB for the 246k-segment
+    // Manila study (found 2026-09-18).
+    if let Some(pp) = opts["payload_path"].as_str() {
+        write_payload_streaming(pp, &header, seg, analysis, s.zone, &in_study, true)?;
+    }
     if let Some(bp) = opts["results_bin_path"].as_str() {
         let trailer = serde_json::json!({
             "gates": header["gates"], "cleaning": header["cleaning"],
@@ -1005,7 +1312,6 @@ and absent for segments that were not run.",
         write_results_bin(bp, seg, analysis, s.zone, &in_study, &trailer)?;
     }
     if let Some(pp) = opts["payload_path"].as_str() {
-        write_payload_streaming(pp, &header, seg, analysis, s.zone, &in_study, true)?;
         header.insert("payload_path".into(), pp.into());
         return Ok(serde_json::Value::Object(header).to_string());
     }
@@ -1017,6 +1323,11 @@ and absent for segments that were not run.",
 }
 
 unsafe fn cstr<'a>(p: *const c_char) -> std::borrow::Cow<'a, str> {
+    // audit L1: the app never passes null, but a null here would be a crash
+    // rather than a readable error
+    if p.is_null() {
+        return std::borrow::Cow::Borrowed("");
+    }
     CStr::from_ptr(p).to_string_lossy()
 }
 
@@ -1392,7 +1703,7 @@ mod tests {
         let run = |cfg: String| -> serde_json::Value {
             stage_load(&cfg, &extract).unwrap();
             stage_clean().unwrap();
-            let mut total = 0u64;
+            let mut total: u64;
             loop {
                 let out = stage_analyze_chunk("{\"count\": 4}").unwrap();
                 let v: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -1435,6 +1746,311 @@ mod tests {
             }
         }
         assert!(checked > 0, "fixture gave no in-study segments to check");
+    }
+
+    // ---- resume (audit C1) -------------------------------------------------
+
+    fn fixture(name: &str) -> String {
+        std::fs::read_to_string(format!(
+            "{}/../../tools/fixtures-{name}.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .expect("fixture")
+    }
+
+    fn study_cfg(radii: &[f64], per: u64, extra: serde_json::Value) -> String {
+        let mut c = serde_json::json!({
+            "pin_lat": 14.42, "pin_lon": 121.02,
+            "study_radius_m": 400.0,
+            "radii": radii,
+            "include_rn": true,
+            "radii_per_pass": per,
+        });
+        if let serde_json::Value::Object(m) = extra {
+            for (k, v) in m {
+                c[k] = v;
+            }
+        }
+        c.to_string()
+    }
+
+    fn open_session(cfg: &str, extract: &str) {
+        stage_load(cfg, extract).unwrap();
+        stage_clean().unwrap();
+    }
+
+    fn chunk(opts: serde_json::Value) -> serde_json::Value {
+        serde_json::from_str(&stage_analyze_chunk(&opts.to_string()).unwrap()).unwrap()
+    }
+
+    /// Run the analysis to the end with these chunk options, normalise, and
+    /// close the session. Returns the payload, the thing that must not move.
+    fn finish(opts: serde_json::Value) -> String {
+        loop {
+            let v = chunk(opts.clone());
+            assert!(v.get("checkpoint_rejected").is_none(), "unexpected rejection: {v}");
+            if v["complete"] == true {
+                break;
+            }
+        }
+        let p = stage_normalize("{}").unwrap();
+        *SESSION.lock().unwrap() = None;
+        p
+    }
+
+    fn tmp_dir(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("ss_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn next_pass_regroups_from_any_state() {
+        // fresh: the old fixed grouping, exactly
+        assert_eq!(next_pass(&[0, 0, 0, 0], 10, 0), Some((0..4, 0)));
+        assert_eq!(next_pass(&[0, 0, 0, 0], 10, 3), Some((0..3, 0)));
+        assert_eq!(next_pass(&[10, 10, 10, 0], 10, 3), Some((3..4, 0)));
+        // saved under groups of 2, half way through the second group,
+        // resumed under groups of 3: finish the half-done pair first, from
+        // where it stopped, then the untouched radii from the start
+        let saved = [10, 10, 6, 6, 0, 0, 0];
+        assert_eq!(next_pass(&saved, 10, 3), Some((2..4, 6)));
+        assert_eq!(next_pass(&[10, 10, 10, 10, 0, 0, 0], 10, 3), Some((4..7, 0)));
+        // resumed under groups of 1: the half-done pair splits, each from 6
+        assert_eq!(next_pass(&saved, 10, 1), Some((2..3, 6)));
+        assert_eq!(next_pass(&[10, 10, 10, 6, 0, 0, 0], 10, 1), Some((3..4, 6)));
+        // everything done
+        assert_eq!(next_pass(&[10, 10], 10, 0), None);
+    }
+
+    /// THE C1 proof. A run saved under one radius grouping and resumed under
+    /// another — at many interruption points, with saves every chunk and with
+    /// chunks lost since the last save — produces the IDENTICAL payload to a
+    /// single uninterrupted pass. Before the fix, a different grouping on
+    /// resume counted some radii twice.
+    #[test]
+    fn resume_under_any_grouping_matches_single_pass() {
+        let _guard = PIPELINE.lock().unwrap_or_else(|e| e.into_inner());
+        let extract = fixture("irregular"); // cyclic, so choice has alternatives
+        let radii = [100.0, 250.0, 400.0];
+        open_session(&study_cfg(&radii, 0, serde_json::json!({})), &extract);
+        let one_shot = finish(serde_json::json!({"count": 3}));
+        let dir = tmp_dir("resume_groupings");
+        let ck = dir.join("analysis.ckpt");
+        let ck_s = ck.to_str().unwrap();
+        let mut resumed_runs = 0;
+        for every in [1u64, 4] {
+            for p1 in [0u64, 1, 2, 3] {
+                for p2 in [0u64, 1, 2, 3] {
+                    for stop_after in [1usize, 5, 11, 23, 41] {
+                        let _ = std::fs::remove_file(&ck);
+                        let opts = serde_json::json!({
+                            "count": 3, "checkpoint_path": ck_s, "checkpoint_every": every,
+                        });
+                        // first attempt: stopped dead after `stop_after` chunks,
+                        // as a jetsam kill would — nothing else is written
+                        open_session(&study_cfg(&radii, p1, serde_json::json!({})), &extract);
+                        for _ in 0..stop_after {
+                            if chunk(opts.clone())["complete"] == true {
+                                break;
+                            }
+                        }
+                        *SESSION.lock().unwrap() = None;
+                        let had_ckpt = ck.exists();
+                        // second attempt, planned for different free memory
+                        open_session(&study_cfg(&radii, p2, serde_json::json!({})), &extract);
+                        let first = chunk(opts.clone());
+                        assert!(first.get("checkpoint_rejected").is_none(), "{first}");
+                        assert_eq!(first["resumed"] == true, had_ckpt, "resumed iff a save existed");
+                        if had_ckpt {
+                            resumed_runs += 1;
+                        }
+                        let payload = if first["complete"] == true {
+                            let p = stage_normalize("{}").unwrap();
+                            *SESSION.lock().unwrap() = None;
+                            p
+                        } else {
+                            finish(opts.clone())
+                        };
+                        assert_eq!(
+                            payload, one_shot,
+                            "every={every} saved-per={p1} resumed-per={p2} stop={stop_after}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(resumed_runs > 100, "only {resumed_runs} runs actually resumed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A checkpoint made for something else is REFUSED, with a reason the
+    /// analyst can act on, and left exactly as it was — never silently
+    /// restarted over. Each case here used to be accepted: SSC2 checked only
+    /// the number of radii and segments.
+    #[test]
+    fn checkpoint_refuses_a_different_computation() {
+        let _guard = PIPELINE.lock().unwrap_or_else(|e| e.into_inner());
+        let extract = fixture("irregular");
+        let dir = tmp_dir("resume_refusals");
+        let ck = dir.join("analysis.ckpt");
+        let opts = serde_json::json!({
+            "count": 3, "checkpoint_path": ck.to_str().unwrap(), "checkpoint_every": 1,
+        });
+        open_session(&study_cfg(&[100.0, 250.0, 400.0], 0, serde_json::json!({})), &extract);
+        for _ in 0..4 {
+            chunk(opts.clone());
+        }
+        *SESSION.lock().unwrap() = None;
+        let before = std::fs::read(&ck).unwrap();
+        let refused = |cfg: String, needle: &str| {
+            open_session(&cfg, &extract);
+            let v = chunk(opts.clone());
+            *SESSION.lock().unwrap() = None;
+            let why = v["checkpoint_rejected"].as_str().unwrap_or_else(|| panic!("accepted: {v}"));
+            assert!(why.contains(needle), "{needle:?} not in {why:?}");
+            assert!(v["checkpoint_progress"].as_f64().unwrap() > 0.0, "says how far it got");
+            assert_eq!(v["complete"], false);
+            assert_eq!(std::fs::read(&ck).unwrap(), before, "the saved file must be untouched");
+        };
+        // the same NUMBER of radii, one of them different
+        refused(study_cfg(&[100.0, 300.0, 400.0], 0, serde_json::json!({})), "radii");
+        // the same radii on a different network: a gate on the first street
+        let v: serde_json::Value = serde_json::from_str(&extract).unwrap();
+        let first_way = &v["ways"][0]["nodes"];
+        let node = |id: &serde_json::Value| {
+            v["nodes"].as_array().unwrap().iter().find(|n| n["id"] == *id).unwrap().clone()
+        };
+        let (a, b) = (node(&first_way[0]), node(&first_way[1]));
+        let gate = serde_json::json!([{
+            "lat": (a["lat"].as_f64().unwrap() + b["lat"].as_f64().unwrap()) / 2.0,
+            "lon": (a["lon"].as_f64().unwrap() + b["lon"].as_f64().unwrap()) / 2.0,
+        }]);
+        refused(
+            study_cfg(&[100.0, 250.0, 400.0], 0, serde_json::json!({"gates": gate})),
+            "network",
+        );
+        // the same network and radii, choice sampled this time
+        refused(
+            study_cfg(
+                &[100.0, 250.0, 400.0],
+                0,
+                serde_json::json!({"choice_sample": 0.5, "choice_sample_seed": 7}),
+            ),
+            "sampling",
+        );
+        // a file from before this format
+        let old = dir.join("old.ckpt");
+        let mut bytes = CKPT_MAGIC_V2.to_le_bytes().to_vec();
+        bytes.extend_from_slice(&[0u8; 64]);
+        std::fs::write(&old, &bytes).unwrap();
+        open_session(&study_cfg(&[100.0, 250.0, 400.0], 0, serde_json::json!({})), &extract);
+        let v = chunk(serde_json::json!({"count": 3, "checkpoint_path": old.to_str().unwrap()}));
+        *SESSION.lock().unwrap() = None;
+        assert!(v["checkpoint_rejected"].as_str().unwrap().contains("earlier version"), "{v}");
+        // and once the analyst chooses to start over (the app deletes the
+        // file), the same call simply begins from zero
+        std::fs::remove_file(&ck).unwrap();
+        open_session(&study_cfg(&[100.0, 300.0, 400.0], 0, serde_json::json!({})), &extract);
+        let v = chunk(opts.clone());
+        *SESSION.lock().unwrap() = None;
+        assert!(v.get("checkpoint_rejected").is_none() && v["resumed"] == false, "{v}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Stopping on purpose — the analyst leaves, or iOS ends a background leg
+    /// — saves everything done so far without computing anything more.
+    #[test]
+    fn checkpoint_now_saves_without_computing() {
+        let _guard = PIPELINE.lock().unwrap_or_else(|e| e.into_inner());
+        let extract = fixture("irregular");
+        let radii = [100.0, 250.0, 400.0];
+        let dir = tmp_dir("ckpt_now");
+        let ck = dir.join("analysis.ckpt");
+        let ck_s = ck.to_str().unwrap();
+        open_session(&study_cfg(&radii, 0, serde_json::json!({})), &extract);
+        let quiet = serde_json::json!({"count": 3, "checkpoint_path": ck_s, "checkpoint_every": 1000});
+        let mut done = 0;
+        for _ in 0..2 {
+            done = chunk(quiet.clone())["done"].as_u64().unwrap();
+        }
+        assert!(!ck.exists(), "nothing saved yet");
+        let v = chunk(serde_json::json!({"checkpoint_now": true, "checkpoint_path": ck_s}));
+        assert_eq!(v["checkpointed"], true);
+        assert_eq!(v["done"].as_u64().unwrap(), done, "saving computed nothing");
+        *SESSION.lock().unwrap() = None;
+        open_session(&study_cfg(&radii, 0, serde_json::json!({})), &extract);
+        let v = chunk(quiet.clone());
+        assert_eq!(v["resumed"], true);
+        let payload = finish(quiet);
+        open_session(&study_cfg(&radii, 0, serde_json::json!({})), &extract);
+        assert_eq!(payload, finish(serde_json::json!({"count": 3})));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The finished analysis is saved too, so an app killed between the last
+    /// chunk and normalisation recovers it without recomputing anything.
+    #[test]
+    fn a_finished_analysis_survives_until_its_results_are_written() {
+        let _guard = PIPELINE.lock().unwrap_or_else(|e| e.into_inner());
+        let extract = fixture("irregular");
+        let radii = [100.0, 250.0, 400.0];
+        let dir = tmp_dir("ckpt_final");
+        let ck = dir.join("analysis.ckpt");
+        let opts = serde_json::json!({"count": 50, "checkpoint_path": ck.to_str().unwrap()});
+        open_session(&study_cfg(&radii, 0, serde_json::json!({})), &extract);
+        let expected = finish(opts.clone());
+        assert!(ck.exists(), "the finish line is saved");
+        open_session(&study_cfg(&radii, 2, serde_json::json!({})), &extract);
+        let v = chunk(opts.clone());
+        assert_eq!(v["resumed"], true);
+        assert_eq!(v["complete"], true, "nothing left to compute");
+        let p = stage_normalize("{}").unwrap();
+        *SESSION.lock().unwrap() = None;
+        assert_eq!(p, expected);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The app reads the checkpoint header to show "Interrupted — 32% done".
+    /// This pins the layout to a committed fixture that the app's own test
+    /// reads (app/test/study_store_test.dart), so the two cannot drift.
+    /// Regenerate deliberately with SS_WRITE_FIXTURES=1.
+    #[test]
+    fn checkpoint_v3_layout_matches_the_app_fixture() {
+        let radii = [400.0, f64::INFINITY];
+        let key = CkptKey {
+            n: 3,
+            no: 3,
+            graph_fp: 0x0123_4567_89AB_CDEF,
+            origins_fp: 0xFEDC_BA98_7654_3210,
+            choice_sample: 1.0,
+            choice_seed: 0x5EED_1234,
+            radii: &radii,
+        };
+        let acc = ss_core::analyze::Acc {
+            nc: vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            td: vec![0.5, 1.5, 2.5, 3.5, 4.5, 5.5],
+            ch: vec![0.0, 2.0, 0.0, 4.0, 0.0, 6.0],
+        };
+        let dir = tmp_dir("ckpt_layout");
+        let p = dir.join("x.ckpt");
+        checkpoint_write(p.to_str().unwrap(), &key, &[3, 1], &acc).unwrap();
+        let bytes = std::fs::read(&p).unwrap();
+        let fx = concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/test/fixtures/ckpt_v3.bin");
+        if std::env::var("SS_WRITE_FIXTURES").is_ok() {
+            std::fs::write(fx, &bytes).unwrap();
+        }
+        assert_eq!(
+            bytes,
+            std::fs::read(fx).expect("fixture missing: run once with SS_WRITE_FIXTURES=1"),
+            "checkpoint layout changed: update lib/study_store.dart, then regenerate"
+        );
+        // and it reads back as itself
+        let (done, back) = checkpoint_read(p.to_str().unwrap(), &key).ok().unwrap();
+        assert_eq!(done, vec![3, 1]);
+        assert_eq!(back.ch, acc.ch);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
