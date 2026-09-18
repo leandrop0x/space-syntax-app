@@ -36,8 +36,36 @@ echo "== embed engine + provisioning, sign with Developer ID"
 IDENTITY="Developer ID Application: LEANDRO NICHOLAS POCO (34HB2Y7F9A)"
 mkdir -p "$APP/Contents/Frameworks"
 cp "$ROOT/$DYLIB" "$APP/Contents/Frameworks/"
-cp "$ROOT/app/macos/Runner/SpaceSyntaxApp_DeveloperID.provisionprofile" \
-   "$APP/Contents/embedded.provisionprofile"
+PROFILE="$ROOT/app/macos/Runner/SpaceSyntaxApp_DeveloperID.provisionprofile"
+cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
+
+# Ship gate: the signing cert must be one the embedded profile actually
+# lists, or AMFI refuses the app at launch with "No matching profile found"
+# (amfid -413) — silently as far as codesign, notarization and spctl are
+# concerned, since none of them check this; only AMFI does, and only at
+# launch. This is the exact failure a build-3 install hit on 2026-09-18: the
+# profile named only the Air's cert, so this Mac's own Developer ID
+# signature (issued by the same team, same app, same everything else) still
+# would not run here. Regenerate with
+# `tools/asc-api.py make-profile-macos "SpaceSyntaxApp Developer ID" <path>`
+# if this fails.
+SIGN_SHA1=$(security find-identity -v -p codesigning | grep "$IDENTITY" | awk '{print $2}')
+[ -n "$SIGN_SHA1" ] || { echo "GATE FAILED: no '$IDENTITY' identity in the keychain"; exit 1; }
+MATCH=$(python3 - "$PROFILE" "$SIGN_SHA1" <<'PYEOF'
+import hashlib, plistlib, subprocess, sys
+profile, sign_sha1 = sys.argv[1], sys.argv[2].upper()
+xml = subprocess.run(["security", "cms", "-D", "-i", profile], capture_output=True, check=True).stdout
+p = plistlib.loads(xml)
+found = [hashlib.sha1(c).hexdigest().upper() for c in p.get("DeveloperCertificates", [])]
+print("yes" if sign_sha1 in found else "no")
+PYEOF
+)
+[ "$MATCH" = "yes" ] || {
+  echo "GATE FAILED: signing identity $SIGN_SHA1 is not in $PROFILE's DeveloperCertificates"
+  echo "  regenerate: tools/asc-api.py make-profile-macos \"SpaceSyntaxApp Developer ID\" \"$PROFILE\""
+  exit 1
+}
+echo "   gate: signing cert $SIGN_SHA1 is in the embedded profile"
 # concrete entitlements: codesign does no variable substitution, so the
 # xcconfig-style $(...) forms in Runner/*.entitlements cannot be used here
 ENT=$(mktemp).plist
@@ -73,5 +101,8 @@ rm -f "$ENT"
 
 echo "== verify"
 codesign -dv "$APP" 2>&1 | grep -E '^Identifier|^Signature'
+codesign --verify --strict --deep "$APP" && echo "   codesign --verify --strict: OK"
 V=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")
 echo "   SpaceSyntaxApp.app build $V ready: app/$APP"
+echo "   (a signature passing this gate has not been proven to LAUNCH — that"
+echo "    needs an actual install + open + log show check; see HANDOFF §0a)"

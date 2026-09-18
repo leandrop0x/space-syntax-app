@@ -24,7 +24,7 @@ Eleven builds shipped on 22–23 August (14–24). Builds 12 and 13 never reache
 TestFlight — 12 was blocked on a locked machine, 13 was rejected for a stale
 version number.
 
-### 2026-09-18 (later still) — BUILD 3 cut, installed ad hoc, click-through done — Developer ID signing still broken
+### 2026-09-18 (later still) — BUILD 3 cut, click-through done, Developer ID signing FIXED (root cause: the profile, not the entitlements)
 
 Architect-Auditor reviewed and approved the §2 engine diff (fingerprints
 only, traversal untouched) before this. Ship gate: engine 42 tests green,
@@ -44,16 +44,48 @@ stapled, `spctl` accepts it) — but the app still would not launch:
 at all (nothing runs long enough to crash). Re-signing with the
 entitlement corrected to match the profile exactly (wildcard
 `ubiquity-kvstore-identifier` instead of the specific one) did not fix it
-either, re-notarized and cleanly re-tested. **This needs the Apple
-Developer Portal looked at directly** — the provisioning profile itself is
-the remaining suspect, not the entitlement text. The SSapp
-Architect-Auditor session ad-hoc signed the build in the meantime (plain
-`codesign --sign -`, the four `com.apple.security.*` entitlements only, no
-team/App-ID/iCloud entitlements at all) and that launches fine — matching
-how build 2 also ran (HANDOFF's earlier note: "ad-hoc signed, owner
-approved"). **Local Mac testing has no iCloud pin/correction sync until
-the Developer ID problem is actually solved** — ad-hoc is a stopgap for
-today's click-through, not a fix.
+either, re-notarized and cleanly re-tested. The SSapp Architect-Auditor
+session ad-hoc signed the build in the meantime (plain `codesign --sign -`,
+the four `com.apple.security.*` entitlements only, no team/App-ID/iCloud
+entitlements at all) and that launches fine — matching how build 2 also
+ran (HANDOFF's earlier note: "ad-hoc signed, owner approved") — and did
+the click-through below on that stopgap while the Architect diagnosed the
+real cause in parallel.
+
+**Root cause, found by the Architect: `amfid -413 "No matching profile
+found"`.** `tools/build-macos.sh` signs with THIS Mac's own Developer ID
+certificate (legacy type, SHA-1 `99E98A81…`, serial `69A94E2B2CA8327C` —
+see `ref-signing-identities` memory) but
+`app/macos/Runner/SpaceSyntaxApp_DeveloperID.provisionprofile` listed only
+the Air's G2 certificate (serial `54C2C87DE6AF512BA09C344CD003CD00`).
+Every check that ran before this one — `codesign --verify`, notarization,
+`spctl` — passed, because none of them check the signing certificate
+against the embedded profile's own list; only AMFI does, and only at
+process launch, which is why it looked like a deeper, unexplained failure
+for two full re-notarization cycles. **Fixed**: `tools/asc-api.py` gained
+`make-profile-macos NAME PATH`, which regenerates the MAC_APP_DIRECT
+profile with EVERY `DEVELOPER_ID_APPLICATION*` certificate on the account
+(all three — this Mac's, the Air's G2, and the one whose key memory says
+is lost, which costs nothing to include and saves doing this again if that
+machine is ever found) rather than whichever one happened to be current
+when the profile was last made, and saves the raw profile straight into
+the repo path (a MAC_APP_DIRECT profile is not device-scoped, so there is
+nowhere else it needs to go). Ran it; the new profile carries all three
+SHA-1s, `99E98A81…` among them. `tools/build-macos.sh` now has a ship-gate
+step for exactly this: before signing, it reads the local keychain's
+Developer ID SHA-1 and the embedded profile's `DeveloperCertificates`,
+and refuses to proceed if the former is not in the latter — so if this
+ever drifts again (a fourth machine, a revoked cert) the build fails
+loudly with the regenerate command printed, instead of shipping something
+that only fails at the analyst's own launch. **Verified for real, not
+just gated**: rebuilt, `codesign --verify --strict --deep` passed,
+installed over the ad-hoc build, launched — stayed up, `log show` against
+`amfid` in that window shows nothing, Studies screen rendered. **iCloud
+sync also came alive for the first time on this Mac** (a side effect of
+now HOLDING a real, profile-backed identity+entitlement rather than a
+guess): the Library went from 2 studies to 16, pulling in pins from the
+owner's other devices — a good sign, not a bug, and nothing was clicked
+into once real data appeared.
 
 **Click-through, on the ad-hoc build, against the owner's real London and
 Manila studies**: Studies list renders both correctly; opening London
@@ -95,8 +127,9 @@ even a few seconds old is not a bound on where the window still is.
 
 **Not done from build 3**: TestFlight (phone engine libraries need
 rebuilding first, and that needs its own approval — next). §8 remains
-unmeasured on a real device. The Developer ID/notarization launch failure
-is unresolved; ad-hoc is what is actually installed right now.
+unmeasured on a real device. The Developer ID signing/profile problem
+above is now fixed and verified, and the properly-signed build (with
+working iCloud sync) is what is actually installed as of this entry.
 
 ### 2026-09-18 (evening) — RESUME, NAMES, NAVIGATION (read before touching the pipeline or a checkpoint)
 

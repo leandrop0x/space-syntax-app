@@ -5,6 +5,11 @@
     tools/asc-api.py enable-icloud        # add the iCloud capability
     tools/asc-api.py disable-icloud       # take it away again
     tools/asc-api.py make-profile NAME    # regenerate the App Store profile
+    tools/asc-api.py make-profile-macos NAME PATH
+                                           # regenerate the Developer ID (MAC_APP_DIRECT)
+                                           # profile with every Developer ID Application
+                                           # cert on the account, and save it to PATH
+                                           # (e.g. app/macos/Runner/*.provisionprofile)
     tools/asc-api.py install NAME         # download a profile and install it
 
 Exists so signing changes are scripted and reversible rather than a GUI ritual.
@@ -161,6 +166,49 @@ def make_profile(name):
     sys.exit(0 if st in (200, 201) else 1)
 
 
+def make_macos_profile(name, path):
+    """Regenerate a MAC_APP_DIRECT (Developer ID) profile with EVERY Developer
+    ID Application cert on the account — not just whichever machine's cert
+    happened to be current when the profile was last made. A profile that
+    lists only one machine's cert makes every OTHER machine's signature fail
+    AMFI's "No matching profile found" at launch (amfid -413), silently:
+    codesign, notarization and spctl all accept it, because none of them
+    check the signing cert against the profile's list — only AMFI does, at
+    launch. Saves the new profile's raw content straight to [path] (the repo
+    copy), not Xcode's UserData folder — a Developer ID / MAC_APP_DIRECT
+    profile is not device-scoped, so there is nothing else to route it through.
+    """
+    bid = bundle_id()
+    st, certs = call("GET", "certificates?limit=50")
+    dev_id = [c["id"] for c in certs.get("data", [])
+              if c["attributes"].get("certificateType", "").startswith("DEVELOPER_ID_APPLICATION")]
+    if not dev_id:
+        sys.exit("no Developer ID Application certificate on the account")
+    print(f"including {len(dev_id)} Developer ID Application certificate(s): {dev_id}")
+    st, profs = call("GET", "profiles?limit=100")
+    for p in profs.get("data", []):
+        if p["attributes"].get("name") == name:
+            call("DELETE", f"profiles/{p['id']}")
+            print(f"removed the previous profile named {name!r}")
+    st, b = call("POST", "profiles", {
+        "data": {
+            "type": "profiles",
+            "attributes": {"name": name, "profileType": "MAC_APP_DIRECT"},
+            "relationships": {
+                "bundleId": {"data": {"type": "bundleIds", "id": bid}},
+                "certificates": {"data": [{"type": "certificates", "id": c}
+                                          for c in dev_id]},
+            },
+        }
+    })
+    if st not in (200, 201):
+        sys.exit(f"create profile: HTTP {st}  {errmsg(b)}")
+    content = base64.b64decode(b["data"]["attributes"]["profileContent"])
+    with open(path, "wb") as f:
+        f.write(content)
+    print(f"create profile: HTTP {st} -> wrote {path}")
+
+
 def install(name):
     st, profs = call("GET", "profiles?limit=100")
     hit = next((p for p in profs.get("data", [])
@@ -185,6 +233,8 @@ elif cmd == "disable-icloud":
     set_icloud(False)
 elif cmd == "make-profile":
     make_profile(sys.argv[2])
+elif cmd == "make-profile-macos":
+    make_macos_profile(sys.argv[2], sys.argv[3])
 elif cmd == "install":
     install(sys.argv[2])
 else:
