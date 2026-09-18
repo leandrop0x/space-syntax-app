@@ -407,6 +407,75 @@ intermediate's date), a G2 (to 2031) must come from the developer portal; the
 ASC API refuses Developer ID creation without Account Holder, so
 `asc-make-cert.py developer-id` cannot work. The Air holds the G2.
 
+### 2026-09-18 (night, later) — BUILD 38 on TestFlight (pooled engine + SSC3 reach a phone for the first time), the sidecar race, and a notarized Mac DMG
+
+The Paris study ("Avenue du Général de Gaulle area — Avenue de Friedland ·
+Avenue de Wagram", R5000, started 19:29) finished on its own at 19:56,
+untouched throughout — nothing above was built or installed until it showed
+`status: complete`.
+
+**A real flaky-test root cause, fixed**: `buildStudySidecars` (thumbnail +
+atlas rebuild, four call sites — the normalize step in pipeline.dart, and
+add/remove/recompute in rerun.dart) fires `unawaited` after every completed
+run and nothing ever joined it. Its first read of `engine_out.json` sat
+outside any try/catch, so a study folder deleted mid-read (exactly what a
+test's `tearDown` does, and exactly what an export or a delete right after a
+finish could do in the real app) threw uncaught in the isolate — worse under
+load, since the isolate takes longer to spin up, giving the delete more time
+to win the race. Fixed: the isolate body is fully guarded (a vanished folder
+is now just "no sidecar," same as the cases already handled there), and
+`StudyRun.releaseIdle()` — which already runs before anything that starts a
+new network operation or hands off the engine — now waits for any sidecar
+writes still in flight. `flutter analyze` clean; full suite 10/10 clean under
+real load (64/7, unchanged); engine 42/42. Commit 88dd25d.
+
+**BUILD 38 UPLOADED TO TESTFLIGHT, owner-approved.** First phone build
+carrying: pooled engine working sets (10.3→2.5 GB peak on the same
+computation — this matters far more at the phone's ~3 GB budget than on the
+Mac), SSC3 checkpoints (C1 fixed), one-tap resume, names, navigation, frames,
+JPEG/PNG export, add-radii/remove-radii/move-pin, P19's partial-region-cover
+fix, and the §8 iOS background-leg plumbing (compiled and shipped, still not
+measured on a device — see the new protocol doc below). Ship gate: engine
+42/42, symbols 9/9 (source vs. Release.xcconfig, and in the shipped binary),
+CFBundleVersion 38 everywhere (pubspec/archive/IPA), iCloud entitlement
+present (`ubiquity-kvstore-identifier`), `UIBackgroundModes: processing` +
+`BGTaskSchedulerPermittedIdentifiers` present. **Android stays on 37** — its
+engine library has not been rebuilt with the pooled-engine/SSC3 changes.
+
+**Notarized Mac DMG, built, installed, and PROVEN to launch clean** — not
+just gated. `tools/notarize-macos.sh` is new: build-macos.sh's sign+gate,
+then notarize the app, staple it, build the DMG, sign/notarize/staple the DMG
+itself too (a downloaded DMG carries its own quarantine flag, checked
+separately from the app inside it — stapling only the app leaves the disk
+image itself flagged until opened once online), verify both with
+`stapler validate` + `spctl -a -vv`, print the sha256. Run twice tonight —
+once by hand, once as the script — both produced an `accepted` /
+`Notarized Developer ID` result at both levels. Installed the DMG's app over
+the build-3 install (idle at the time — Paris had already finished),
+launched it, and proved it for real: process stayed up, `log show --predicate
+'process == "amfid"'` over the install+launch window showed **241 lines, 0**
+containing 413/error/denied/reject/fail; `SyncedDefaults` logged
+`kvs/register` → `kvs/synchronize` → `kvs/get-change-token` →
+`kvs/save-change-token` → `kvs/cloud-sync` cleanly on launch (iCloud KVS sync
+alive); all 16 studies present, untouched by the reinstall (the container is
+separate from the app bundle). Output:
+`app/build/macos/SpaceSyntaxApp-38.dmg`. **Not published anywhere** — hosting
+(proposed: a release on the public ss-extracts repo, tag `mac-38`) needs
+owner approval first.
+
+**`docs/background-processing-protocol-2026-09-18.md`** is a one-page,
+plain-language protocol for measuring §8 on the owner's own iPhone and iPad
+with build 38: two studies (~30k and ~200k segments), background (never
+force-quit) and watch the system's own Dynamic Island/Lock Screen progress
+indicator plus the Studies list's own state line, repeat once with the
+device genuinely locked (Apple's own confirmed bug: a locked device pauses
+the task rather than continuing it — FB19916760, referenced above). Honestly
+flagged: build 38 keeps no separate log of leg boundaries — what's on screen
+*is* the record for this first pass. A finer-grained log (exact leg
+start/stop times, expiry reasons) is possible but is its own small addition
+and its own TestFlight build; not done, pending the owner seeing these first
+results and deciding whether it's worth it.
+
 ### AUDIT 2026-08-29 — read `docs/audit-2026-08-29.md` (+ PDF) before scaling further
 
 Full codebase audit for the largest-network goal. The numbers are right and the
