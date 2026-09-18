@@ -44,6 +44,11 @@ class PinScreen extends StatefulWidget {
   /// a downloaded region to frame the map on, so the pin is dropped inside
   /// it by eye rather than by typing coordinates (from the Regions page)
   final String? initialRegionId;
+
+  /// The standard radius chips, public because §2's Add radii sheet
+  /// (results_screen.dart) offers the same set for a finished study.
+  static const allRadii = [400.0, 800.0, 1200.0, 1500.0, 2000.0, 2500.0, 3000.0, 4000.0, 5000.0, 10000.0];
+
   const PinScreen({
     super.key,
     this.initialLat,
@@ -94,7 +99,7 @@ class _PinScreenState extends State<PinScreen> {
     if (widget.initialRadii != null && widget.initialRadii!.isNotEmpty) {
       radiiSel
         ..clear()
-        ..addAll(widget.initialRadii!.where(allRadii.contains));
+        ..addAll(widget.initialRadii!.where(PinScreen.allRadii.contains));
     }
     if (widget.initialIncludePrivate != null) {
       includePrivate = widget.initialIncludePrivate!;
@@ -154,9 +159,8 @@ class _PinScreenState extends State<PinScreen> {
       });
     });
   }
-  static const allRadii = [400.0, 800.0, 1200.0, 1500.0, 2000.0, 2500.0, 3000.0, 4000.0, 5000.0, 10000.0];
   final Set<double> radiiSel = {400.0, 800.0, 1200.0, 1500.0, 2000.0};
-  List<double> get radii => allRadii.where(radiiSel.contains).toList();
+  List<double> get radii => PinScreen.allRadii.where(radiiSel.contains).toList();
   double get rmax => radii.isEmpty ? 0 : radii.reduce((a, b) => a > b ? a : b);
   // Derived per practice rule: map = 2 x Rmax; results valid within Rmax.
   double get studyM => rmax;
@@ -666,7 +670,7 @@ class _PinScreenState extends State<PinScreen> {
             style: TextStyle(fontSize: 13, color: _dim)),
         const SizedBox(height: 10),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final r in allRadii)
+          for (final r in PinScreen.allRadii)
             _chip(
                 r >= 1000
                     ? '${(r / 1000).toStringAsFixed(r % 1000 == 0 ? 0 : 1)}km'

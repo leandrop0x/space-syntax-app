@@ -11,8 +11,10 @@ import 'package:flutter/material.dart';
 
 import '../device_budget.dart';
 import '../mercator.dart' as merc;
+import '../move_pin.dart';
 import '../paths.dart';
 import '../pipeline.dart';
+import '../rerun.dart';
 import '../study_store.dart';
 import '../tiles.dart';
 import 'inspector_screen.dart';
@@ -338,15 +340,81 @@ class _PipelineScreenState extends State<PipelineScreen> {
               gates: run.gates,
               canRoute: true,
               studyM: run.params.studyM,
-              onRerun: (g, onProgress) async {
-                run.onGatesSaved?.call(g);
-                final p = run.params;
-                await runFullPipeline(p, run.extractPath ?? '${p.docs}/extract.json', g,
-                    onProgress: onProgress);
-                saveStudy(p, g, null);
-                unawaited(buildStudySidecars(p.studyDir));
-                return parseStudyFileBg('${p.studyDir}/engine_out.json', p.lat, p.lon);
-              },
+              onReRun: (req, onProgress) =>
+                  handleRerun(run.studyDir, run.params.docs, req, onProgress: onProgress),
+              onMovePin: _movePin,
+            )));
+  }
+
+  /// §2's Move pin: a new pin, then a full re-run, name/radii/settings
+  /// carried verbatim and gates/edits carried where the new map still
+  /// covers them (move_pin.dart). Coordinates only, not a map — dragging a
+  /// pin visually is what the ordinary pin screen is for, and that is
+  /// exactly where this hands off to once the new study exists.
+  Future<void> _movePin() async {
+    final latCtl = TextEditingController(text: run.params.lat.toStringAsFixed(4));
+    final lonCtl = TextEditingController(text: run.params.lon.toStringAsFixed(4));
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text('Move pin', style: TextStyle(color: _text, fontSize: 17)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text(
+              'Where does the study move to? West and south are negative.',
+              style: TextStyle(color: _dim, fontSize: 12.5)),
+          const SizedBox(height: 12),
+          TextField(
+              controller: latCtl,
+              style: const TextStyle(color: _text),
+              decoration: const InputDecoration(labelText: 'Latitude')),
+          TextField(
+              controller: lonCtl,
+              style: const TextStyle(color: _text),
+              decoration: const InputDecoration(labelText: 'Longitude')),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel', style: TextStyle(color: _dim))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Next', style: TextStyle(color: _text))),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+    final newLat = double.tryParse(latCtl.text.trim());
+    final newLon = double.tryParse(lonCtl.text.trim());
+    if (newLat == null || newLon == null) return;
+
+    final plan = planMovedStudy(run.params.docs, run.studyDir, newLat, newLon);
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text('New study', style: TextStyle(color: _text, fontSize: 17)),
+        content: Text(plan.summary, style: const TextStyle(color: _dim, fontSize: 13)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel', style: TextStyle(color: _dim))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Create', style: TextStyle(color: _text))),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    applyMovedStudyPlan(plan);
+    Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => PinScreen(
+              initialLat: newLat,
+              initialLon: newLon,
+              initialRadii: plan.radii,
+              initialIncludePrivate: plan.includePrivate,
+              initialName: plan.suggestedName.isEmpty ? null : plan.suggestedName,
             )));
   }
 

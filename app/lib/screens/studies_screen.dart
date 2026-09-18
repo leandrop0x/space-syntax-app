@@ -8,8 +8,9 @@ import 'dart:io';
 import '../paths.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../device_budget.dart';
+import '../move_pin.dart';
 import '../pipeline.dart';
+import '../rerun.dart';
 import '../study_store.dart';
 import '../thumbnail.dart';
 import '../cloud_sync.dart';
@@ -214,14 +215,6 @@ class _StudiesScreenState extends State<StudiesScreen> {
       }
     }
     _backfilling = false;
-  }
-
-  /// (radii per pass, worker cap) for a re-run of a saved study.
-  static (int, int) _rerunPlan(List<double> radii, DeviceBudget budget) {
-    final segs = estimateSegmentsForRadius(
-        2.0 * radii.reduce((a, b) => a > b ? a : b));
-    final per = radiiPerPassFor(segs, radii.length + 1, budget);
-    return (per, workerCapFor(segs, per, budget));
   }
 
   /// True when atlas.bin exists AND carries the current format version.
@@ -519,28 +512,80 @@ class _StudiesScreenState extends State<StudiesScreen> {
                     docs: _docs,
                   ),
                   const []),
-              onRerun: (gates, onProgress) async {
-                final radii =
-                    e.radii.isEmpty ? [400.0, 800.0, 1200.0, 2000.0] : e.radii;
-                final budget = await DeviceBudget.read();
-                final p = StudyParams(
-                  lat: e.lat,
-                  lon: e.lon,
-                  studyM: e.studyM,
-                  radii: radii,
-                  includePrivate: e.includePrivate,
-                  docs: _docs,
-                  radiiPerPass: _rerunPlan(radii, budget).$1,
-                  maxThreads: _rerunPlan(radii, budget).$2,
-                );
-                final extract = '$_docs/extract.json';
-                // the engine streams engine_out.json into the study folder
-                // itself; nothing metropolitan-sized passes through Dart
-                await runFullPipeline(p, extract, gates, onProgress: onProgress);
-                // recomputed by the current engine — clear any re-run notice
-                stampEngineBuild(e.dir);
-                return parseStudyFileBg(path, e.lat, e.lon);
-              },
+              onReRun: (req, onProgress) =>
+                  handleRerun(e.dir, _docs, req, onProgress: onProgress),
+              onMovePin: () => _movePin(e),
+            )));
+  }
+
+  /// §2's Move pin: a new pin, then a full re-run — see the matching method
+  /// in pipeline_screen.dart, which this mirrors for a study opened straight
+  /// from the Library rather than from a live StudyRun.
+  Future<void> _movePin(StudyEntry e) async {
+    final latCtl = TextEditingController(text: e.lat.toStringAsFixed(4));
+    final lonCtl = TextEditingController(text: e.lon.toStringAsFixed(4));
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text('Move pin', style: TextStyle(color: _text, fontSize: 17)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text(
+              'Where does the study move to? West and south are negative.',
+              style: TextStyle(color: _dim, fontSize: 12.5)),
+          const SizedBox(height: 12),
+          TextField(
+              controller: latCtl,
+              style: const TextStyle(color: _text),
+              decoration: const InputDecoration(labelText: 'Latitude')),
+          TextField(
+              controller: lonCtl,
+              style: const TextStyle(color: _text),
+              decoration: const InputDecoration(labelText: 'Longitude')),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel', style: TextStyle(color: _dim))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Next', style: TextStyle(color: _text))),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+    final newLat = double.tryParse(latCtl.text.trim());
+    final newLon = double.tryParse(lonCtl.text.trim());
+    if (newLat == null || newLon == null) return;
+
+    final plan = planMovedStudy(_docs, e.dir, newLat, newLon);
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text('New study', style: TextStyle(color: _text, fontSize: 17)),
+        content: Text(plan.summary, style: const TextStyle(color: _dim, fontSize: 13)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel', style: TextStyle(color: _dim))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Create', style: TextStyle(color: _text))),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    applyMovedStudyPlan(plan);
+    if (mounted) setState(() {});
+    Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => PinScreen(
+              initialLat: newLat,
+              initialLon: newLon,
+              initialRadii: plan.radii,
+              initialIncludePrivate: plan.includePrivate,
+              initialName: plan.suggestedName.isEmpty ? null : plan.suggestedName,
             )));
   }
 

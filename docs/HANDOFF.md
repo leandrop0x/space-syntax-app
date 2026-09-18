@@ -110,6 +110,91 @@ are checked to mean the same thing, not just to both return *something*).
 `flutter analyze` clean; full `flutter test` 41 pass / 7 skip (fixtures
 still absent — unchanged from before this entry).
 
+### 2026-09-18 (night) — §2: add radii exactly, move the pin, and the dead `_rerun` is gone
+
+The re-run sheet from `docs/ux-round-2026-09-18.md` §2, in the tree; punchlist
+P15 says what and why. Traversal untouched (analyze.rs, unedited); no new FFI
+symbol; ship gate unchanged.
+
+- **The engine now hands back its own identity.** `graph_fingerprint`/
+  `origins_fingerprint` already existed (SSC3's own resume guard) but were
+  never exposed past the checkpoint file. They now ride along as
+  `"graph_fp"`/`"origins_fp"` hex strings in `stage_analyze_chunk`'s
+  response, `stage_normalize`'s header (so engine_out.json carries them),
+  and `write_results_bin`'s trailer (so results.bin does too) — added to
+  five call sites in ss-ffi, all additive JSON fields, nothing else changed.
+  `saveStudy` (pipeline.dart) now records them into every study's
+  `meta.json` at completion.
+- **Add radii, exact.** `lib/rerun.dart:addRadii` runs a FRESH session for
+  ONLY the requested radii (never Rn again — the study already has it, and
+  Rn is 71–91% of the bill at scale), checks its `graph_fp`/`origins_fp`
+  against the study's own, and — only on a match — unions the two
+  already-finalised results into the study (`lib/radii_merge.dart`,
+  `lib/results_bin_io.dart`): every OLD value is copied byte for byte off
+  disk, never recomputed, so there is no rounding-composition risk (results
+  round CH/TD but NACH/NAIN are derived from the unrounded sums at write
+  time — copying the ALREADY-WRITTEN values sidesteps that pitfall
+  entirely rather than working around it). A radius bigger than the
+  study's own largest is refused before anything computes — it needs a
+  bigger map (2×Rmax fetch rule), which changes every choice value, so
+  that is Move pin's job, not Add radii's (`radiusFitsExistingMap`).
+  `writeMergedStudy` rewrites BOTH results.bin and engine_out.json, because
+  `buildStudySidecars` (the atlas/thumbnail rebuild) reads engine_out.json
+  only, never results.bin — leaving it stale would have made the atlas
+  silently ignore whatever was just added.
+- **Remove radii**: `lib/rerun.dart:removeRadiiFromStudy` drops columns via
+  the same writer. No engine call.
+- **Move pin is a full re-run** (`lib/move_pin.dart`): a new studyId at the
+  new pin, `derived_from` linking it to the old one, name/radii/study_m/
+  private-roads carried verbatim, edits carried only where BOTH their
+  endpoints still fall inside the new map's fetch circle (a plain distance
+  test — `_withinNewMap`), the rest counted and dropped, never silently.
+  Gates are NOT written per-study here: they are one app-wide list
+  (`gates.json`) already applied to whatever a study's map reaches, so
+  "carrying" them would be fabricating a `meta['gate_list']` before any run
+  — the plan only COUNTS how many still fall inside, for the one-sentence
+  summary, and `meta['gate_list']` fills in normally once the moved study
+  actually runs. The new study is written with `from_cloud: true` (no
+  results yet) so the Library shows "tap to run" — the same field an
+  arrived-from-another-device pin already uses (`study_store.dart`'s
+  `readStudy`); there is no separate "pending" status to invent.
+- **`_rerun` in results_screen.dart is gone** — it was never wired to
+  anything (confirmed by the analyzer's `unused_element` and a grep for
+  every call site). Replaced by a real "Re-run…" bottom sheet
+  (`ResultsScreen.onReRun`/`onMovePin`, a `RerunRequest` sealed class) on
+  both the results screen and the Library's long-press menu, both driving
+  the same `lib/rerun.dart:handleRerun` dispatcher — one implementation
+  instead of the two near-duplicate `runFullPipeline` call sites that used
+  to live in `pipeline_screen.dart` and `studies_screen.dart`.
+- **Tests, in order of what they prove**: `add_radii_from_independent_
+  sessions_matches_one_shot` (ss-ffi) proves the numerical guarantee
+  add-radii depends on — two fresh, INDEPENDENT session opens (not a
+  resume) of disjoint radii sets union to bit-for-bit what one session
+  computing them together would store — modelled on
+  `resume_under_any_grouping_matches_single_pass`; mutation-tested (asking
+  the "added" session for the wrong radius fails it with a clear diff,
+  confirmed then reverted). `results_bin_io_test.dart` (5) and
+  `radii_merge_test.dart` (7) prove the Dart read/write/union/drop logic
+  structurally, including NaN (an unrun origin under sampling) surviving
+  the round trip and serialising as JSON `null`, never a number. `add_radii
+  _test.dart` proves the WHOLE app path end to end against the real engine
+  (fixtures-irregular.json) — a study run with radii A, extended with B via
+  `addRadii`, matches a one-shot A∪B run field for field; mutation-tested
+  (perturbing the merge's added values fails it, confirmed then reverted).
+  `move_pin_test.dart` (4) proves the carry/drop geometry and that a moved
+  study reads back as `StudyStatus.fromCloud`. `flutter analyze` clean;
+  `flutter test` 58 pass / 7 skip (same fixture gaps as before); engine 42
+  tests (29 ss-core + 13 ss-ffi).
+- **Not done**: Normalisation-only (re-deriving NACH/NAIN from a study's
+  raw accumulator without a full re-run) needs the finish-line checkpoint
+  kept as a permanent sidecar instead of deleted after normalisation — a
+  separate, smaller change, left for whoever picks up the rest of §2's
+  sheet. The Re-run sheet does not offer it yet.
+- **The London run finished on its own, 16:33–16:58, 5 km study radius,
+  radii to 5000 — not 10 km/R10k as earlier assumed.** `status: complete`,
+  all sidecars written, nothing interrupted. Not touched at any point this
+  session (checked repeatedly with `pgrep`/`lsof`/file reads only).
+
 ### 2026-09-18 — THE MEMORY STUDY: it was one fold (read before touching analyze.rs)
 
 The Mac app reached 10–19 GB on a 246,398-segment × 11-radius study and got

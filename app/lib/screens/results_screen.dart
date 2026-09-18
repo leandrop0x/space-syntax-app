@@ -16,6 +16,8 @@ import '../study_store.dart' show exportLabel, readStudyMeta;
 import '../frames.dart';
 import '../sheet.dart';
 import '../study_names.dart' show NamedLine, suggestStudyName;
+import '../rerun.dart';
+import 'pin_screen.dart' show PinScreen;
 import 'dart:typed_data';
 import 'package:file_selector/file_selector.dart';
 import 'package:share_plus/share_plus.dart';
@@ -55,8 +57,18 @@ class ResultsScreen extends StatefulWidget {
   /// what the analyst calls this study (P11); null or empty when unnamed
   final String? studyName;
   final List<Map<String, double>> gates;
-  final Future<StudyResults> Function(List<Map<String, double>> gates,
-      void Function(int done, int total) onProgress)? onRerun;
+
+  /// §2's Re-run… sheet: add radii exactly, drop radii, or recompute
+  /// everything. Null when there is nowhere to write the result back to
+  /// (e.g. a read-only preview) — the sheet button does not appear then.
+  final Future<StudyResults> Function(
+      RerunRequest req, void Function(int done, int total) onProgress)? onReRun;
+
+  /// §2's Move pin: a full re-run over a new map, inheriting this study's
+  /// name, radii, settings, gates and edits into a new linked study. Null
+  /// hides the sheet entry the same way onReRun does.
+  final VoidCallback? onMovePin;
+
   /// engine session is alive, so least-angle routes can be traced (§8.5)
   final bool canRoute;
 
@@ -75,7 +87,8 @@ class ResultsScreen extends StatefulWidget {
       required this.place,
       this.studyName,
       this.gates = const [],
-      this.onRerun,
+      this.onReRun,
+      this.onMovePin,
       this.canRoute = false,
       this.onPrepareRoute,
       this.studyM});
@@ -535,15 +548,141 @@ class _ResultsScreenState extends State<ResultsScreen>
         ),
       );
 
-  Future<void> _rerun() async {
-    if (widget.onRerun == null) return;
+  /// §2's Re-run… sheet: what to do to an already-finished study. The
+  /// top-level choice, then (for add/remove) a second sheet to pick which
+  /// radii, mirroring _frameMenu's two-step idiom.
+  Future<void> _showRerunSheet() async {
+    if (widget.onReRun == null && widget.onMovePin == null) return;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: _surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 8),
+          const ListTile(
+            title: Text('Re-run…', style: TextStyle(color: _text, fontWeight: FontWeight.w600)),
+          ),
+          if (widget.onReRun != null) ...[
+            ListTile(
+              leading: const Icon(Icons.add_circle_outline, color: _text),
+              title: const Text('Add radii…', style: TextStyle(color: _text)),
+              subtitle: const Text('Exact — costs only the new radii',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () => Navigator.pop(ctx, 'add'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.remove_circle_outline, color: _text),
+              title: const Text('Remove radii…', style: TextStyle(color: _text)),
+              subtitle: const Text('No compute — just fewer columns',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () => Navigator.pop(ctx, 'remove'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.refresh, color: _text),
+              title: const Text('Recompute all', style: TextStyle(color: _text)),
+              subtitle: const Text('Whole study, current settings',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () => Navigator.pop(ctx, 'recompute'),
+            ),
+          ],
+          if (widget.onMovePin != null)
+            ListTile(
+              leading: const Icon(Icons.pin_drop_outlined, color: _text),
+              title: const Text('Move pin…', style: TextStyle(color: _text)),
+              subtitle: const Text(
+                  'A new study at a new pin — choice depends on every street '
+                  'in the map, so this is a full re-run',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () => Navigator.pop(ctx, 'move'),
+            ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    switch (choice) {
+      case 'add':
+        final picked = await _pickRadii(
+            title: 'Add radii',
+            candidates: [
+              for (final r in PinScreen.allRadii)
+                if (!res.radii.contains('${r.round()}')) r
+            ],
+            confirmLabel: 'Add');
+        if (picked != null && picked.isNotEmpty) await _runRerun(AddRadii(picked));
+      case 'remove':
+        final current = [for (final r in res.radii) if (r != 'n') double.parse(r)];
+        if (current.length <= 1) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('A study must keep at least one finite radius')));
+          return;
+        }
+        final picked = await _pickRadii(
+            title: 'Remove radii', candidates: current, confirmLabel: 'Remove');
+        if (picked != null && picked.isNotEmpty) await _runRerun(RemoveRadii(picked));
+      case 'recompute':
+        await _runRerun(const RecomputeAll());
+      case 'move':
+        widget.onMovePin!();
+    }
+  }
+
+  /// Checkbox picker for add/remove radii — a plain dialog rather than a
+  /// second bottom sheet, so it reads clearly as "one more decision" on top
+  /// of the sheet just dismissed.
+  Future<List<double>?> _pickRadii(
+      {required String title,
+      required List<double> candidates,
+      required String confirmLabel}) {
+    final picked = <double>{};
+    return showDialog<List<double>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: _surface,
+          title: Text(title, style: const TextStyle(color: _text, fontSize: 17)),
+          content: candidates.isEmpty
+              ? const Text('Nothing available.', style: TextStyle(color: _dim))
+              : SizedBox(
+                  width: 280,
+                  child: Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final r in candidates)
+                      FilterChip(
+                        label: Text('R${r.round()}'),
+                        selected: picked.contains(r),
+                        onSelected: (v) => setD(() => v ? picked.add(r) : picked.remove(r)),
+                        selectedColor: const Color(0xFFE23B2B),
+                        backgroundColor: _bg,
+                        labelStyle: TextStyle(
+                            color: picked.contains(r) ? _text : _dim, fontSize: 12.5),
+                        side: BorderSide(color: picked.contains(r) ? const Color(0xFFE23B2B) : _border),
+                      ),
+                  ]),
+                ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel', style: TextStyle(color: _dim))),
+            TextButton(
+                onPressed: picked.isEmpty ? null : () => Navigator.pop(ctx, picked.toList()),
+                child: Text(confirmLabel, style: const TextStyle(color: _text))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _runRerun(RerunRequest req) async {
+    if (widget.onReRun == null) return;
     WakelockPlus.enable(); // gate reruns run minutes on big studies
     setState(() {
       recomputing = true;
       recomputeProgress = '';
     });
     try {
-      final r = await widget.onRerun!(gates, (done, total) {
+      final r = await widget.onReRun!(req, (done, total) {
         if (mounted && total > 0) {
           setState(() => recomputeProgress =
               '$done / $total origins - ${(100 * done / total).round()}%');
@@ -552,10 +691,13 @@ class _ResultsScreenState extends State<ResultsScreen>
       setState(() {
         res = r;
         selected = null;
+        if (res.radii.isNotEmpty && !res.radii.contains(radius)) {
+          radius = res.radii.contains('1200') ? '1200' : res.radii.first;
+        }
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
       }
     } finally {
       WakelockPlus.disable();
@@ -952,6 +1094,10 @@ class _ResultsScreenState extends State<ResultsScreen>
                 ),
                 _circleButton(showNames ? Icons.label : Icons.label_off,
                     () => setState(() => showNames = !showNames)),
+                if (widget.onReRun != null || widget.onMovePin != null) ...[
+                  const SizedBox(width: 8),
+                  _circleButton(Icons.history, _showRerunSheet),
+                ],
                 const SizedBox(width: 8),
                 _shareButton(),
               ]),
@@ -1052,6 +1198,10 @@ class _ResultsScreenState extends State<ResultsScreen>
                 _pathButton('route', Icons.alt_route),
                 const SizedBox(width: 7),
                 _pathButton('depth', Icons.blur_on),
+              ],
+              if (widget.onReRun != null || widget.onMovePin != null) ...[
+                const SizedBox(width: 7),
+                _circleButton(Icons.history, _showRerunSheet),
               ],
               const Spacer(),
               _exportButton(),
@@ -1533,8 +1683,7 @@ class _ResultsScreenState extends State<ResultsScreen>
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5, color: _text)),
               const SizedBox(height: 14),
-              Text('Recomputing with ${gates.length} gate${gates.length == 1 ? '' : 's'}…',
-                  style: const TextStyle(fontSize: 13.5, color: _dim)),
+              const Text('Re-running…', style: TextStyle(fontSize: 13.5, color: _dim)),
               if (recomputeProgress.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text(recomputeProgress,

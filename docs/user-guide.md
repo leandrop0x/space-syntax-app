@@ -369,6 +369,29 @@ measurement of what gating does to the accessibility of a district.
 
 ---
 
+## 8a. Re-running a study
+
+Long-press a study in the Library, or tap the history icon on its results
+screen, for **Re-run…**:
+
+- **Add radii** — pick radii the study does not have yet. This is exact and
+  costs only the new radii: the engine never recomputes what it already has,
+  it just checks the new session analysed the SAME network (a fingerprint,
+  not a guess) before adding the new numbers in. Only radii that already fit
+  inside the study's own map are offered — a bigger radius needs a bigger
+  map, which is what Move pin is for.
+- **Remove radii** — drop radii you no longer want. No computation at all,
+  just fewer columns.
+- **Recompute all** — the whole study again, with today's settings.
+- **Move pin** — a new pin for the same kind of study. Choice depends on
+  every street in the map, so this is always a full re-run, never a
+  shortcut — but the name, radii, private-roads setting, and every gate and
+  correction that still falls inside the new map carry over. Anything that
+  falls outside is dropped, and the sheet tells you how much. The old study
+  stays untouched; the new one remembers where it came from.
+
+---
+
 ## 9. Exporting
 
 The **share** button offers two things.

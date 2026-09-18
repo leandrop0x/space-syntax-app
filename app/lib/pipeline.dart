@@ -78,14 +78,20 @@ class StudyParams {
   double get rmax => radii.isEmpty ? 0 : radii.reduce(math.max);
   double get fetchRadius => fetchRadiusFor(rmax, studyM);
 
+  /// [includeRn] defaults on — every study has Rn — but §2's add-radii asks
+  /// for only the finite radii being added: Rn is the costly one (71-91% of
+  /// the bill at scale, HANDOFF 2026-09-18), the study already has it, and
+  /// recomputing it would defeat the point of adding radii cheaply.
   String cfgJson(List<Map<String, double>> gates,
-          {List<Map<String, dynamic>> edits = const [], String? extractPath}) =>
+          {List<Map<String, dynamic>> edits = const [],
+          String? extractPath,
+          bool includeRn = true}) =>
       jsonEncode({
         'pin_lat': lat,
         'pin_lon': lon,
         'study_radius_m': studyM,
         'radii': radii,
-        'include_rn': true,
+        'include_rn': includeRn,
         'include_private_roads': includePrivate,
         'gates': gates,
         'edits': edits,
@@ -208,13 +214,25 @@ Future<void> prepareRouting(StudyParams p, List<Map<String, double>> gates) asyn
   check(await engine.stageClean());
 }
 
-/// Headless full pipeline (gate re-runs, saved-study re-runs). Analysis runs
-/// chunked so callers can show real progress — a silent multi-minute rerun
-/// read as a hang in the field (issue #10).
+/// Headless full pipeline (gate re-runs, saved-study re-runs, and §2's
+/// add-radii — computing a delta set of radii into a scratch directory
+/// rather than the live study). Analysis runs chunked so callers can show
+/// real progress — a silent multi-minute rerun read as a hang in the field
+/// (issue #10).
+///
+/// [outDir] defaults to the study's own folder (the normal re-run case);
+/// pass a scratch directory to compute somewhere else first, as §2's
+/// add-radii does before it has checked the result belongs to the same
+/// network. [exportDir] defaults to the shared `export_latest` folder every
+/// normal run refreshes; pass null to skip CSV/GeoJSON export entirely for a
+/// delta run nothing will read.
 Future<String> runFullPipeline(
     StudyParams p, String extractPath, List<Map<String, double>> gates,
     {void Function(int done, int total)? onProgress,
-    List<NetEdit>? edits}) async {
+    List<NetEdit>? edits,
+    String? outDir,
+    Object? exportDir = _defaultExportDir,
+    bool includeRn = true}) async {
   await StudyRun.releaseIdle();
   await engine.stageFree();
   void check(String out) {
@@ -222,17 +240,20 @@ Future<String> runFullPipeline(
     if (v['error'] != null) throw Exception('engine: ${v['error']}');
   }
 
+  final sdir = Directory(outDir ?? p.studyDir)..createSync(recursive: true);
   final eds = edits ?? loadEdits(p.docs, studyIdOf(p.lat, p.lon));
   check(await engine.stageLoad(
       p.cfgJson(gates,
-          edits: eds.map((e) => e.toJson()).toList(), extractPath: extractPath),
+          edits: eds.map((e) => e.toJson()).toList(),
+          extractPath: extractPath,
+          includeRn: includeRn),
       ''));
   // The clean payload is the ONLY place cleaning positions exist. Discarding it
   // here meant a re-run silently produced a study whose atlas could show no
   // cleaning at all, while its cover page reported hundreds of repairs.
   final cleanOut = await engine.stageClean();
   check(cleanOut);
-  writeCleaningMarks(p.studyDir, cleanOut);
+  writeCleaningMarks(sdir.path, cleanOut);
   var complete = false;
   var passTotal = 0;
   while (!complete) {
@@ -248,9 +269,9 @@ Future<String> runFullPipeline(
   // The engine streams the payload straight into the study folder — at
   // metropolitan scale it is hundreds of MB, and holding it as a Dart string
   // (let alone twice, write-then-parse) is what killed the Chicago R10k run.
-  final sdir = Directory(p.studyDir)..createSync(recursive: true);
+  final ed = exportDir == _defaultExportDir ? '${p.docs}/export_latest' : exportDir as String?;
   final out = await engine.stageNormalize(jsonEncode({
-    'export_dir': '${p.docs}/export_latest',
+    'export_dir': ?ed,
     'payload_path': '${sdir.path}/engine_out.json',
     'results_bin_path': '${sdir.path}/results.bin',
   }));
@@ -259,13 +280,23 @@ Future<String> runFullPipeline(
   return out;
 }
 
+/// Sentinel so `exportDir` can default to `export_latest` while still
+/// accepting an explicit `null` to mean "write no export at all" — a plain
+/// `String?` default can't tell "omitted" from "null on purpose" apart.
+const Object _defaultExportDir = Object();
+
 /// Write what a study is. Merged into meta.json, so a name, frames or
 /// anything else already there survives. [status] is `complete` for finished
 /// results and `running` while a run is still going (a partial publish).
 /// Pass null as [finalPayload] when the engine has already streamed
 /// engine_out.json to disk itself (the payload_path flow).
+///
+/// [graphFp]/[originsFp] are the identity §2's add-radii checks before it
+/// will merge a delta run into this study — read straight from the
+/// normalize response (see readEngineOutHeader for a study saved before
+/// this field existed, which has neither and cannot use that path).
 void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayload,
-    {int? epsg, String status = 'complete', String? name}) {
+    {int? epsg, String status = 'complete', String? name, String? graphFp, String? originsFp}) {
   final dir = Directory(p.studyDir)..createSync(recursive: true);
   if (finalPayload != null) {
     File('${dir.path}/engine_out.json').writeAsStringSync(finalPayload);
@@ -290,6 +321,8 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
       if (done) 'saved': now.toIso8601String(),
       // the sync clock: radii or settings may have changed with this run
       if (done) 'updated': now.toUtc().toIso8601String(),
+      if (done && graphFp != null) 'graph_fp': graphFp,
+      if (done && originsFp != null) 'origins_fp': originsFp,
     },
     remove: done ? const ['analysis_started', 'last_error', 'from_cloud'] : const [],
   );
@@ -975,7 +1008,12 @@ class StudyRun extends ChangeNotifier {
           }));
           _check(out);
           final res = await parseStudyFileBg(payloadPath, la, lo);
-          saveStudy(params, gates, null, epsg: epsg, name: _name);
+          final normalized = jsonDecode(out) as Map<String, dynamic>;
+          saveStudy(params, gates, null,
+              epsg: epsg,
+              name: _name,
+              graphFp: normalized['graph_fp'] as String?,
+              originsFp: normalized['origins_fp'] as String?);
           _finishFiles();
           final mine = localStudy(params.docs, studyId);
           if (mine != null) unawaited(CloudSync.push(mine));
