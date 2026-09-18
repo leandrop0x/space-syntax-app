@@ -4,6 +4,8 @@
 
 import 'package:flutter/material.dart';
 
+import 'nav.dart';
+
 const _bg = Color(0xFF10141A);
 const _surface = Color(0xFF161B22);
 const _border = Color(0xFF232A33);
@@ -80,6 +82,10 @@ class CreditsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return WindowTitle(title: 'Credits', child: _page(context));
+  }
+
+  Widget _page(BuildContext context) {
     return Scaffold(
       backgroundColor: _bg,
       body: SafeArea(
@@ -91,20 +97,7 @@ class CreditsScreen extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const SizedBox(height: 12),
                 Row(children: [
-                  InkWell(
-                    onTap: () => Navigator.of(context).pop(),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: _surface,
-                        border: Border.all(color: _border),
-                        borderRadius: BorderRadius.circular(22),
-                      ),
-                      child: const Icon(Icons.arrow_back,
-                          size: 18, color: Color(0xFFB8C2CE)),
-                    ),
-                  ),
+                  const BackHome(),
                   const SizedBox(width: 14),
                   const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('Standing on shoulders',

@@ -396,7 +396,7 @@ Future<String> _buildSync({
               ),
               pw.SizedBox(height: 4),
               _footer(
-                  sampledNote +
+                  '$sampledNote'
                   'Quantile classes within the study area; the faded spectrum '
                   'beyond the broken circle is the analysed buffer - values '
                   'there increasingly miss the network past the map edge. '
@@ -504,7 +504,7 @@ Future<String> _buildSync({
             ),
             pw.SizedBox(height: 4),
             _footer(
-                sampledNote +
+                '$sampledNote'
                 'Streets at or above NACH $foregroundNachThreshold keep their '
                 'spectrum colour; everything below recedes as context. '
                 '$attribution',

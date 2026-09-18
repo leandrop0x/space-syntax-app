@@ -15,6 +15,9 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'overpass.dart' show fetchTileRaw;
+import 'study_names.dart' show suggestRegionName;
+
+String? _nameFrom(List<Map<String, dynamic>> ways) => suggestRegionName(ways);
 
 const double cellStep = 0.05;
 
@@ -191,6 +194,22 @@ Region? regionFor(String docs, double lat, double lon, double radiusM) {
 String _cellName(int la, int lo) =>
     'c${(la * cellStep * 100).round()}_${(lo * cellStep * 100).round()}';
 
+/// The region's cell files within [radiusM] of a point — the one to four a
+/// name suggestion needs (P11). Only files on disk.
+List<String> regionCellPaths(
+    String docs, Region region, double lat, double lon, double radiusM) {
+  final dLat = radiusM / 110600.0;
+  final dLon = radiusM / (111320.0 * math.cos(lat * math.pi / 180.0));
+  final out = <String>[];
+  for (var la = ((lat - dLat) / cellStep).floor(); la <= ((lat + dLat) / cellStep).floor(); la++) {
+    for (var lo = ((lon - dLon) / cellStep).floor(); lo <= ((lon + dLon) / cellStep).floor(); lo++) {
+      final p = '${regionsDir(docs)}/${region.id}/${_cellName(la, lo)}.json.gz';
+      if (File(p).existsSync()) out.add(p);
+    }
+  }
+  return out;
+}
+
 /// Assemble a study extract from a downloaded region — the local equivalent
 /// of fetchStaticExtract, and the same output shape the engine expects.
 String? extractFromRegion({
@@ -247,9 +266,32 @@ class RegionProgress {
   const RegionProgress(this.done, this.total, this.message, this.bytes);
 }
 
+/// A folder id for a new region: from its name, or from where it is when it
+/// has none yet. Fixed at creation — renaming changes the manifest only, so
+/// resuming and the studies inside never lose track of it.
+String regionIdFor(String name, double lat, double lon) {
+  final fromName = name.trim().replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_').toLowerCase();
+  if (fromName.replaceAll('_', '').isNotEmpty) return fromName;
+  return 'r_${lat.toStringAsFixed(2)}_${lon.toStringAsFixed(2)}';
+}
+
+/// Rename a region (P11): the manifest's name only; the folder id stays.
+void renameRegion(String docs, String id, String name) {
+  final f = File('${regionsDir(docs)}/$id/region.json');
+  if (!f.existsSync() || name.trim().isEmpty) return;
+  final m = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+  m['name'] = name.trim();
+  f.writeAsStringSync(jsonEncode(m));
+}
+
 /// Download a bbox once and store it as cells. Streams progress; each tile is
 /// written as it arrives so an interrupted download keeps what it got and a
 /// retry skips the cells already on disk.
+///
+/// [id] is the folder: pass the existing one to resume (a renamed region's
+/// name no longer matches its folder). With [suggestName], a region started
+/// without a name is named from the map once the first cells arrive — the
+/// most common name on its trunk and primary roads — and [onNamed] hears it.
 Future<Region> downloadRegion({
   required String docs,
   required String name,
@@ -257,10 +299,13 @@ Future<Region> downloadRegion({
   required double west,
   required double north,
   required double east,
+  String? id,
+  bool suggestName = false,
+  void Function(String name)? onNamed,
   void Function(RegionProgress)? onProgress,
 }) async {
-  final id = name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_').toLowerCase();
-  final dir = Directory('${regionsDir(docs)}/$id')..createSync(recursive: true);
+  final folder = id ?? regionIdFor(name, (south + north) / 2, (west + east) / 2);
+  final dir = Directory('${regionsDir(docs)}/$folder')..createSync(recursive: true);
 
   final la0 = (south / cellStep).floor();
   final la1 = (north / cellStep).floor();
@@ -292,7 +337,7 @@ Future<Region> downloadRegion({
           required int nBytes,
           required String ts}) =>
       Region(
-        id: id,
+        id: folder,
         name: name,
         south: la0 * cellStep,
         west: lo0 * cellStep,
@@ -313,6 +358,9 @@ Future<Region> downloadRegion({
   var done = 0;
   var bytes = 0;
   var failed = 0;
+  // ways from the first cells, for the suggested name
+  final sample = <Map<String, dynamic>>[];
+  var sampled = 0;
   for (final c in cells) {
     final name0 = _cellName(c[0], c[1]);
     final out = File('${dir.path}/$name0.json.gz');
@@ -335,6 +383,21 @@ Future<Region> downloadRegion({
       continue;
     }
     timestamp = tile.timestamp;
+    if (suggestName && sampled < 6 && tile.ways.isNotEmpty) {
+      sample.addAll(tile.ways);
+      if (++sampled == 6 || sampled == cells.length) {
+        final n = _nameFrom(sample);
+        if (n != null) {
+          name = n;
+          manifest.writeAsStringSync(jsonEncode(stamp(
+                  isComplete: false, nFailed: 0, nBytes: bytes, ts: timestamp)
+              .toJson()));
+          onNamed?.call(n);
+        }
+        suggestName = false;
+        sample.clear();
+      }
+    }
     if (tile.ways.isNotEmpty) {
       final payload = jsonEncode({
         'source': 'overpass',
@@ -350,6 +413,13 @@ Future<Region> downloadRegion({
         RegionProgress(done, cells.length, 'downloading map data', bytes));
   }
 
+  if (suggestName && sample.isNotEmpty) {
+    final n = _nameFrom(sample);
+    if (n != null) {
+      name = n;
+      onNamed?.call(n);
+    }
+  }
   final region = stamp(
       isComplete: failed == 0, nFailed: failed, nBytes: bytes, ts: timestamp);
   manifest.writeAsStringSync(jsonEncode(region.toJson()));

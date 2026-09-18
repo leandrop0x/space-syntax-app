@@ -100,9 +100,17 @@ Future<String> writeStudyTransfer({
   }));
   await enc.addFile(marker, 'transfer.json');
   for (final f in dir.listSync().whereType<File>()) {
-    // the checkpoint is device- and run-specific; never travels
-    if (f.path.endsWith('.ckpt')) continue;
-    await enc.addFile(f, f.uri.pathSegments.last);
+    final name = f.uri.pathSegments.last;
+    // the checkpoint is device- and run-specific; never travels. Nor does an
+    // unfinished study's own copy of its map (75-150 MB, reproducible from
+    // the manifest), nor a half-written file.
+    if (name.endsWith('.ckpt') ||
+        name.endsWith('.tmp') ||
+        name == 'extract.json' ||
+        name == 'extract.meta.json') {
+      continue;
+    }
+    await enc.addFile(f, name);
   }
   enc.close();
   marker.deleteSync();

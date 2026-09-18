@@ -5,6 +5,7 @@
 // MB of CSV/GeoJSON, and compressing that on the UI thread froze the app long
 // enough for iOS's watchdog to kill it (field report, issue #11).
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui' show Rect;
@@ -72,12 +73,40 @@ String _reproduceNote(bool hasEdits) {
       '  Satellite imagery (c) Esri and its data providers.\n';
 }
 
+/// The tables in export_latest are written by the most recent run — which
+/// is not necessarily the study on screen. Until 2026-09-18 a bundle made
+/// from an older study silently carried another study's CSV and GeoJSON.
+/// Refuse instead, and say why.
+void _checkExportIsThisStudy(String docs, String studyDir) {
+  double? coord(Map? m, String k) => (m?[k] as num?)?.toDouble();
+  Map<String, dynamic>? read(String path) {
+    try {
+      return jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  final pin = read('$docs/export_latest/manifest.json')?['pin'] as Map?;
+  final meta = read('$studyDir/meta.json');
+  final la = coord(pin, 'lat'), lo = coord(pin, 'lon');
+  final sla = coord(meta, 'lat'), slo = coord(meta, 'lon');
+  if (la == null || lo == null || sla == null || slo == null) return;
+  if ((la - sla).abs() * 110600 > 25 || (lo - slo).abs() * 111320 > 25) {
+    throw Exception('The exported tables on this device are from your most '
+        'recent run (${la.toStringAsFixed(4)}, ${lo.toStringAsFixed(4)}), not '
+        'this study. Run this study again to export its tables; its atlas '
+        'and "Send to another device" work as they are.');
+  }
+}
+
 /// Top-level worker (Isolate.run closures must not capture State frames).
 Future<String> _zipBundle(String docs, String label, String studyDir) async {
   final src = Directory('$docs/export_latest');
   if (!src.existsSync()) {
     throw Exception('No export yet — run Normalisation first.');
   }
+  _checkExportIsThisStudy(docs, studyDir);
   final zipPath = '$docs/study_$label.zip';
   final old = File(zipPath);
   if (old.existsSync()) old.deleteSync();
@@ -112,19 +141,20 @@ Future<String> _zipBundle(String docs, String label, String studyDir) async {
 Future<void> shareExportBundle(String docs, String label,
     {Rect? origin,
     String studyDir = '',
+    String? title,
     Future<void> Function(String path, String suggested, String subject,
             String mime)?
         deliver}) async {
   final dir = studyDir.isEmpty ? '$docs/studies/$label' : studyDir;
   final zipPath = await Isolate.run(() => _zipBundle(docs, label, dir));
+  final subject = 'SpaceSyntaxApp study ${title ?? label}';
   if (deliver != null) {
-    await deliver(zipPath, 'study_$label.zip',
-        'SpaceSyntaxApp study $label', 'application/zip');
+    await deliver(zipPath, 'study_$label.zip', subject, 'application/zip');
     return;
   }
   await Share.shareXFiles(
     [XFile(zipPath, mimeType: 'application/zip')],
-    subject: 'SpaceSyntaxApp study $label',
+    subject: subject,
     text: 'Space syntax study bundle: results (CSV, GeoJSON), the cleaning '
         'log, the manual corrections that were replayed, and REPRODUCE.txt '
         'saying how to run it again. Data (c) OpenStreetMap contributors, ODbL.',

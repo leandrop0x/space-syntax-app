@@ -12,6 +12,7 @@ import '../atlas_options.dart';
 import '../export_share.dart';
 import '../share_anchor.dart';
 import '../pipeline.dart' show studyIdOf;
+import '../study_store.dart' show exportLabel;
 import 'package:file_selector/file_selector.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ import '../engine.dart' as engine;
 import '../mercator.dart' as merc;
 import '../models.dart';
 import '../tiles.dart';
+import 'nav.dart';
 
 /// The classic space syntax spectrum, lowest to highest. Seven equal-count
 /// classes, matching the printed atlas exactly — a colour has to mean the same
@@ -43,7 +45,11 @@ const _wideBreakpoint = 700.0;
 
 class ResultsScreen extends StatefulWidget {
   final StudyResults results;
+  /// the pin's coordinates, shown under the name: they are the
+  /// reproducibility key
   final String place;
+  /// what the analyst calls this study (P11); null or empty when unnamed
+  final String? studyName;
   final List<Map<String, double>> gates;
   final Future<StudyResults> Function(List<Map<String, double>> gates,
       void Function(int done, int total) onProgress)? onRerun;
@@ -63,6 +69,7 @@ class ResultsScreen extends StatefulWidget {
       {super.key,
       required this.results,
       required this.place,
+      this.studyName,
       this.gates = const [],
       this.onRerun,
       this.canRoute = false,
@@ -196,15 +203,23 @@ class _ResultsScreenState extends State<ResultsScreen> {
     }
   }
 
+  String get _title {
+    final n = widget.studyName?.trim() ?? '';
+    return n.isEmpty ? widget.place : n;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final wide = constraints.maxWidth >= _wideBreakpoint;
-      return Scaffold(
-        backgroundColor: wide ? const Color(0xFF10141A) : _bg,
-        body: wide ? _buildWide(context) : _buildCompact(context),
-      );
-    });
+    return WindowTitle(
+      title: '$_title — Results',
+      child: LayoutBuilder(builder: (context, constraints) {
+        final wide = constraints.maxWidth >= _wideBreakpoint;
+        return Scaffold(
+          backgroundColor: wide ? const Color(0xFF10141A) : _bg,
+          body: wide ? _buildWide(context) : _buildCompact(context),
+        );
+      }),
+    );
   }
 
   // ---------- shared map ----------
@@ -470,12 +485,15 @@ class _ResultsScreenState extends State<ResultsScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: Row(children: [
-              _circleButton(Icons.arrow_back, () => Navigator.of(context).pop()),
-              const Spacer(),
-              _segmented(),
-              const Spacer(),
-              // balances the back button so the toggle sits centred
-              const SizedBox(width: 44),
+              const BackHome(),
+              const SizedBox(width: 8),
+              // five measures beside two buttons is wider than a small phone:
+              // the toggle shrinks to fit rather than overflow
+              Expanded(
+                child: Center(
+                  child: FittedBox(fit: BoxFit.scaleDown, child: _segmented()),
+                ),
+              ),
             ]),
           ),
           const SizedBox(height: 8),
@@ -538,12 +556,18 @@ class _ResultsScreenState extends State<ResultsScreen> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                _circleButton(Icons.arrow_back, () => Navigator.of(context).pop()),
+                const BackHome(),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Study results',
-                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: _text)),
+                    Text(
+                        (widget.studyName?.trim() ?? '').isEmpty
+                            ? 'Study results'
+                            : widget.studyName!.trim(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.w600, color: _text)),
                     Text(widget.place,
                         style: const TextStyle(
                             fontSize: 12, fontFamily: 'monospace', color: _dim)),
@@ -718,10 +742,10 @@ class _ResultsScreenState extends State<ResultsScreen> {
     try {
       final docs = appDocs;
       final id = studyIdOf(res.pinLat, res.pinLon);
-      await shareExportBundle(
-          docs, widget.place.replaceAll(RegExp(r'[^0-9.]'), '_'),
+      await shareExportBundle(docs, exportLabel(widget.studyName, id),
           origin: shareAnchor(context),
           studyDir: '$docs/studies/$id',
+          title: _title,
           deliver: _deliver);
     } catch (e) {
       if (mounted) {
@@ -852,8 +876,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
         satOpacity: satOpacity,
       );
       if (!mounted) return;
-      await _deliver(out, 'atlas_$id.pdf', 'Space syntax atlas ${widget.place}',
-          'application/pdf');
+      await _deliver(out, 'atlas_${exportLabel(name ?? widget.studyName, id)}.pdf',
+          'Space syntax atlas $_title', 'application/pdf');
     } catch (e) {
       if (mounted) {
         // The atlas is written before it is shared, so if only the share failed
@@ -1454,7 +1478,7 @@ class _NetworkPainter extends CustomPainter {
         }
         canvas.drawPath(path, paint);
       }
-    } else
+    } else {
     for (var klass = 0; klass < _ramp.length; klass++) {
       final paint = Paint()
         ..color = _ramp[klass]
@@ -1504,6 +1528,7 @@ class _NetworkPainter extends CustomPainter {
         canvas.drawPath(path,
             passes ? paint : (colouredBuffer ? buffer : dim));
       }
+    }
     }
     _paintStudyCircle(canvas, fit, z);
     if (selected != null) {

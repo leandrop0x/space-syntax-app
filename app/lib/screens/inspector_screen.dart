@@ -6,12 +6,12 @@
 import 'dart:io';
 import '../paths.dart';
 import 'dart:math' as math;
-import 'dart:ui' show Offset;
 
 import 'package:flutter/material.dart';
 import '../mercator.dart' as merc;
 import '../models.dart' show LineProps;
 import '../pipeline.dart' show NetEdit;
+import 'nav.dart';
 import '../tiles.dart';
 
 const _bg = Color(0xFF0C1015);
@@ -30,6 +30,8 @@ class InspectorScreen extends StatefulWidget {
   final List<NetEdit> edits;
   /// called when the analyst asks to re-clean with the new corrections
   final Future<void> Function(List<NetEdit> edits)? onApply;
+  /// for the window title (P11/P12)
+  final String? studyName;
   const InspectorScreen(
       {super.key,
       required this.lines,
@@ -39,7 +41,8 @@ class InspectorScreen extends StatefulWidget {
       required this.pinLon,
       this.rawLines,
       this.edits = const [],
-      this.onApply});
+      this.onApply,
+      this.studyName});
 
   @override
   State<InspectorScreen> createState() => _InspectorScreenState();
@@ -207,6 +210,13 @@ class _InspectorScreenState extends State<InspectorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return WindowTitle(
+      title: '${widget.studyName ?? 'Study'} — Network',
+      child: _page(context),
+    );
+  }
+
+  Widget _page(BuildContext context) {
     return Scaffold(
       backgroundColor: _bg,
       body: SizedBox.expand(
@@ -247,19 +257,7 @@ class _InspectorScreenState extends State<InspectorScreen> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: Row(children: [
-              InkWell(
-                onTap: () => Navigator.of(context).pop(),
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: _surface,
-                    border: Border.all(color: _border),
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  child: const Icon(Icons.arrow_back, size: 18, color: Color(0xFFB8C2CE)),
-                ),
-              ),
+              const BackHome(),
               const SizedBox(width: 12),
               Expanded(
                 child: Container(

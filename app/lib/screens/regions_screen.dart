@@ -13,6 +13,7 @@ import '../mercator.dart' as merc;
 import '../paths.dart';
 import '../regions.dart';
 import '../tiles.dart';
+import 'nav.dart';
 import 'pin_screen.dart';
 import 'region_download_screen.dart';
 
@@ -94,6 +95,7 @@ class _RegionsScreenState extends State<RegionsScreen> {
       final out = await downloadRegion(
         docs: _docs,
         name: r.name,
+        id: r.id,
         south: r.south,
         west: r.west,
         north: r.north,
@@ -115,6 +117,39 @@ class _RegionsScreenState extends State<RegionsScreen> {
     } finally {
       if (mounted) setState(() => _resuming.remove(r.id));
     }
+  }
+
+  Future<void> _rename(Region r) async {
+    final ctl = TextEditingController(text: r.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text('Name this region',
+            style: TextStyle(color: _text, fontSize: 16, fontWeight: FontWeight.w600)),
+        content: TextField(
+          controller: ctl,
+          autofocus: true,
+          style: const TextStyle(color: _text),
+          decoration: const InputDecoration(
+            hintText: 'e.g. Metro Manila, Barcelona',
+            hintStyle: TextStyle(color: _dim),
+          ),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel', style: TextStyle(color: _dim))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, ctl.text),
+              child: const Text('Save', style: TextStyle(color: _text))),
+        ],
+      ),
+    );
+    if (name == null || name.trim().isEmpty) return;
+    renameRegion(_docs, r.id, name);
+    _refresh();
   }
 
   Future<void> _delete(Region r) async {
@@ -147,6 +182,13 @@ class _RegionsScreenState extends State<RegionsScreen> {
   @override
   Widget build(BuildContext context) {
     final regions = listRegions(_docs);
+    return WindowTitle(
+      title: 'Map regions',
+      child: _page(regions),
+    );
+  }
+
+  Widget _page(List<Region> regions) {
     return Scaffold(
       backgroundColor: _bg,
       body: SafeArea(
@@ -157,20 +199,7 @@ class _RegionsScreenState extends State<RegionsScreen> {
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  InkWell(
-                    onTap: () => Navigator.of(context).pop(),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: _surface,
-                        border: Border.all(color: _border),
-                        borderRadius: BorderRadius.circular(22),
-                      ),
-                      child: const Icon(Icons.arrow_back,
-                          size: 18, color: Color(0xFFB8C2CE)),
-                    ),
-                  ),
+                  const BackHome(),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -365,6 +394,12 @@ class _RegionsScreenState extends State<RegionsScreen> {
                     style: const TextStyle(fontSize: 13)),
               ),
             const Spacer(),
+            if (!r.stub)
+              IconButton(
+                tooltip: 'Rename',
+                icon: const Icon(Icons.drive_file_rename_outline, size: 18, color: _dim),
+                onPressed: () => _rename(r),
+              ),
             IconButton(
               tooltip: 'Delete',
               icon: const Icon(Icons.delete_outline, size: 18, color: _dim),

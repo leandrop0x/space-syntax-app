@@ -1,0 +1,303 @@
+// A study on disk: its manifest, what state it is in, and how far an
+// interrupted run got (P9, docs/ux-round-2026-09-18.md §9).
+//
+// The manifest-first rule, applied to studies as it already was to regions:
+// meta.json is written when a run STARTS, with everything needed to run it
+// again — pin, name, radii, settings, gates, the plan — and `status:
+// running`. Completion rewrites it as `complete`. So an app that dies
+// mid-run leaves a study the Library can see and continue with one tap,
+// instead of a folder holding a checkpoint and not one byte saying what
+// produced it (which is what two interruptions on 2026-09-18 left behind).
+//
+// Pure Dart on purpose: the Library, the pin screen and the tests all read
+// studies through here.
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+/// The saved analysis beside a study, and the study's own copy of its map.
+const checkpointFile = 'analysis.ckpt';
+const ownExtractFile = 'extract.json';
+const ownExtractMetaFile = 'extract.meta.json';
+
+String studyIdFor(double lat, double lon) =>
+    '${lat.toStringAsFixed(4)}_${lon.toStringAsFixed(4)}';
+
+/// A study name as part of a file name: "Makati CBD — Ayala Ave" becomes
+/// "Makati_CBD_Ayala_Ave". Empty when nothing usable is left.
+String fileSafe(String name) {
+  var s = name.trim().replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_');
+  s = s.replaceAll(RegExp(r'_+'), '_').replaceAll(RegExp(r'^_|_$'), '');
+  return s.length > 60 ? s.substring(0, 60) : s;
+}
+
+/// `name_id` for files a study exports, or just the id when unnamed —
+/// the id stays in every file name because it is the reproducibility key.
+String exportLabel(String? name, String id) {
+  final n = fileSafe(name ?? '');
+  return n.isEmpty ? id : '${n}_$id';
+}
+
+Map<String, dynamic>? readStudyMeta(String dir) {
+  final f = File('$dir/meta.json');
+  if (!f.existsSync()) return null;
+  try {
+    return jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Merge [changes] into meta.json, keeping every key this call does not
+/// name — the name, frames, derived_from and whatever a later feature adds
+/// must survive a status update. Written beside and swapped in whole, so a
+/// crash mid-write never leaves a study the Library cannot read.
+void updateStudyMeta(String dir, Map<String, dynamic> changes,
+    {List<String> remove = const []}) {
+  Directory(dir).createSync(recursive: true);
+  final m = readStudyMeta(dir) ?? <String, dynamic>{};
+  m.addAll(changes);
+  for (final k in remove) {
+    m.remove(k);
+  }
+  final tmp = File('$dir/meta.json.tmp');
+  tmp.writeAsStringSync(jsonEncode(m));
+  tmp.renameSync('$dir/meta.json');
+}
+
+/// Does this study hold finished results? Studies from before `status`
+/// existed are finished if they have a payload that is not a partial one
+/// (a partial publish is only ever followed by more of the same run).
+bool studyIsComplete(Map<String, dynamic> meta, String dir) {
+  final s = meta['status'];
+  if (s == 'complete') return true;
+  if (s == 'running') return false;
+  return File('$dir/engine_out.json').existsSync();
+}
+
+/// How far a saved analysis got, read from the checkpoint's header without
+/// touching its arrays. Layout: `CKPT_MAGIC` in ss-ffi/src/lib.rs — the
+/// ckpt_v3 fixture test on each side keeps the two in step.
+class CheckpointInfo {
+  /// false for a file this app cannot continue (an older format, damaged)
+  final bool usable;
+  final int segments, origins;
+  final List<double> radii; // ascending, Rn as infinity
+  final List<int> done; // origins finished, per radius
+  final DateTime saved;
+  final int bytes;
+  const CheckpointInfo({
+    required this.usable,
+    required this.segments,
+    required this.origins,
+    required this.radii,
+    required this.done,
+    required this.saved,
+    required this.bytes,
+  });
+
+  double get progress {
+    if (!usable || origins == 0 || radii.isEmpty) return 0;
+    var s = 0;
+    for (final d in done) {
+      s += d < origins ? d : origins;
+    }
+    return s / (radii.length * origins);
+  }
+
+  /// All radii finished: the analysis is done and only its results are
+  /// still to be written.
+  bool get finished => usable && done.every((d) => d >= origins);
+
+  String get percent => '${(progress * 100).floor()}%';
+}
+
+const _magicV3 = 0x53534333; // "SSC3", little-endian on disk
+const _magicV2 = 0x53534332;
+
+CheckpointInfo? readCheckpointInfo(String path) {
+  final f = File(path);
+  if (!f.existsSync()) return null;
+  RandomAccessFile? raf;
+  try {
+    raf = f.openSync();
+    final len = raf.lengthSync();
+    final saved = f.lastModifiedSync();
+    CheckpointInfo unusable() => CheckpointInfo(
+        usable: false,
+        segments: 0,
+        origins: 0,
+        radii: const [],
+        done: const [],
+        saved: saved,
+        bytes: len);
+    final head = raf.readSync(60);
+    if (head.length < 4) return unusable();
+    final bd = ByteData.sublistView(head);
+    final magic = bd.getUint32(0, Endian.little);
+    if (magic == _magicV2 || magic != _magicV3 || head.length < 60) {
+      return unusable();
+    }
+    final n = bd.getUint64(4, Endian.little);
+    final nr = bd.getUint64(12, Endian.little);
+    final no = bd.getUint64(20, Endian.little);
+    if (nr == 0 || nr > 64 || n == 0 || no > n) return unusable();
+    final rest = raf.readSync(16 * nr);
+    if (rest.length < 16 * nr) return unusable();
+    final rb = ByteData.sublistView(rest);
+    return CheckpointInfo(
+      usable: true,
+      segments: n,
+      origins: no,
+      radii: [for (var i = 0; i < nr; i++) rb.getFloat64(8 * i, Endian.little)],
+      done: [for (var i = 0; i < nr; i++) rb.getUint64(8 * (nr + i), Endian.little)],
+      saved: saved,
+      bytes: len,
+    );
+  } catch (_) {
+    return null;
+  } finally {
+    raf?.closeSync();
+  }
+}
+
+enum StudyStatus {
+  /// finished results on disk
+  complete,
+  /// a run was started here and has not finished — the app died, was
+  /// stopped, or iOS ended it; one tap continues it
+  interrupted,
+  /// running right now in this app
+  running,
+  /// a pin set up on another device: nothing computed here yet
+  fromCloud,
+}
+
+/// One study as the Library shows it.
+class StudyEntry {
+  final String id;
+  final String dir;
+  final Map<String, dynamic> meta;
+  final StudyStatus status;
+  final CheckpointInfo? checkpoint;
+  /// engine_out.json exists — finished results, or the radii published so
+  /// far by a run that has not finished
+  final bool hasPayload;
+  const StudyEntry({
+    required this.id,
+    required this.dir,
+    required this.meta,
+    required this.status,
+    required this.checkpoint,
+    required this.hasPayload,
+  });
+
+  double get lat => (meta['lat'] as num).toDouble();
+  double get lon => (meta['lon'] as num).toDouble();
+  String? get name {
+    final n = (meta['name'] as String?)?.trim();
+    return n == null || n.isEmpty ? null : n;
+  }
+
+  String get coords => '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}';
+  String get title => name ?? coords;
+  List<double> get radii => ((meta['radii'] as List?) ?? const [])
+      .map((r) => (r as num).toDouble())
+      .toList();
+  bool get includePrivate => meta['include_private'] == true;
+  double get studyM => (meta['study_m'] as num?)?.toDouble() ?? 2000.0;
+
+  /// For sorting: when it was computed, or, if it never finished, when it
+  /// was started.
+  String get when => (meta['saved'] ?? meta['started'] ?? '').toString();
+
+  /// "Interrupted - 32% done, saved 10:53" and the like.
+  String stateLine(DateTime now) {
+    switch (status) {
+      case StudyStatus.complete:
+      case StudyStatus.fromCloud:
+        return '';
+      case StudyStatus.running:
+        return 'Running now';
+      case StudyStatus.interrupted:
+        final c = checkpoint;
+        if (c == null) {
+          return meta['analysis_started'] == true
+              ? 'Interrupted before its first save - Continue starts the analysis again'
+              : 'Set up, not analysed yet';
+        }
+        if (!c.usable) {
+          return 'Interrupted - its saved analysis is from an older version and must start over';
+        }
+        if (c.finished) {
+          return 'Analysis finished - results still to be written';
+        }
+        return 'Interrupted - ${c.percent} done, saved ${savedWhen(c.saved, now)}';
+    }
+  }
+}
+
+/// "10:53" today, "yesterday 10:53", else the date.
+String savedWhen(DateTime t, DateTime now) {
+  String hm(DateTime d) =>
+      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(t.year, t.month, t.day);
+  final ago = today.difference(day).inDays;
+  if (ago == 0) return hm(t);
+  if (ago == 1) return 'yesterday ${hm(t)}';
+  return '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+}
+
+StudyEntry? readStudy(String dir, {String? liveId}) {
+  final id = dir.split('/').where((s) => s.isNotEmpty).last;
+  var meta = readStudyMeta(dir);
+  if (meta == null) {
+    // A run started before manifests were written first leaves a folder
+    // with a checkpoint and nothing else. Its pin is its name; list it, so
+    // nothing that occupies space is invisible (the regions rule).
+    final parts = id.split('_');
+    final la = parts.length == 2 ? double.tryParse(parts[0]) : null;
+    final lo = parts.length == 2 ? double.tryParse(parts[1]) : null;
+    if (la == null || lo == null || !File('$dir/$checkpointFile').existsSync()) {
+      return null;
+    }
+    meta = {'lat': la, 'lon': lo, 'status': 'running', 'stub': true};
+  }
+  if (meta['lat'] is! num || meta['lon'] is! num) return null;
+  final hasPayload = File('$dir/engine_out.json').existsSync();
+  final StudyStatus status;
+  if (id == liveId) {
+    status = StudyStatus.running;
+  } else if (meta['status'] == 'running') {
+    status = StudyStatus.interrupted;
+  } else if (meta['from_cloud'] == true && !hasPayload) {
+    status = StudyStatus.fromCloud;
+  } else {
+    status = StudyStatus.complete;
+  }
+  return StudyEntry(
+    id: id,
+    dir: dir,
+    meta: meta,
+    status: status,
+    checkpoint: status == StudyStatus.interrupted || status == StudyStatus.running
+        ? readCheckpointInfo('$dir/$checkpointFile')
+        : null,
+    hasPayload: hasPayload,
+  );
+}
+
+/// Every study on this device, including the ones whose run never finished.
+/// [liveId] is the study running in this app right now, if any.
+List<StudyEntry> listStudies(String docs, {String? liveId}) {
+  final root = Directory('$docs/studies');
+  if (!root.existsSync()) return [];
+  final out = <StudyEntry>[];
+  for (final d in root.listSync().whereType<Directory>()) {
+    final e = readStudy(d.path, liveId: liveId);
+    if (e != null) out.add(e);
+  }
+  return out;
+}

@@ -2,20 +2,30 @@
 // then fetch -> analyse -> results. Map-based pin drop arrives with the
 // basemap layer (issue #4); numeric entry keeps the skeleton honest.
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:io';
 import '../paths.dart';
 import 'package:flutter/material.dart';
+import '../acquire.dart';
 import '../device_budget.dart';
 import '../regions.dart';
+import '../study_names.dart';
+import '../study_store.dart';
 import '../tiles.dart';
+import 'nav.dart';
 import 'pin_map.dart';
-import '../engine.dart';
-import '../extracts.dart';
+import 'pipeline_screen.dart';
 import '../location.dart';
 import '../pipeline.dart';
-import '../overpass.dart';
+
+/// Top-level so the isolate captures nothing but its arguments.
+Future<String?> _suggestFromCells(List<String> paths, double lat, double lon) =>
+    paths.isEmpty
+        ? Future.value(null)
+        : Isolate.run(() => suggestStudyName(namedLinesFromCells(paths, lat, lon)));
 
 const _bg = Color(0xFF10141A);
 const _surface = Color(0xFF161B22);
@@ -28,6 +38,9 @@ class PinScreen extends StatefulWidget {
   final double? initialLat, initialLon;
   final List<double>? initialRadii;
   final bool? initialIncludePrivate;
+  /// a name that came with the pin (a shared pin, a study from another
+  /// device); otherwise one is suggested from the map
+  final String? initialName;
   /// a downloaded region to frame the map on, so the pin is dropped inside
   /// it by eye rather than by typing coordinates (from the Regions page)
   final String? initialRegionId;
@@ -38,6 +51,7 @@ class PinScreen extends StatefulWidget {
     this.initialRadii,
     this.initialIncludePrivate,
     this.initialRegionId,
+    this.initialName,
   });
   @override
   State<PinScreen> createState() => _PinScreenState();
@@ -60,14 +74,17 @@ class _PinScreenState extends State<PinScreen> {
   late final tiles = TileProvider(
       esriWorldImagery, Directory('$appDocs/tiles'));
 
+  /// The study's name (P11): suggested from the map's major roads near the
+  /// pin while the analyst has not typed one, and theirs once they have.
+  final nameCtl = TextEditingController();
+  bool _nameTyped = false;
+  String? _suggested;
+  Timer? _suggestDebounce;
+  int _suggestSeq = 0;
+
   @override
   void initState() {
     super.initState();
-    // Test hook: SS_AUTORUN=1 in the environment starts the analysis on launch
-    // (used by headless simulator runs and future integration tests).
-    // Test hook: a flag file in the app container starts the analysis on
-    // launch (simctl env vars do not survive the GUI launch path).
-    // Container root derived from tmp dir (iOS apps get no HOME env var).
     DeviceBudget.read().then((b) {
       if (mounted) setState(() => _budget = b);
     });
@@ -82,17 +99,60 @@ class _PinScreenState extends State<PinScreen> {
     if (widget.initialIncludePrivate != null) {
       includePrivate = widget.initialIncludePrivate!;
     }
+    final given = widget.initialName?.trim() ?? '';
+    if (given.isNotEmpty) {
+      nameCtl.text = given;
+      _nameTyped = true;
+    } else {
+      _scheduleSuggestion();
+    }
     // opened from a region: frame the map on it once the map has a size
     if (widget.initialRegionId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _frameRegion(widget.initialRegionId!));
     }
-    final container = containerRoot;
-    final flag = File('$container/Documents/ss_autorun').existsSync();
-    // ignore: avoid_print
-    print('foreground: launch container=$container autorun=$flag');
-    if (flag) {
+    // Test hook (audit L5): a flag file in the app container starts the
+    // analysis as soon as this screen opens — how headless simulator runs
+    // drive the app, since simctl environment variables do not reach a GUI
+    // launch. Nothing creates this file but a test.
+    if (File('$appDocs/ss_autorun').existsSync()) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _run());
     }
+  }
+
+  @override
+  void dispose() {
+    _suggestDebounce?.cancel();
+    super.dispose();
+  }
+
+  /// Re-suggest a name once the pin settles. Only local data is read: the
+  /// cells of a downloaded region around the pin. Elsewhere the name comes
+  /// from the map itself once Load has read it, in the pipeline.
+  void _scheduleSuggestion() {
+    if (_nameTyped) return;
+    _suggestDebounce?.cancel();
+    _suggestDebounce = Timer(const Duration(milliseconds: 450), () async {
+      final (lat, lon) = _pin.value;
+      final seq = ++_suggestSeq;
+      Region? region;
+      for (final r in _regions) {
+        if (r.complete && r.contains(lat, lon)) {
+          region = r;
+          break;
+        }
+      }
+      String? name;
+      if (region != null) {
+        final roads = await _suggestFromCells(
+            regionCellPaths(appDocs, region, lat, lon, 600), lat, lon);
+        name = composeStudyName(region.name, roads);
+      }
+      if (!mounted || seq != _suggestSeq || _nameTyped) return;
+      setState(() {
+        _suggested = name;
+        nameCtl.text = name ?? '';
+      });
+    });
   }
   static const allRadii = [400.0, 800.0, 1200.0, 1500.0, 2000.0, 2500.0, 3000.0, 4000.0, 5000.0, 10000.0];
   final Set<double> radiiSel = {400.0, 800.0, 1200.0, 1500.0, 2000.0};
@@ -148,6 +208,77 @@ class _PinScreenState extends State<PinScreen> {
   }
 
 
+  /// Words for a radius set, for the "this discards it" warning.
+  static String _radiiWords(List<double> rs) => rs
+      .map((r) => r >= 1000
+          ? '${(r / 1000).toStringAsFixed(r % 1000 == 0 ? 0 : 1)} km'
+          : '${r.round()} m')
+      .join(', ');
+
+  /// An interrupted study already lives at this pin (P9). With the same
+  /// settings, Run simply continues it — no new fetch, which could hand the
+  /// engine a different map than the checkpoint was computed on. With
+  /// different settings the checkpoint would be discarded, so say so first.
+  /// Returns true when the caller should go ahead with a fresh run.
+  Future<bool> _checkInterrupted(double lat, double lon) async {
+    final e = readStudy('$appDocs/studies/${studyIdOf(lat, lon)}');
+    if (e == null || e.status != StudyStatus.interrupted) return true;
+    final c = e.checkpoint;
+    if (c == null || !c.usable) return true; // nothing worth keeping
+    final same = e.includePrivate == includePrivate &&
+        e.radii.length == radii.length &&
+        List.generate(radii.length, (i) => e.radii[i] == radii[i]).every((b) => b);
+    if (!mounted) return false;
+    if (same) {
+      await continueStudy(context, e);
+      return false;
+    }
+    final changes = <String>[
+      if (!(e.radii.length == radii.length &&
+          List.generate(radii.length, (i) => e.radii[i] == radii[i]).every((b) => b)))
+        'radii ${_radiiWords(e.radii)} -> ${_radiiWords(radii)}',
+      if (e.includePrivate != includePrivate)
+        includePrivate ? 'private roads now included' : 'private roads now left out',
+    ];
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _surface,
+        title: Text('"${e.title}" has a saved analysis',
+            style: const TextStyle(color: _text, fontSize: 17)),
+        content: Text(
+            'It is ${c.percent} done (saved ${savedWhen(c.saved, DateTime.now())}). '
+            'Running with these settings discards it: ${changes.join('; ')}.',
+            style: const TextStyle(color: _dim, fontSize: 13.5, height: 1.45)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel', style: TextStyle(color: _dim))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, 'discard'),
+              child: const Text('Discard it and run these',
+                  style: TextStyle(color: Color(0xFFE8A28A)))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, 'continue'),
+              child: const Text('Continue the saved one',
+                  style: TextStyle(color: _text))),
+        ],
+      ),
+    );
+    if (choice == 'continue' && mounted) {
+      await continueStudy(context, e);
+      return false;
+    }
+    if (choice != 'discard') return false;
+    for (final f in [checkpointFile, ownExtractFile, ownExtractMetaFile]) {
+      try {
+        final file = File('${e.dir}/$f');
+        if (file.existsSync()) file.deleteSync();
+      } catch (_) {}
+    }
+    return true;
+  }
+
   /// Buffer sampling rate chosen for this run: 1.0 unless the analyst took
   /// the sampled-choice offer on a long study.
   double _choiceSample = 1.0;
@@ -155,6 +286,14 @@ class _PinScreenState extends State<PinScreen> {
   Future<void> _run() async {
     final lat = double.tryParse(latCtl.text), lon = double.tryParse(lonCtl.text);
     if (lat == null || lon == null || radii.isEmpty) return;
+    // one engine per app: a study that is running must finish or be stopped
+    final live = StudyRun.active;
+    if (live != null && live.busy) {
+      await showRunningElsewhere(context, live);
+      return;
+    }
+    if (!await _checkInterrupted(lat, lon)) return;
+    if (!mounted) return;
     // Device guardrail: refuse a study this device cannot hold, and say what
     // to change. Confirm (do not block) a merely large one.
     final est = _estimate;
@@ -201,102 +340,47 @@ class _PinScreenState extends State<PinScreen> {
       status = 'Preparing…';
     });
     try {
-      final rmax = radii.reduce((a, b) => a > b ? a : b);
+      final rmax = radii.reduce(math.max);
       // Practice rule (spec S1): map extent = 2 x largest finite radius,
       // and never less than study area + Rmax of hinterland.
-      final fetchR = math.max(2.0 * rmax, studyM + rmax);
-      // Offline mode (spec §S2): use a cached extract when present, else
-      // fetch. The extract always ends up in the cache FILE and travels as a
-      // path — the engine reads it off disk itself, so a metropolitan
-      // extract (>100 MB) never sits in Dart as a string.
-      final container = containerRoot;
-      final cache = File('$container/Documents/extract.json');
-      final meta = File('$container/Documents/extract.meta.json');
-      void writeMeta() => meta.writeAsStringSync(jsonEncode(
-          {'pin_lat': lat, 'pin_lon': lon, 'fetch_radius_m': fetchR}));
-      // Cache is valid only for (approximately) the same pin and a fetch
-      // radius at least as large as this run needs. The tiny meta sidecar
-      // answers that without decoding the whole extract.
-      var cacheOk = false;
-      if (cache.existsSync()) {
-        try {
-          final v = jsonDecode(meta.existsSync()
-              ? meta.readAsStringSync()
-              : cache.readAsStringSync()) as Map<String, dynamic>;
-          final dLat = ((v['pin_lat'] as num).toDouble() - lat).abs() * 110600.0;
-          final dLon = ((v['pin_lon'] as num).toDouble() - lon).abs() * 111320.0;
-          final r = (v['fetch_radius_m'] as num).toDouble();
-          cacheOk = dLat < 250 && dLon < 250 && r >= fetchR * 0.99;
-        } catch (_) {
-          cacheOk = false;
-        }
-      }
-      // A downloaded region always wins: it is local, complete and dated.
-      final region = regionFor(container + '/Documents', lat, lon, fetchR);
-      String? fromRegion;
-      if (region != null) {
-        setState(() => status = 'Using downloaded region "${region.name}"…');
-        fromRegion = extractFromRegion(
-          docs: '$container/Documents',
-          region: region,
-          lat: lat,
-          lon: lon,
-          radiusM: fetchR,
-          onStatus: (s) => setState(() => status = s),
-        );
-      }
-      if (fromRegion != null) {
-        cache.writeAsStringSync(fromRegion);
-        writeMeta();
-      } else if (cacheOk) {
-        setState(() => status = 'Using cached network extract…');
-        // ignore: avoid_print
-        print('foreground: using cached extract');
-      } else {
-        // Prefer pre-built static extracts (seconds); Overpass is the fallback.
-        // ignore: avoid_print
-        print('foreground: fetching, radius=$fetchR');
-        var extract = await fetchStaticExtract(
-          lat: lat,
-          lon: lon,
-          radiusM: fetchR,
-          onStatus: (s) => setState(() => status = s),
-        );
-        if (extract == null) {
-          setState(() => status = 'Area not pre-built — fetching from OpenStreetMap…');
-          extract = await fetchExtract(
-            lat: lat,
-            lon: lon,
-            radiusM: fetchR,
-            onStatus: (s) => setState(() => status = s),
-          );
-        }
-        cache.writeAsStringSync(extract);
-        writeMeta();
-      }
+      final extract = await acquireExtract(
+        docs: appDocs,
+        lat: lat,
+        lon: lon,
+        fetchR: fetchRadiusFor(rmax, studyM),
+        onStatus: (s) {
+          if (mounted) setState(() => status = s);
+        },
+      );
       final gates = _loadGates();
       final autoRun = File('$appDocs/ss_autorun').existsSync();
+      final run = await StudyRun.claim(
+        StudyParams(
+          lat: lat,
+          lon: lon,
+          studyM: studyM,
+          radii: radii,
+          includePrivate: includePrivate,
+          docs: appDocs,
+          name: nameCtl.text.trim(),
+          // split the radii into passes when a single pass would not fit
+          // this device (0 = no split needed)
+          radiiPerPass: _plan.$1,
+          maxThreads: _plan.$2,
+          choiceSample: _choiceSample,
+        ),
+        extractPath: extract,
+        gates: gates,
+        onGatesSaved: _saveGates,
+      );
       if (!mounted) return;
+      if (run == null) {
+        final other = StudyRun.active;
+        if (other != null) await showRunningElsewhere(context, other);
+        return;
+      }
       Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => PipelineScreen(
-                params: StudyParams(
-                  lat: lat,
-                  lon: lon,
-                  studyM: studyM,
-                  radii: radii,
-                  includePrivate: includePrivate,
-                  docs: appDocs,
-                  // split the radii into passes when a single pass would not
-                  // fit this device (0 = no split needed)
-                  radiiPerPass: _plan.$1,
-                  maxThreads: _plan.$2,
-                  choiceSample: _choiceSample,
-                ),
-                extractPath: cache.path,
-                gates: gates,
-                onGatesSaved: _saveGates,
-                autoRun: autoRun,
-              )));
+          builder: (_) => PipelineScreen(run: run, autoRun: autoRun)));
     } catch (e) {
       // ignore: avoid_print
       print('foreground: run failed: $e');
@@ -305,26 +389,29 @@ class _PinScreenState extends State<PinScreen> {
             .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
       }
     } finally {
-      if (mounted)
-
+      if (mounted) {
         setState(() {
           running = false;
           status = '';
         });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, c) {
-      final wide = c.maxWidth >= 700;
-      return Scaffold(
-        backgroundColor: _bg,
-        body: SafeArea(
-          child: wide ? _buildWide() : _buildCompact(),
-        ),
-      );
-    });
+    return WindowTitle(
+      title: 'New study',
+      child: LayoutBuilder(builder: (context, c) {
+        final wide = c.maxWidth >= 700;
+        return Scaffold(
+          backgroundColor: _bg,
+          body: SafeArea(
+            child: wide ? _buildWide() : _buildCompact(),
+          ),
+        );
+      }),
+    );
   }
 
   Widget _buildCompact() => Center(
@@ -365,6 +452,9 @@ class _PinScreenState extends State<PinScreen> {
       ]);
 
   List<Widget> _header() => const [
+        SizedBox(height: 4),
+        // this screen had no way back at all on a Mac — no swipe, no button
+        BackHome(),
         SizedBox(height: 16),
         Text('ANALYSIS ORIGIN',
             style: TextStyle(
@@ -443,8 +533,12 @@ class _PinScreenState extends State<PinScreen> {
               }
             }
             if (partial != null) {
-              text = 'Pin is in "${partial.name}" but the ${(fetchR / 1000).toStringAsFixed(0)} km map '
-                  'runs past its edge - the rest comes from the network';
+              // The region is only used when it holds the WHOLE map; a map
+              // that runs past its edge is fetched entire from the network
+              // (the line used to say "the rest", which was not true).
+              text = 'Pin is in "${partial.name}", but its map (${(fetchR / 1000).toStringAsFixed(0)} km '
+                  'radius) runs past the region\'s edge, so the whole map comes from '
+                  'the network';
               color = const Color(0xFFE8A28A);
             } else {
               text = 'Not in a downloaded region - map from pre-built cells or OpenStreetMap';
@@ -516,6 +610,7 @@ class _PinScreenState extends State<PinScreen> {
         latCtl.text = lat.toStringAsFixed(5);
         lonCtl.text = lon.toStringAsFixed(5);
         _pin.value = (lat, lon);
+        _scheduleSuggestion();
       },
     );
     final stack = Stack(children: [
@@ -564,6 +659,8 @@ class _PinScreenState extends State<PinScreen> {
 
   List<Widget> _controls() => [
         ..._regionChips(),
+        _nameField(),
+        const SizedBox(height: 14),
         Row(children: [
           Expanded(child: _field('Latitude', latCtl)),
           const SizedBox(width: 12),
@@ -594,7 +691,7 @@ class _PinScreenState extends State<PinScreen> {
                   style: TextStyle(fontSize: 14.5, color: _text))),
           Switch(
             value: includePrivate,
-            activeColor: const Color(0xFF3FB566),
+            activeThumbColor: const Color(0xFF3FB566),
             onChanged: (v) => setState(() => includePrivate = v),
           ),
         ]),
@@ -666,6 +763,41 @@ class _PinScreenState extends State<PinScreen> {
           ),
         ),
       ];
+
+  /// What the study is called, before anything is computed (P11).
+  Widget _nameField() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Study name', style: TextStyle(fontSize: 12, color: _dim)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: nameCtl,
+            style: const TextStyle(color: _text, fontSize: 15),
+            onChanged: (v) {
+              // the analyst's own name is never overwritten by a suggestion
+              _nameTyped = v.trim().isNotEmpty && v != _suggested;
+              if (v.trim().isEmpty) _scheduleSuggestion();
+            },
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: _surface,
+              hintText: 'Named from the map\'s major roads once it loads',
+              hintStyle: const TextStyle(color: Color(0xFF6E7987), fontSize: 13),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: _border)),
+              focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: _dim)),
+            ),
+          ),
+          if (!_nameTyped && _suggested != null)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text('Suggested from the roads near the pin - edit freely',
+                  style: TextStyle(fontSize: 11, color: Color(0xFF6E7987))),
+            ),
+        ],
+      );
 
   Widget _field(String label, TextEditingController ctl) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,

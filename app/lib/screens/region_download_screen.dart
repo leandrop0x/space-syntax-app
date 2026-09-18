@@ -13,10 +13,10 @@ import '../mercator.dart' as merc;
 import '../paths.dart';
 import '../regions.dart';
 import '../tiles.dart';
+import 'nav.dart';
 
 const _bg = Color(0xFF10141A);
 const _mapBg = Color(0xFF0C1015);
-const _surface = Color(0xFF161B22);
 const _border = Color(0xFF232A33);
 const _text = Color(0xFFEDF1F6);
 const _dim = Color(0xFF8B95A3);
@@ -73,9 +73,13 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
 
   Future<void> _download() async {
     final (s, w, n, e) = _bbox;
-    final name = _nameCtl.text.trim().isEmpty
+    // Named before anything is fetched when the analyst typed a name; else
+    // named from the map's own main roads once the first cells arrive (P11)
+    // — never from a geocoding service, and always renameable.
+    final typed = _nameCtl.text.trim();
+    final name = typed.isEmpty
         ? '${_lat.toStringAsFixed(2)}, ${_lon.toStringAsFixed(2)}'
-        : _nameCtl.text.trim();
+        : typed;
     setState(() {
       _downloading = true;
       _progress = null;
@@ -85,10 +89,15 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
       final r = await downloadRegion(
         docs: _docs,
         name: name,
+        id: regionIdFor(typed, _lat, _lon),
         south: s,
         west: w,
         north: n,
         east: e,
+        suggestName: typed.isEmpty,
+        onNamed: (named) {
+          if (mounted) setState(() => _nameCtl.text = named);
+        },
         onProgress: (p) {
           if (mounted) setState(() => _progress = p);
         },
@@ -97,8 +106,8 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(r.complete
-                ? '"$name" is ready to use offline'
-                : '"$name": ${r.failed} of ${r.cells} cells could not be fetched - '
+                ? '"${r.name}" is ready to use offline'
+                : '"${r.name}": ${r.failed} of ${r.cells} cells could not be fetched - '
                     'Resume from the Regions page to try them again')));
       }
     } catch (err) {
@@ -120,6 +129,15 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return WindowTitle(
+      title: 'Download an area',
+      // leaving mid-download would orphan it; the back button already said
+      // so by greying out, and Esc and Studies now ask the same way
+      child: PopScope(canPop: !_downloading, child: _page()),
+    );
+  }
+
+  Widget _page() {
     final (s, w, n, e) = _bbox;
     return Scaffold(
       backgroundColor: _bg,
@@ -131,20 +149,9 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  InkWell(
-                    onTap: _downloading ? null : () => Navigator.of(context).pop(false),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: _surface,
-                        border: Border.all(color: _border),
-                        borderRadius: BorderRadius.circular(22),
-                      ),
-                      child: const Icon(Icons.arrow_back,
-                          size: 18, color: Color(0xFFB8C2CE)),
-                    ),
-                  ),
+                  BackHome(
+                      enabled: !_downloading,
+                      onBack: () => Navigator.of(context).pop(false)),
                   const SizedBox(width: 12),
                   const Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -208,7 +215,7 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Region name',
                         labelStyle: TextStyle(color: _dim, fontSize: 13),
-                        hintText: 'e.g. Metro Manila, Barcelona',
+                        hintText: 'e.g. Metro Manila - or leave blank to name it from the map',
                         hintStyle: TextStyle(color: _dim, fontSize: 13),
                       ),
                     ),

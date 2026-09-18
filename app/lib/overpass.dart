@@ -58,7 +58,7 @@ Future<String> fetchExtract({
       for (var attempt = 0; attempt < _endpoints.length * 2 && !fetched; attempt++) {
         final ep = _endpoints[endpointIdx % _endpoints.length];
         onStatus?.call(
-            'Fetching network ${t + 1}/${tiles.length}${attempt > 0 ? ' (retry ${attempt})' : ''}…');
+            'Fetching network ${t + 1}/${tiles.length}${attempt > 0 ? ' (retry $attempt)' : ''}…');
         try {
           final req = await client.postUrl(Uri.parse(ep));
           req.headers.contentType =

@@ -1,14 +1,16 @@
 // Studies library (mockup 07): saved pins reopen instantly from local storage.
+// Interrupted runs are listed too, with how far they got and one Continue
+// (P9); the study running right now shows its live progress and re-attaches
+// on tap (P12).
 
 import 'dart:convert';
 import 'dart:io';
 import '../paths.dart';
-import 'dart:isolate';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../device_budget.dart';
 import '../pipeline.dart';
-import '../models.dart';
+import '../study_store.dart';
 import '../thumbnail.dart';
 import '../cloud_sync.dart';
 import '../tiles.dart';
@@ -18,9 +20,11 @@ import 'package:file_selector/file_selector.dart';
 import '../transfer.dart';
 import '../share_anchor.dart';
 import 'credits_screen.dart';
+import 'nav.dart';
 import 'regions_screen.dart';
 import 'onboarding_screen.dart';
 import 'pin_screen.dart';
+import 'pipeline_screen.dart';
 import 'results_screen.dart';
 
 const _bg = Color(0xFF10141A);
@@ -28,6 +32,9 @@ const _surface = Color(0xFF161B22);
 const _border = Color(0xFF232A33);
 const _text = Color(0xFFEDF1F6);
 const _dim = Color(0xFF8B95A3);
+const _amber = Color(0xFFE8A28A);
+const _teal = Color(0xFF3FB3C6);
+const _green = Color(0xFF7BE38B);
 
 class StudiesScreen extends StatefulWidget {
   const StudiesScreen({super.key});
@@ -66,6 +73,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
     super.initState();
     _loadPrefs();
     _tiles.addListener(_onTiles);
+    StudyRun.changes.addListener(_onRuns);
     // another device changed a pin or a correction
     CloudSync.onRemoteChange(() => _sync());
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -93,9 +101,22 @@ class _StudiesScreenState extends State<StudiesScreen> {
     if (mounted) setState(() {});
   }
 
+  /// A run's progress changed, or a run started or ended. Coalesced to one
+  /// rebuild per frame: the Library re-reads its folders when it builds.
+  bool _runRebuildQueued = false;
+  void _onRuns() {
+    if (!mounted || _runRebuildQueued) return;
+    _runRebuildQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _runRebuildQueued = false;
+      if (mounted) setState(() {});
+    });
+  }
+
   @override
   void dispose() {
     _tiles.removeListener(_onTiles);
+    StudyRun.changes.removeListener(_onRuns);
     super.dispose();
   }
 
@@ -172,19 +193,20 @@ class _StudiesScreenState extends State<StudiesScreen> {
   Future<void> _backfillThumbs() async {
     if (_backfilling) return;
     _backfilling = true;
-    for (final m in _studies()) {
-      final dir = m['_dir'] as String;
+    for (final e in _studies()) {
+      if (e.status != StudyStatus.complete) continue;
+      // never beside a run: a big payload's parse is gigabytes on its own
+      if (StudyRun.active?.busy == true) break;
       // StudyThumb.read rejects the older normalised sketches, which carried no
       // geography and so cannot be placed against imagery — those get rebuilt.
       // The atlas sidecar is likewise version-checked, not just present: a
       // pre-v2 sidecar lacks the raw measures the atlas now prints.
-      if (StudyThumb.read(dir) != null && _atlasSidecarCurrent(dir)) continue;
-      final src = File('$dir/engine_out.json');
-      if (!src.existsSync()) continue;
+      if (StudyThumb.read(e.dir) != null && _atlasSidecarCurrent(e.dir)) continue;
+      if (!File('${e.dir}/engine_out.json').existsSync()) continue;
       try {
         // builds the thumbnail sketch and the atlas sidecar in one pass, so a
         // later export never has to parse the payload
-        await buildStudySidecars(dir);
+        await buildStudySidecars(e.dir);
         if (!mounted) return;
         setState(() {});
       } catch (_) {
@@ -218,36 +240,20 @@ class _StudiesScreenState extends State<StudiesScreen> {
     }
   }
 
-  String _titleOf(Map<String, dynamic> m) {
-    final name = (m['name'] as String?)?.trim();
-    if (name != null && name.isNotEmpty) return name;
-    return '${(m['lat'] as num).toStringAsFixed(4)}, ${(m['lon'] as num).toStringAsFixed(4)}';
+  String? get _liveId {
+    final r = StudyRun.active;
+    return r != null && r.busy ? r.studyId : null;
   }
 
-  List<Map<String, dynamic>> _studies() {
-    final dir = Directory('$_docs/studies');
-    if (!dir.existsSync()) return [];
-    final out = <Map<String, dynamic>>[];
-    for (final d in dir.listSync().whereType<Directory>()) {
-      final meta = File('${d.path}/meta.json');
-      if (meta.existsSync()) {
-        try {
-          final m = jsonDecode(meta.readAsStringSync()) as Map<String, dynamic>;
-          m['_dir'] = d.path;
-          out.add(m);
-        } catch (_) {}
-      }
-    }
+  List<StudyEntry> _studies() {
+    final out = listStudies(_docs, liveId: _liveId);
     switch (_sort) {
       case StudySort.dateDesc:
-        out.sort((a, b) =>
-            (b['saved'] ?? '').toString().compareTo((a['saved'] ?? '').toString()));
+        out.sort((a, b) => b.when.compareTo(a.when));
       case StudySort.dateAsc:
-        out.sort((a, b) =>
-            (a['saved'] ?? '').toString().compareTo((b['saved'] ?? '').toString()));
+        out.sort((a, b) => a.when.compareTo(b.when));
       case StudySort.nameAsc:
-        out.sort((a, b) =>
-            _titleOf(a).toLowerCase().compareTo(_titleOf(b).toLowerCase()));
+        out.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
     }
     return out;
   }
@@ -276,10 +282,10 @@ class _StudiesScreenState extends State<StudiesScreen> {
     _savePrefs();
   }
 
-  /// Long-press menu: name it, send it to another device, or both.
-  Future<void> _studyMenu(Map<String, dynamic> m) async {
-    final name = (m['name'] as String?)?.trim();
-    final id = studyIdOf((m['lat'] as num).toDouble(), (m['lon'] as num).toDouble());
+  /// Long-press menu: continue it, name it, send it to another device.
+  Future<void> _studyMenu(StudyEntry e) async {
+    final unfinished =
+        e.status == StudyStatus.interrupted || e.status == StudyStatus.running;
     await showModalBottomSheet(
       context: context,
       backgroundColor: _surface,
@@ -288,56 +294,91 @@ class _StudiesScreenState extends State<StudiesScreen> {
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 8),
-          ListTile(
-            leading: const Icon(Icons.drive_file_rename_outline, color: _text),
-            title: const Text('Rename', style: TextStyle(color: _text, fontSize: 15)),
-            onTap: () {
-              Navigator.pop(ctx);
-              _rename(m);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.ios_share, color: _text),
-            title: const Text('Send to another device',
-                style: TextStyle(color: _text, fontSize: 15)),
-            subtitle: const Text('Full study - opens without recomputing',
-                style: TextStyle(color: _dim, fontSize: 12)),
-            onTap: () async {
-              Navigator.pop(ctx);
-              try {
-                await shareStudy(_docs, id, name,
-                    origin: shareAnchor(context));
-              } catch (e) {
-                _snack('$e');
-              }
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.push_pin_outlined, color: _text),
-            title: const Text('Share just the pin',
-                style: TextStyle(color: _text, fontSize: 15)),
-            subtitle: const Text('Tiny file - set up the same study elsewhere',
-                style: TextStyle(color: _dim, fontSize: 12)),
-            onTap: () async {
-              Navigator.pop(ctx);
-              try {
-                await sharePin(
-                    _docs,
-                    SharedPin(
-                      lat: (m['lat'] as num).toDouble(),
-                      lon: (m['lon'] as num).toDouble(),
-                      radii: ((m['radii'] as List?) ?? [])
-                          .map((r) => (r as num).toDouble())
-                          .toList(),
-                      includePrivate: m['include_private'] == true,
-                      name: name,
-                    ),
-                    origin: shareAnchor(context));
-              } catch (e) {
-                _snack('$e');
-              }
-            },
-          ),
+          if (unfinished)
+            ListTile(
+              leading: const Icon(Icons.play_arrow_rounded, color: _text),
+              title: Text(e.status == StudyStatus.running ? 'Open the running analysis' : 'Continue',
+                  style: const TextStyle(color: _text, fontSize: 15)),
+              subtitle: Text(e.stateLine(DateTime.now()),
+                  style: const TextStyle(color: _dim, fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _continue(e);
+              },
+            ),
+          if (unfinished && e.hasPayload)
+            ListTile(
+              leading: const Icon(Icons.map_outlined, color: _text),
+              title: const Text('Open the radii finished so far',
+                  style: TextStyle(color: _text, fontSize: 15)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _openResults(e);
+              },
+            ),
+          if (e.status == StudyStatus.interrupted && e.checkpoint != null)
+            ListTile(
+              leading: const Icon(Icons.delete_sweep_outlined, color: _amber),
+              title: const Text('Discard the saved analysis',
+                  style: TextStyle(color: _amber, fontSize: 15)),
+              subtitle: const Text('Continuing then starts the analysis from zero',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _discardSaved(e);
+              },
+            ),
+          if (!e.meta.containsKey('stub'))
+            ListTile(
+              leading: const Icon(Icons.drive_file_rename_outline, color: _text),
+              title: const Text('Rename', style: TextStyle(color: _text, fontSize: 15)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _rename(e);
+              },
+            ),
+          if (e.status == StudyStatus.complete)
+            ListTile(
+              leading: const Icon(Icons.ios_share, color: _text),
+              title: const Text('Send to another device',
+                  style: TextStyle(color: _text, fontSize: 15)),
+              subtitle: const Text('Full study - opens without recomputing',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                try {
+                  await shareStudy(_docs, e.id, e.name,
+                      origin: shareAnchor(context));
+                } catch (err) {
+                  _snack('$err');
+                }
+              },
+            ),
+          if (!e.meta.containsKey('stub'))
+            ListTile(
+              leading: const Icon(Icons.push_pin_outlined, color: _text),
+              title: const Text('Share just the pin',
+                  style: TextStyle(color: _text, fontSize: 15)),
+              subtitle: const Text('Tiny file - set up the same study elsewhere',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                try {
+                  await sharePin(
+                      _docs,
+                      SharedPin(
+                        lat: e.lat,
+                        lon: e.lon,
+                        radii: e.radii,
+                        includePrivate: e.includePrivate,
+                        name: e.name,
+                      ),
+                      origin: shareAnchor(context));
+                } catch (err) {
+                  _snack('$err');
+                }
+              },
+            ),
           const SizedBox(height: 8),
         ]),
       ),
@@ -371,7 +412,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       initialLat: p.lat,
                       initialLon: p.lon,
                       initialRadii: p.radii,
-                      initialIncludePrivate: p.includePrivate)))
+                      initialIncludePrivate: p.includePrivate,
+                      initialName: p.name)))
               .then((_) => setState(() {}));
         case ImportKind.unknown:
           _snack(res.message);
@@ -381,8 +423,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
     }
   }
 
-  Future<void> _rename(Map<String, dynamic> m) async {
-    final ctl = TextEditingController(text: (m['name'] as String?) ?? '');
+  Future<void> _rename(StudyEntry e) async {
+    final ctl = TextEditingController(text: e.name ?? '');
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -410,34 +452,128 @@ class _StudiesScreenState extends State<StudiesScreen> {
       ),
     );
     if (name == null) return;
-    renameStudy(_docs, studyIdOf((m['lat'] as num).toDouble(), (m['lon'] as num).toDouble()), name);
+    renameStudy(_docs, e.id, name);
     setState(() {});
   }
 
-  Future<void> _open(Map<String, dynamic> m) async {
-    final lat = (m['lat'] as num).toDouble(), lon = (m['lon'] as num).toDouble();
-    final path = '${m['_dir']}/engine_out.json';
-    // A study that arrived from another device carries its pin and corrections
-    // but no results — those stay where they were computed. Send it to the pin
-    // screen set up and ready to run rather than failing to open nothing.
-    if (!File(path).existsSync()) {
-      await Navigator.of(context)
-          .push(MaterialPageRoute(
-              builder: (_) => PinScreen(
-                    initialLat: lat,
-                    initialLon: lon,
-                    initialRadii: ((m['radii'] as List?) ?? const [])
-                        .map((r) => (r as num).toDouble())
-                        .toList(),
-                    initialIncludePrivate: m['include_private'] == true,
-                  )))
-          .then((_) => setState(() {}));
-      return;
+  Future<void> _discardSaved(StudyEntry e) async {
+    final c = e.checkpoint;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text('Discard the saved analysis?',
+            style: TextStyle(color: _text, fontSize: 17)),
+        content: Text(
+            c == null || !c.usable
+                ? 'It cannot be continued by this version of the app anyway. '
+                    'The study stays, set up and ready to run.'
+                : 'It is ${c.percent} done (saved ${savedWhen(c.saved, DateTime.now())}). '
+                    'This cannot be undone: continuing starts from zero. The '
+                    'study itself stays.',
+            style: const TextStyle(color: _dim, fontSize: 13.5, height: 1.45)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Keep it', style: TextStyle(color: _text))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Discard', style: TextStyle(color: _amber))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      File('${e.dir}/$checkpointFile').deleteSync();
+    } catch (_) {}
+    setState(() {});
+  }
+
+  Future<void> _continue(StudyEntry e) async {
+    await continueStudy(context, e);
+    if (mounted) setState(() {});
+  }
+
+  /// Open whatever results the study has on disk.
+  Future<void> _openResults(StudyEntry e) async {
+    final path = '${e.dir}/engine_out.json';
+    // read + decode off the UI thread: big studies are 25-100 MB of JSON
+    final results = await parseStudyFileBg(path, e.lat, e.lon);
+    if (!mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => ResultsScreen(
+              results: results,
+              place: e.coords,
+              studyName: e.name,
+              gates: const [],
+              studyM: e.studyM,
+              // L5: routes can be traced on a reopened study — the graph is
+              // rebuilt on first use, which needs no analysis
+              onPrepareRoute: () => prepareRouting(
+                  StudyParams(
+                    lat: e.lat,
+                    lon: e.lon,
+                    studyM: e.studyM,
+                    radii: e.radii.isEmpty ? const [400.0, 800.0, 1200.0, 2000.0] : e.radii,
+                    includePrivate: e.includePrivate,
+                    docs: _docs,
+                  ),
+                  const []),
+              onRerun: (gates, onProgress) async {
+                final radii =
+                    e.radii.isEmpty ? [400.0, 800.0, 1200.0, 2000.0] : e.radii;
+                final budget = await DeviceBudget.read();
+                final p = StudyParams(
+                  lat: e.lat,
+                  lon: e.lon,
+                  studyM: e.studyM,
+                  radii: radii,
+                  includePrivate: e.includePrivate,
+                  docs: _docs,
+                  radiiPerPass: _rerunPlan(radii, budget).$1,
+                  maxThreads: _rerunPlan(radii, budget).$2,
+                );
+                final extract = '$_docs/extract.json';
+                // the engine streams engine_out.json into the study folder
+                // itself; nothing metropolitan-sized passes through Dart
+                await runFullPipeline(p, extract, gates, onProgress: onProgress);
+                // recomputed by the current engine — clear any re-run notice
+                stampEngineBuild(e.dir);
+                return parseStudyFileBg(path, e.lat, e.lon);
+              },
+            )));
+  }
+
+  Future<void> _open(StudyEntry e) async {
+    switch (e.status) {
+      case StudyStatus.running:
+      case StudyStatus.interrupted:
+        // one tap: continue it (or re-attach to it)
+        await _continue(e);
+        return;
+      case StudyStatus.fromCloud:
+        // A study that arrived from another device carries its pin and
+        // corrections but no results — those stay where they were computed.
+        // Send it to the pin screen set up and ready to run.
+        await Navigator.of(context)
+            .push(MaterialPageRoute(
+                builder: (_) => PinScreen(
+                      initialLat: e.lat,
+                      initialLon: e.lon,
+                      initialRadii: e.radii,
+                      initialIncludePrivate: e.includePrivate,
+                      initialName: e.name,
+                    )))
+            .then((_) => setState(() {}));
+        return;
+      case StudyStatus.complete:
+        break;
     }
     // Old numbers deserve a warning BEFORE they are read, not after. A study
     // computed before build 25 holds finite-radius values the engine no longer
     // stands behind (the radius bounded the destination, not the route).
-    if (studyNeedsRerun(m, m['_dir'] as String)) {
+    if (!mounted) return;
+    if (studyNeedsRerun(e.meta, e.dir)) {
       final choice = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -469,69 +605,18 @@ class _StudiesScreenState extends State<StudiesScreen> {
         // re-run from anywhere in the world gets the right map
         await Navigator.of(context).push(MaterialPageRoute(
             builder: (_) => PinScreen(
-                  initialLat: lat,
-                  initialLon: lon,
-                  initialRadii: ((m['radii'] as List?) ?? const [])
-                      .map((r) => (r as num).toDouble())
-                      .toList(),
-                  initialIncludePrivate: m['include_private'] == true,
+                  initialLat: e.lat,
+                  initialLon: e.lon,
+                  initialRadii: e.radii,
+                  initialIncludePrivate: e.includePrivate,
+                  initialName: e.name,
                 )));
         if (mounted) setState(() {});
         return;
       }
     }
     if (!mounted) return;
-    // read + decode off the UI thread: big studies are 25-100 MB of JSON
-    final results = await parseStudyFileBg(path, lat, lon);
-    if (!mounted) return;
-    Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => ResultsScreen(
-              results: results,
-              place: '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}',
-              gates: const [],
-              studyM: (m['study_m'] as num?)?.toDouble(),
-              // L5: routes can be traced on a reopened study — the graph is
-              // rebuilt on first use, which needs no analysis
-              onPrepareRoute: () => prepareRouting(
-                  StudyParams(
-                    lat: lat,
-                    lon: lon,
-                    studyM: (m['study_m'] as num?)?.toDouble() ?? 2000.0,
-                    radii: ((m['radii'] as List?)
-                            ?.map((r) => (r as num).toDouble())
-                            .toList()) ??
-                        const [400.0, 800.0, 1200.0, 2000.0],
-                    includePrivate: m['include_private'] == true,
-                    docs: _docs,
-                  ),
-                  const []),
-              onRerun: (gates, onProgress) async {
-                final radii = ((m['radii'] as List?)
-                        ?.map((r) => (r as num).toDouble())
-                        .toList()) ??
-                    [400.0, 800.0, 1200.0, 2000.0];
-                final budget = await DeviceBudget.read();
-                final p = StudyParams(
-                  lat: lat,
-                  lon: lon,
-                  studyM: (m['study_m'] as num?)?.toDouble() ?? 2000.0,
-                  radii: radii,
-                  includePrivate: m['include_private'] == true,
-                  docs: _docs,
-                  radiiPerPass: _rerunPlan(radii, budget).$1,
-                  maxThreads: _rerunPlan(radii, budget).$2,
-                );
-                final extract = '$_docs/extract.json';
-                // the engine streams engine_out.json into the study folder
-                // itself; nothing metropolitan-sized passes through Dart
-                await runFullPipeline(p, extract, gates,
-                    onProgress: onProgress);
-                // recomputed by the current engine — clear any re-run notice
-                stampEngineBuild(m['_dir'] as String);
-                return parseStudyFileBg(
-                    '${m['_dir']}/engine_out.json', lat, lon);
-              },
-            )));
+    await _openResults(e);
   }
 
   Widget _viewToggle(IconData icon, bool gridValue, String tip) {
@@ -558,41 +643,92 @@ class _StudiesScreenState extends State<StudiesScreen> {
     );
   }
 
+  /// "Running now - 45%" for the live study, from the run itself.
+  String _stateLine(StudyEntry e) {
+    if (e.status == StudyStatus.running) {
+      final r = StudyRun.active;
+      if (r != null && r.studyId == e.id) {
+        return r.stages[2] == StageState.running
+            ? 'Running now - ${(r.progress * 100).floor()}% analysed'
+            : 'Running now - ${r.stages[3] == StageState.running ? 'writing results' : 'preparing the network'}';
+      }
+    }
+    return e.stateLine(DateTime.now());
+  }
+
+  Color _stateColor(StudyEntry e) =>
+      e.status == StudyStatus.running ? _teal : _amber;
+
+  Widget _badge(String text, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.15),
+          border: Border.all(color: color.withValues(alpha: 0.6)),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(text,
+            style: TextStyle(
+                fontSize: 9, letterSpacing: 1.1, color: color, fontFamily: 'monospace')),
+      );
+
   /// One study as a little map. The picture is the point: a grid of coordinates
   /// tells you nothing, a grid of networks is recognisable at a glance.
-  Widget _gridCard(Map<String, dynamic> m) {
-    final saved = (m['saved'] ?? '').toString().split('T').first;
-    final name = (m['name'] as String?)?.trim();
-    final named = name != null && name.isNotEmpty;
-    final thumb = StudyThumb.read(m['_dir'] as String);
-    final stale = studyNeedsRerun(m, m['_dir'] as String);
+  Widget _gridCard(StudyEntry e) {
+    final saved = e.when.split('T').first;
+    final named = e.name != null;
+    final thumb = StudyThumb.read(e.dir);
+    final stale = e.status == StudyStatus.complete && studyNeedsRerun(e.meta, e.dir);
+    final unfinished =
+        e.status == StudyStatus.interrupted || e.status == StudyStatus.running;
+    final km = e.studyM ~/ 1000;
     return InkWell(
-      onTap: () => _open(m),
-      onLongPress: () => _studyMenu(m),
+      onTap: () => _open(e),
+      onLongPress: () => _studyMenu(e),
       borderRadius: BorderRadius.circular(14),
       child: Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: _surface,
-          border: Border.all(color: _border),
+          border: Border.all(color: unfinished ? _stateColor(e).withValues(alpha: 0.6) : _border),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
-            child: Container(
-              color: const Color(0xFF0C1015),
-              child: thumb == null
-                  ? const Center(
-                      child: Icon(Icons.location_on,
-                          color: Color(0xFF3A4552), size: 22))
-                  : CustomPaint(
-                      painter: ThumbPainter(thumb, tiles: _tilesFor(thumb))),
-            ),
+            child: Stack(children: [
+              Positioned.fill(
+                child: Container(
+                  color: const Color(0xFF0C1015),
+                  child: thumb == null
+                      ? Center(
+                          child: Icon(
+                              unfinished ? Icons.hourglass_bottom : Icons.location_on,
+                              color: const Color(0xFF3A4552),
+                              size: 22))
+                      : CustomPaint(
+                          painter: ThumbPainter(thumb, tiles: _tilesFor(thumb))),
+                ),
+              ),
+              if (unfinished)
+                Positioned(
+                  left: 8,
+                  top: 8,
+                  child: _badge(
+                      e.status == StudyStatus.running ? 'RUNNING' : 'INTERRUPTED',
+                      _stateColor(e)),
+                ),
+            ]),
           ),
+          if (e.status == StudyStatus.running)
+            LinearProgressIndicator(
+              value: StudyRun.active?.progress,
+              minHeight: 2,
+              backgroundColor: _border,
+              color: _teal,
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_titleOf(m),
+              Text(e.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -602,18 +738,22 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       color: _text)),
               const SizedBox(height: 2),
               Text(
-                  m['from_cloud'] == true
-                      ? '${((m['study_m'] as num?) ?? 2000) ~/ 1000} km - tap to run'
-                      : stale
-                          ? '${((m['study_m'] as num?) ?? 2000) ~/ 1000} km - re-run needed'
-                          : '${((m['study_m'] as num?) ?? 2000) ~/ 1000} km - $saved',
-                  maxLines: 1,
+                  unfinished
+                      ? _stateLine(e)
+                      : e.status == StudyStatus.fromCloud
+                          ? '$km km - tap to run'
+                          : stale
+                              ? '$km km - re-run needed'
+                              : '$km km - $saved',
+                  maxLines: unfinished ? 2 : 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       fontSize: 11,
-                      color: m['from_cloud'] == true || stale
-                          ? const Color(0xFFE8A28A)
-                          : _dim)),
+                      color: unfinished
+                          ? _stateColor(e)
+                          : e.status == StudyStatus.fromCloud || stale
+                              ? _amber
+                              : _dim)),
             ]),
           ),
         ]),
@@ -621,204 +761,232 @@ class _StudiesScreenState extends State<StudiesScreen> {
     );
   }
 
+  Widget _listCard(StudyEntry e) {
+    final saved = e.when.split('T').first;
+    final named = e.name != null;
+    final stale = e.status == StudyStatus.complete && studyNeedsRerun(e.meta, e.dir);
+    final unfinished =
+        e.status == StudyStatus.interrupted || e.status == StudyStatus.running;
+    return InkWell(
+      onTap: () => _open(e),
+      onLongPress: () => _studyMenu(e),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: _surface,
+          border: Border.all(color: unfinished ? _stateColor(e).withValues(alpha: 0.6) : _border),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(children: [
+          Icon(unfinished ? Icons.hourglass_bottom : Icons.location_on,
+              color: unfinished ? _stateColor(e) : const Color(0xFFFF5C38), size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(e.title,
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: named ? FontWeight.w600 : FontWeight.normal,
+                      fontFamily: named ? null : 'monospace',
+                      color: _text)),
+              const SizedBox(height: 3),
+              Text(
+                  '${e.studyM ~/ 1000} km - ${e.meta['gates'] ?? 0} gates - '
+                  '${named ? '${e.coords} - ' : ''}$saved'
+                  '${e.includePrivate ? ' - private roads in' : ''}',
+                  style: const TextStyle(fontSize: 12, color: _dim)),
+              if (unfinished) ...[
+                const SizedBox(height: 3),
+                Text(_stateLine(e),
+                    style: TextStyle(fontSize: 11.5, color: _stateColor(e))),
+              ],
+              if (stale) ...[
+                const SizedBox(height: 3),
+                const Text('Computed before the radius fix - re-run needed',
+                    style: TextStyle(fontSize: 11.5, color: _amber)),
+              ],
+            ]),
+          ),
+          const Icon(Icons.chevron_right, color: _dim, size: 18),
+        ]),
+      ),
+    );
+  }
+
+  /// The top of the Library when a run was cut short (P9): the most recent
+  /// interrupted study, what it got to, and Continue. One tap — no pin
+  /// screen, no typing.
+  Widget _continueBanner(List<StudyEntry> studies) {
+    final live = studies.where((e) => e.status == StudyStatus.running).toList();
+    final stopped = studies.where((e) => e.status == StudyStatus.interrupted).toList()
+      ..sort((a, b) {
+        final ta = a.checkpoint?.saved.toIso8601String() ?? a.when;
+        final tb = b.checkpoint?.saved.toIso8601String() ?? b.when;
+        return tb.compareTo(ta);
+      });
+    final e = live.isNotEmpty ? live.first : (stopped.isNotEmpty ? stopped.first : null);
+    if (e == null) return const SizedBox.shrink();
+    final running = e.status == StudyStatus.running;
+    final more = stopped.length - (running ? 0 : 1);
+    final color = running ? _teal : _green;
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        border: Border.all(color: color),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(children: [
+        Icon(running ? Icons.sync : Icons.restore, size: 18, color: color),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(e.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 13.5, fontWeight: FontWeight.w600, color: _text)),
+            Text(
+                '${_stateLine(e)}${more > 0 ? ' - $more more interrupted below' : ''}',
+                maxLines: 2,
+                style: const TextStyle(fontSize: 11.5, color: _dim, height: 1.3)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: _text,
+            foregroundColor: _bg,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+          ),
+          onPressed: () => _continue(e),
+          child: Text(running ? 'Open' : 'Continue',
+              style: const TextStyle(fontWeight: FontWeight.w600)),
+        ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final studies = _studies();
-    return Scaffold(
-      backgroundColor: _bg,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const SizedBox(height: 16),
-                Row(children: [
-                  const Text('Studies',
-                      style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
-                  const Spacer(),
-                  InkWell(
-                    onTap: () => Navigator.of(context)
-                        .push(MaterialPageRoute(
-                            builder: (_) => const RegionsScreen()))
-                        .then((_) => setState(() {})),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      margin: const EdgeInsets.only(right: 8),
-                      decoration: BoxDecoration(
-                        color: _surface,
-                        border: Border.all(color: _border),
-                        borderRadius: BorderRadius.circular(22),
+    return WindowTitle(
+      title: 'Studies',
+      child: Scaffold(
+        backgroundColor: _bg,
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const SizedBox(height: 16),
+                  Row(children: [
+                    const Text('Studies',
+                        style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
+                    const Spacer(),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: RoundNavButton(
+                        icon: Icons.public,
+                        tooltip: 'Map regions (${Platform.isMacOS ? '⌘' : ''}R)',
+                        onTap: () => Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => const RegionsScreen()))
+                            .then((_) => setState(() {})),
                       ),
-                      child: const Icon(Icons.public,
-                          size: 18, color: Color(0xFFB8C2CE)),
                     ),
-                  ),
-                  InkWell(
-                    onTap: _import,
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      margin: const EdgeInsets.only(right: 8),
-                      decoration: BoxDecoration(
-                        color: _surface,
-                        border: Border.all(color: _border),
-                        borderRadius: BorderRadius.circular(22),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: RoundNavButton(
+                        icon: Icons.file_download_outlined,
+                        tooltip: 'Import a study or a pin',
+                        onTap: _import,
                       ),
-                      child: const Icon(Icons.file_download_outlined,
-                          size: 18, color: Color(0xFFB8C2CE)),
                     ),
-                  ),
-                  InkWell(
-                    onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const CreditsScreen())),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: _surface,
-                        border: Border.all(color: _border),
-                        borderRadius: BorderRadius.circular(22),
+                    RoundNavButton(
+                      icon: Icons.menu_book_outlined,
+                      tooltip: 'Credits',
+                      onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const CreditsScreen())),
+                    ),
+                  ]),
+                  Text('${studies.length} saved - on this device - hold a study for options',
+                      style: const TextStyle(fontSize: 13, color: _dim)),
+                  _continueBanner(studies),
+                  if (studies.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Row(children: [
+                      InkWell(
+                        onTap: _pickSort,
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: _surface,
+                            border: Border.all(color: _border),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            const Icon(Icons.swap_vert, size: 15, color: _dim),
+                            const SizedBox(width: 6),
+                            Text(_sort.label,
+                                style: const TextStyle(fontSize: 12.5, color: _text)),
+                          ]),
+                        ),
                       ),
-                      child: const Icon(Icons.menu_book_outlined,
-                          size: 18, color: Color(0xFFB8C2CE)),
+                      const Spacer(),
+                      _viewToggle(Icons.grid_view_rounded, true, 'Thumbnails'),
+                      const SizedBox(width: 6),
+                      _viewToggle(Icons.view_list_rounded, false, 'List'),
+                    ]),
+                  ],
+                  const SizedBox(height: 16),
+                  Expanded(
+                    child: studies.isEmpty
+                        ? const Center(
+                            child: Text('No studies yet.\nDrop your first pin below.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: _dim, fontSize: 14, height: 1.6)))
+                        : _grid
+                            ? GridView.builder(
+                                itemCount: studies.length,
+                                gridDelegate:
+                                    const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 2,
+                                  crossAxisSpacing: 10,
+                                  mainAxisSpacing: 10,
+                                  childAspectRatio: 0.82,
+                                ),
+                                itemBuilder: (_, i) => _gridCard(studies[i]),
+                              )
+                            : ListView.separated(
+                                itemCount: studies.length,
+                                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                                itemBuilder: (_, i) => _listCard(studies[i]),
+                              ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _text,
+                        foregroundColor: _bg,
+                        shape:
+                            RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+                      ),
+                      onPressed: () => Navigator.of(context)
+                          .push(MaterialPageRoute(builder: (_) => const PinScreen()))
+                          .then((_) => setState(() {})),
+                      child: const Text('Drop a new pin',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                     ),
                   ),
                 ]),
-                Text('${studies.length} saved - on this device - hold a study for options',
-                    style: const TextStyle(fontSize: 13, color: _dim)),
-                if (studies.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    InkWell(
-                      onTap: _pickSort,
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: _surface,
-                          border: Border.all(color: _border),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          const Icon(Icons.swap_vert, size: 15, color: _dim),
-                          const SizedBox(width: 6),
-                          Text(_sort.label,
-                              style: const TextStyle(fontSize: 12.5, color: _text)),
-                        ]),
-                      ),
-                    ),
-                    const Spacer(),
-                    _viewToggle(
-                        Icons.grid_view_rounded, true, 'Thumbnails'),
-                    const SizedBox(width: 6),
-                    _viewToggle(
-                        Icons.view_list_rounded, false, 'List'),
-                  ]),
-                ],
-                const SizedBox(height: 16),
-                Expanded(
-                  child: studies.isEmpty
-                      ? const Center(
-                          child: Text('No studies yet.\nDrop your first pin below.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: _dim, fontSize: 14, height: 1.6)))
-                      : _grid
-                      ? GridView.builder(
-                          itemCount: studies.length,
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            crossAxisSpacing: 10,
-                            mainAxisSpacing: 10,
-                            childAspectRatio: 0.82,
-                          ),
-                          itemBuilder: (_, i) => _gridCard(studies[i]),
-                        )
-                      : ListView.separated(
-                          itemCount: studies.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 10),
-                          itemBuilder: (_, i) {
-                            final m = studies[i];
-                            final saved =
-                                (m['saved'] ?? '').toString().split('T').first;
-                            final name = (m['name'] as String?)?.trim();
-                            final stale =
-                                studyNeedsRerun(m, m['_dir'] as String);
-                            return InkWell(
-                              onTap: () => _open(m),
-                              onLongPress: () => _studyMenu(m),
-                              child: Container(
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: _surface,
-                                  border: Border.all(color: _border),
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Row(children: [
-                                  const Icon(Icons.location_on,
-                                      color: Color(0xFFFF5C38), size: 20),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                              name != null && name.isNotEmpty
-                                                  ? name
-                                                  : '${(m['lat'] as num).toStringAsFixed(4)}, ${(m['lon'] as num).toStringAsFixed(4)}',
-                                              style: TextStyle(
-                                                  fontSize: 15,
-                                                  fontWeight: name != null && name.isNotEmpty
-                                                      ? FontWeight.w600
-                                                      : FontWeight.normal,
-                                                  fontFamily: name != null && name.isNotEmpty
-                                                      ? null
-                                                      : 'monospace',
-                                                  color: _text)),
-                                          const SizedBox(height: 3),
-                                          Text(
-                                              '${((m['study_m'] as num?) ?? 2000) ~/ 1000} km - ${m['gates'] ?? 0} gates - $saved${m['include_private'] == true ? ' - private roads in' : ''}',
-                                              style: const TextStyle(
-                                                  fontSize: 12, color: _dim)),
-                                          if (stale) ...[
-                                            const SizedBox(height: 3),
-                                            const Text(
-                                                'Computed before the radius fix - re-run needed',
-                                                style: TextStyle(
-                                                    fontSize: 11.5,
-                                                    color: Color(0xFFE8A28A))),
-                                          ],
-                                        ]),
-                                  ),
-                                  const Icon(Icons.chevron_right, color: _dim, size: 18),
-                                ]),
-                              ),
-                            );
-                          },
-                        ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _text,
-                      foregroundColor: _bg,
-                      shape:
-                          RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-                    ),
-                    onPressed: () => Navigator.of(context)
-                        .push(MaterialPageRoute(builder: (_) => const PinScreen()))
-                        .then((_) => setState(() {})),
-                    child: const Text('Drop a new pin',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                  ),
-                ),
-              ]),
+              ),
             ),
           ),
         ),

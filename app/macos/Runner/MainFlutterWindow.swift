@@ -15,8 +15,28 @@ class MainFlutterWindow: NSWindow {
     let messenger = flutterViewController.engine.binaryMessenger
     registerCloudChannel(messenger)
     registerDeviceBudgetChannel(messenger)
+    registerWindowChannel(messenger)
 
     super.awakeFromNib()
+  }
+
+  /// The window title follows the screen: "Makati CBD — Results", "Map
+  /// regions" (P12). It never changed before, so nothing on screen said
+  /// where you were.
+  private func registerWindowChannel(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(
+      name: "dev.leandrop0x.foreground/window", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      switch call.method {
+      case "setTitle":
+        if let title = call.arguments as? String {
+          self?.title = title
+        }
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
   }
 
   /// Pins and corrections across the owner's own devices — the same iCloud

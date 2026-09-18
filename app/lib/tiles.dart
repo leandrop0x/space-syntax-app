@@ -3,10 +3,8 @@
 // Source is pluggable; default is Esri World Imagery (free with attribution;
 // keep the required credit line visible whenever imagery is shown).
 
-import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -30,7 +28,7 @@ final esriWorldImagery = TileSource(
 class TileProvider extends ChangeNotifier {
   final TileSource source;
   final Directory cacheDir;
-  final _mem = LinkedHashMap<String, ui.Image>();
+  final _mem = <String, ui.Image>{};
   final _pending = <String>{};
   final _failed = <String>{};
   static const _memCap = 120;
