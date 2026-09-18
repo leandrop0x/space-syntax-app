@@ -24,6 +24,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'acquire.dart';
 import 'atlas_data.dart';
 import 'cloud_sync.dart';
+import 'continued_processing.dart';
 import 'engine.dart' as engine;
 import 'mercator.dart' as merc;
 import 'models.dart';
@@ -1062,6 +1063,22 @@ class StudyRun extends ChangeNotifier {
     anTotal = 0;
     stopRequested = false;
     refusal = null;
+    // §8: ask iOS to keep this process alive if the analyst backgrounds the
+    // app mid-analysis. A no-op below iOS 26 or off iOS; expiry (normal, not
+    // an error) is wired straight to the same stop the analyst's own Stop
+    // button uses, which already checkpoints at the next chunk boundary.
+    // try/finally so the lifeline is released on every exit below — stopped,
+    // refused, or finished — without touching the three returns themselves.
+    unawaited(ContinuedProcessing.start(title: displayName, subtitle: 'Analysing…'));
+    ContinuedProcessing.onExpiring = requestStop;
+    try {
+      return await _runAnalysisChunks(ckpt, sdir);
+    } finally {
+      unawaited(ContinuedProcessing.stop());
+    }
+  }
+
+  Future<bool> _runAnalysisChunks(String ckpt, String sdir) async {
     var passTotal = 0;
     var complete = false;
     while (!complete) {
@@ -1156,6 +1173,9 @@ class StudyRun extends ChangeNotifier {
         notes[2] = '$which$pd / $passTotal origins - '
             '${(100 * progress).toStringAsFixed(0)}%$saved';
       }
+      // cheap; a no-op off iOS, and the system only shows it once the
+      // analyst has actually backgrounded the app
+      ContinuedProcessing.progress(anDone, anTotal, subtitle: notes[2]);
       notifyListeners();
     }
     final out = await engine.stageAnalyze(); // sealed - fetches counts only

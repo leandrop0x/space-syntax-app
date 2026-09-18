@@ -1,5 +1,9 @@
+import BackgroundTasks
 import Flutter
 import UIKit
+
+/// §8: the identifier registered in Info.plist's BGTaskSchedulerPermittedIdentifiers.
+private let continuedProcessingId = "dev.leandrop0x.foreground.analysis"
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -7,15 +11,28 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // BGTaskScheduler requires registration before this method returns —
+    // earlier and stricter than ordinary Flutter plugin setup, which is why
+    // this lives here rather than in didInitializeImplicitFlutterEngine.
+    if #available(iOS 26.0, *) {
+      BGTaskScheduler.shared.register(
+        forTaskWithIdentifier: continuedProcessingId, using: nil
+      ) { [weak self] task in
+        guard let bgTask = task as? BGContinuedProcessingTask else { return }
+        self?.handleContinuedProcessing(bgTask)
+      }
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   private var cloudChannel: FlutterMethodChannel?
+  private var continuedProcessingChannel: FlutterMethodChannel?
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     registerDeviceBudgetChannel(engineBridge.applicationRegistrar.messenger())
     registerCloudChannel(engineBridge.applicationRegistrar.messenger())
+    registerContinuedProcessingChannel(engineBridge.applicationRegistrar.messenger())
   }
 
   /// Pins and corrections across the owner's own devices (issue #26).
@@ -92,6 +109,113 @@ import UIKit
   /// Another device changed something: tell Dart so the library can refresh.
   @objc private func cloudChangedExternally(_ note: Notification) {
     cloudChannel?.invokeMethod("changed", arguments: nil)
+  }
+
+  /// §8: keeps a foreground-started analysis running when the analyst
+  /// backgrounds the app — iOS 26's sanctioned path for exactly this shape
+  /// of work (finite, user-started, progress-reporting), never the
+  /// audio/location tricks. Untyped storage (`Any?`) so this property can
+  /// exist on a deployment target below iOS 26 at all; every access is
+  /// still behind `#available`.
+  ///
+  /// The actual computation is NOT started from this task — it is already
+  /// running as ordinary Dart/Flutter execution (StudyRun's chunk loop),
+  /// kicked off when the analyst tapped Analyze. This object is only the
+  /// lifeline the system grants to keep that process alive past
+  /// backgrounding, and the channel through which Dart hears about expiry
+  /// and reports progress back onto the system's own UI.
+  private var continuedTask: Any?
+  /// Cached at "start" — BGContinuedProcessingTask's title is set only
+  /// through updateTitle(_:subtitle:), which asks for both strings every
+  /// time, so the title has to be remembered here rather than read back.
+  private var continuedTaskTitle = "Analysing"
+
+  private func registerContinuedProcessingChannel(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(
+      name: "dev.leandrop0x.foreground/bgtask", binaryMessenger: messenger)
+    continuedProcessingChannel = channel
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else { result(nil); return }
+      guard #available(iOS 26.0, *) else {
+        // Below the floor (iOS 15) or a platform where this type does not
+        // exist at all: every call is a harmless no-op, and the app already
+        // checkpoints every chunk while backgrounded regardless (§9/C1).
+        result(nil)
+        return
+      }
+      switch call.method {
+      case "start":
+        let args = call.arguments as? [String: Any]
+        let title = (args?["title"] as? String) ?? "Analysing"
+        let subtitle = (args?["subtitle"] as? String) ?? ""
+        self.continuedTaskTitle = title
+        let request = BGContinuedProcessingTaskRequest(
+          identifier: continuedProcessingId, title: title, subtitle: subtitle)
+        request.strategy = .queue
+        do {
+          try BGTaskScheduler.shared.submit(request)
+        } catch {
+          // Not fatal: the run keeps going in the foreground, and still
+          // checkpoints every chunk if it does get backgrounded — it just
+          // will not survive as long once it is. Tell Dart so it can say so
+          // rather than silently promising a lifeline it did not get.
+          result(FlutterError(
+            code: "submit_failed", message: "\(error)", details: nil))
+          return
+        }
+        result(nil)
+
+      case "progress":
+        guard let args = call.arguments as? [String: Any],
+              let done = args["done"] as? Int, let total = args["total"] as? Int,
+              let task = self.continuedTask as? BGContinuedProcessingTask
+        else {
+          result(nil)
+          return
+        }
+        task.progress.totalUnitCount = Int64(max(total, 1))
+        task.progress.completedUnitCount = Int64(done)
+        if let subtitle = args["subtitle"] as? String {
+          task.updateTitle(self.continuedTaskTitle, subtitle: subtitle)
+        }
+        result(nil)
+
+      case "stop":
+        if let task = self.continuedTask as? BGContinuedProcessingTask {
+          let success = (call.arguments as? [String: Any])?["success"] as? Bool ?? true
+          task.setTaskCompleted(success: success)
+        }
+        self.continuedTask = nil
+        result(nil)
+
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  @available(iOS 26.0, *)
+  private func handleContinuedProcessing(_ task: BGContinuedProcessingTask) {
+    continuedTask = task
+    // Expiry is normal, not an error (§8's own design rule) — the system's
+    // time budget is unpublished and depends on thermal state, battery and
+    // memory pressure. Dart's response is requestStop(), which saves at the
+    // next chunk boundary (already checkpointing every chunk while
+    // backgrounded) rather than mid-chunk, since a chunk already in flight
+    // through the FFI cannot be interrupted from here.
+    task.expirationHandler = { [weak self] in
+      self?.continuedProcessingChannel?.invokeMethod("expiring", arguments: nil)
+      // A bounded grace period, not a wait for Dart's own confirmation:
+      // the OS deadline is real and short, and a checkpoint already exists
+      // from ordinary backgrounded operation even if this races it.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+        if let still = self?.continuedTask as? BGContinuedProcessingTask, still === task {
+          still.setTaskCompleted(success: true)
+          self?.continuedTask = nil
+        }
+      }
+    }
+    continuedProcessingChannel?.invokeMethod("granted", arguments: nil)
   }
 
   /// Free space where the app writes. A study of metropolitan size needs

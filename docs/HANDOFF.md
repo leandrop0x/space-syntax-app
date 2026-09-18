@@ -195,6 +195,71 @@ symbol; ship gate unchanged.
   all sidecars written, nothing interrupted. Not touched at any point this
   session (checked repeatedly with `pgrep`/`lsof`/file reads only).
 
+### 2026-09-18 (night, after §2) — §8: the iOS 26 background-leg plumbing, NOT measured on a device
+
+Punchlist P16. Researched from Apple's actual documentation and forum
+threads first (not recall — `BGContinuedProcessingTaskRequest` is iOS 26,
+newer than any training data), and the Swift additions were typechecked
+against the real iOS 27 SDK on this machine (`xcrun swiftc -typecheck`,
+deployment target 15.0) — they compile; a real build was NOT attempted, per
+the standing rule not to touch the app while London's run might still be
+live (it had in fact finished, see above, but the rule was followed before
+that was known).
+
+**Shape of it**: the request is submitted when stage 3 (analysis) STARTS,
+not when the app backgrounds — the API requires an explicit foreground user
+action, and by the time backgrounding happens it is too late to ask.
+`ios/Runner/AppDelegate.swift` registers the task type in
+`didFinishLaunchingWithOptions` (before that method returns — an earlier,
+stricter requirement than ordinary Flutter plugin setup) and submits the
+request from a new `dev.leandrop0x.foreground/bgtask` channel when Dart
+calls `start`. The registration closure's job is narrow: hold onto the
+granted `BGContinuedProcessingTask`, wire its `expirationHandler` to tell
+Dart `"expiring"`, and relay `progress`/`title` updates back onto the
+system's own UI. **The actual computation is not started from that
+closure** — it is already running as ordinary Dart/Flutter execution
+(`StudyRun._runAnalysisChunks`, split out of `_analyse()` so a
+`try`/`finally` around it calls `ContinuedProcessing.start`/`stop` exactly
+once regardless of which of the three exits — stopped, refused, finished —
+the loop takes). Expiry is wired straight to the SAME `requestStop()` the
+analyst's own Stop button already uses, which was already checkpointing
+every chunk while backgrounded (P9/C1) before any of this — §8 adds no new
+save path, only a longer window for the existing one to matter in.
+`lib/continued_processing.dart` is a no-op off iOS or below iOS 26
+(`Platform.isIOS` check on the Dart side; `#available(iOS 26.0, *)` on the
+native side), so the deployment floor stays 15 and nothing about existing
+behaviour changes for anyone not on 26.
+
+**Two real bugs found while researching, both still open on iOS 26.2
+beta 3 per Apple's own forum**: (1) the task PAUSES when the device is
+genuinely locked (not just backgrounded/screen-off) — an assertion
+oversight Apple's own DTS engineer confirmed (FB19916760), fix pending.
+This means a phone put in a pocket, screen off but unlocked, keeps running;
+actually locked, it stalls until unlocked, then presumably resumes — not an
+expiry, just wall-clock unpredictability, which the existing checkpoint
+discipline already tolerates. (2) registration has been reported to
+silently stop firing between OS point releases on at least one device,
+resolving itself without a code or config change — cause undetermined,
+mentioned so it is not mistaken for this app's bug if it recurs.
+
+**What "done" needs and cannot be produced from a desk**: measured on the
+owner's own iPhone and iPad, a ~30k-segment and a ~200k-segment study —
+how many legs an interrupted-by-backgrounding run actually gets, minutes
+allowed per leg, the memory ceiling observed (the planner reads live
+headroom already, C1's own guard applies here unchanged), battery per
+hour. The 3-second grace window in `AppDelegate.swift`'s
+`expirationHandler` (a bounded wait for Dart's own confirmation before
+calling `setTaskCompleted` unconditionally, since the OS deadline is real
+and unpublished) is a guess pending that measurement, not a number from
+Apple's documentation.
+
+**Not touched**: Info.plist gained `BGTaskSchedulerPermittedIdentifiers`
+(`dev.leandrop0x.foreground.analysis`) and `UIBackgroundModes: processing`
+— no ship-gate change (no new FFI symbol, this is app-shell only). `flutter
+analyze` clean; `flutter test` unaffected (58/7, `_analyse()`'s split
+exercised for real by `study_run_test.dart` and `add_radii_test.dart`,
+which both still pass end to end through the real engine).
+
 ### 2026-09-18 — THE MEMORY STUDY: it was one fold (read before touching analyze.rs)
 
 The Mac app reached 10–19 GB on a 246,398-segment × 11-radius study and got
