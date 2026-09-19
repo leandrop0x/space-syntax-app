@@ -3,13 +3,13 @@
 # The ship gate is the important part: Xcode's linker exports nothing from an
 # executable by default, so a missing -exported_symbol line ships an app that
 # passes every simulator test and dies on a real device.
-set -e
+set -eo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 
 echo "=== 1/5  Rust tests ==="
 cd "$ROOT/core"
-~/.cargo/bin/cargo test --release 2>&1 | tail -15
+~/.cargo/bin/cargo test --release 2>&1 | grep -E "^test |test result:"
 
 echo
 echo "=== 2/5  Rust -> iOS static libs ==="

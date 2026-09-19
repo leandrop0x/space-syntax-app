@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Create the Play upload key for SpaceSyntaxApp.
 #
-#   tools/make-android-key.sh
+#   tools/make-android-key.sh            # refuses if a key already exists
+#   tools/make-android-key.sh --rotate   # retires the old key first, silently
 #
 # BACK THIS UP. ~/keys/spacesyntaxapp-upload.jks and the password written
 # beside it in ~/keys/spacesyntaxapp/key.properties are how Google recognises
@@ -23,7 +24,22 @@ PROPS=$KEYS/spacesyntaxapp/key.properties
 JAVA_HOME=${JAVA_HOME:-$(ls -d ~/dev/jdk-17*/Contents/Home 2>/dev/null | head -1)}
 KEYTOOL=$JAVA_HOME/bin/keytool
 
-[ -f "$STORE" ] && { echo "$STORE already exists — refusing to overwrite it"; exit 1; }
+if [ -f "$STORE" ]; then
+  if [ "$1" = "--rotate" ]; then
+    # Move the old key + its password file aside, whole, never opening
+    # either — this script has no business reading a password it is about
+    # to retire, only moving the files that hold it.
+    RETIRED="$KEYS/retired-$(date +%Y%m%d)"
+    mkdir -p "$RETIRED"
+    chmod 700 "$RETIRED"
+    mv "$STORE" "$RETIRED/"
+    [ -f "$PROPS" ] && mv "$PROPS" "$RETIRED/"
+    echo "retired the old key to $RETIRED (contents not read, not shown)"
+  else
+    echo "$STORE already exists — refusing to overwrite it. Use --rotate to retire it first."
+    exit 1
+  fi
+fi
 mkdir -p "$(dirname "$PROPS")"
 PW=$(openssl rand -base64 24)
 

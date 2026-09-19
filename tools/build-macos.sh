@@ -9,9 +9,20 @@
 # first). Re-signing preserves the entitlements Xcode baked in — the sandbox
 # is ON deliberately, so the app gets an iOS-like container and every storage
 # path in the Dart code works unchanged.
-set -e
+set -eo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
+
+echo "== engine tests, both architectures (native + x86_64 under Rosetta)"
+# The two slices are equal in RESULTS, not in BITS — segments.dxf coordinates
+# differ in the 16th decimal digit between arm64 and x86_64 (the chip
+# families' own floating-point maths, found by the Architect-Auditor seat via
+# tools/oracle-run.sh-style comparison; see HANDOFF §0a). Both must still pass
+# every test on their own terms.
+cd core
+~/.cargo/bin/cargo test --release -p ss-core -p ss-ffi 2>&1 | grep -E "^test |test result:"
+~/.cargo/bin/cargo test --release --target x86_64-apple-darwin -p ss-core -p ss-ffi 2>&1 | grep -E "^test |test result:"
+cd "$ROOT"
 
 echo "== engine (universal dylib: arm64 + x86_64)"
 # Build 38's dylib was arm64-only — the app executable and Flutter framework
@@ -19,7 +30,13 @@ echo "== engine (universal dylib: arm64 + x86_64)"
 # silent past launch: the app opened fine on an Intel Mac and only failed at
 # the first engine call. Build both slices explicitly and glue them with
 # lipo; the gate below refuses to ship anything that isn't actually both.
+#
+# The plain (untargeted) build is ALSO kept, deliberately: `flutter test`'s
+# FFI bridge test loads core/target/release/libss_ffi.dylib directly
+# (engine.dart's own search path), not the --target-qualified directories —
+# removing it would leave that test unable to find the engine at all.
 cd core
+~/.cargo/bin/cargo build --release -p ss-ffi
 ~/.cargo/bin/cargo build --release -p ss-ffi --target aarch64-apple-darwin
 ~/.cargo/bin/cargo build --release -p ss-ffi --target x86_64-apple-darwin
 cd "$ROOT"

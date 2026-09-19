@@ -54,12 +54,20 @@ spctl -a -vv "$APP"
 
 echo
 echo "=== 4/6  build the DMG ==="
+DMG="$ROOT/app/build/macos/SpaceSyntaxApp-$V.dmg"
+# Refuse to overwrite — a DMG at this path may already be the one a reviewer
+# validated, or the one actually published. Silently replacing it destroyed
+# exactly that once (2026-09-18: the Architect-Auditor seat could no longer
+# re-verify the first mac-38 asset once this script's own `rm -f` had already
+# taken it, before the owner had approved the swap). This build number's
+# work is done; move the file aside yourself (keep it — do not delete it) if
+# a genuine replacement is actually wanted, or bump pubspec.yaml for a new
+# build number instead.
+[ -f "$DMG" ] && { echo "GATE FAILED: $DMG already exists — refusing to overwrite it"; exit 1; }
 DMGROOT=$(mktemp -d)
 mkdir -p "$DMGROOT/SpaceSyntaxApp"
 ditto "$APP" "$DMGROOT/SpaceSyntaxApp/SpaceSyntaxApp.app"
 ln -s /Applications "$DMGROOT/SpaceSyntaxApp/Applications"
-DMG="$ROOT/app/build/macos/SpaceSyntaxApp-$V.dmg"
-rm -f "$DMG"
 hdiutil create -volname "SpaceSyntaxApp" -srcfolder "$DMGROOT/SpaceSyntaxApp" -ov -format UDZO "$DMG"
 rm -rf "$DMGROOT"
 codesign --force --sign "$IDENTITY" "$DMG"

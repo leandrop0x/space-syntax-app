@@ -520,6 +520,31 @@ the install+launch window: 79 lines, **0** containing
 → kvs/cloud-sync` sequence cleanly. This exact published file is now proven,
 not just gated.
 
+**Build 39 prep — measured, not assumed, how far arm64/x86_64 divergence
+actually reaches into results (owner-approved verification, real city
+extract, both `ss-cli` binaries built and run on this Mac).** Real network:
+the Paris extract already on this Mac (111,175 segments after cleaning,
+16,987 in the R5000 study area), R1200, vehicular. **NC, TD and NAIN are
+IDENTICAL on every one of 111,175 segments, both architectures.** CH and
+NACH (which derives from CH) differ on 367 segments — **0.33%** — median
+relative difference among those a tiny 0.15%, but the tail is real: the
+largest is 527 on a base value of ~6,300 (8.4% relative). Despite that,
+**Spearman ρ between the two architectures' NACH is 0.9999999999994351** —
+for any practical reading of the map the two are the same. The likely
+mechanism, consistent with the DXF finding above: CH's tie-break ("a tie
+gives one route the whole journey," ported faithfully from salalib) compares
+floating-point metric distances: a route that is an EXACT tie on one chip
+family's math can be a near-tie (not exact) on the other's, flipping which
+segment gets the whole journey's credit — a large, localised swing for the
+small number of genuine near-ties, and nothing at all for every other
+segment. **This is not a bug in the port** (both architectures are
+internally consistent with the same algorithm, faithfully) — it is why the
+Architect-Auditor's warning stands exactly as written: never claim
+bit-identity across chip families, and `graph_fp`/`origins_fp` (and so
+checkpoint resume, add-radii's fingerprint check) should be expected, not
+merely tolerated, to disagree for a study analysed on an Intel Mac vs an
+Apple-silicon one. Scratch files not kept; the numbers above are the record.
+
 **`docs/background-processing-protocol-2026-09-18.md`** is a one-page,
 plain-language protocol for measuring §8 on the owner's own iPhone and iPad
 with build 38: two studies (~30k and ~200k segments), background (never

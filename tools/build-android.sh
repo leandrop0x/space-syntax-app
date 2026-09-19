@@ -52,7 +52,15 @@ done
 echo "== app"
 cd app
 if [ "$1" = "play" ]; then
-  [ -f ~/keys/spacesyntaxapp/key.properties ] || { echo "no upload key: run tools/make-android-key.sh"; exit 1; }
+  PROPS=~/keys/spacesyntaxapp/key.properties
+  [ -f "$PROPS" ] || { echo "no upload key: run tools/make-android-key.sh"; exit 1; }
+  # The properties file existing is not enough — it can (and once did, this
+  # exact machine) name a keystore path from a DIFFERENT machine. Gradle's own
+  # fallback already falls back to debug signing for this case and warns
+  # loudly, but a Play build must never silently become a debug-signed one;
+  # catch it here, before spending the build.
+  STOREFILE=$(sed -n 's/^storeFile=//p' "$PROPS")
+  [ -f "$STOREFILE" ] || { echo "GATE FAILED: $PROPS names a keystore at $STOREFILE that does not exist on this machine"; exit 1; }
   ~/dev/flutter/bin/flutter build appbundle --release
   OUT=build/app/outputs/bundle/release/app-release.aab
 else
