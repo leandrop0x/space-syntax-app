@@ -533,3 +533,46 @@ line, the 20 largest by name); the rule, if one is needed, is decided from that.
 pre-built Philippine cells get their squares through the app's top-up like any
 region, so it can wait for its own approved task.
 
+## 12. Step 2b reviewed by the architect, 20 Sep (branch `walkable`, `aa7f71e`) — accepted; the entrance-less plazas ARE voids, rule proposed
+
+**Holds, verified independently:** `flutter analyze` — *No issues found* (my
+run); engine 86 tests natively and on the Intel slice, app suite 70/7 three
+times; `analyze.rs`, `pubspec.yaml` 0 lines; vehicular output byte-identical to
+main's on BOTH files, sorted cleaning logs included (Barcelona 24 rows on each
+side now); the walkable network still builds identically twice after the
+chaining change; the report and the four skipped tests are committed; every
+previously unchainable relation now yields its squares (Venice 1 → 0,
+Barcelona 5 → 0).
+
+**The measurement, and what the architect added to it.** The coder's census:
+most entrance-less squares are small and within a few metres of a kept line,
+as guessed — but 34 in Barcelona, 14 in Singapore, 2 in Tokyo and 1 in Venice
+are ≥ 400 m², compact and within 10 m of a line. "No entrance" only means no
+ring node is SHARED with a line; a square can still be carried by paths drawn
+across it. So the architect counted walkable segments inside Barcelona's 20
+largest: **Plaça de Catalunya is fine (32 drawn segments inside) — and 16 of
+the 20 are true voids**: Pla de Palau, Plaça de Pau Vila, Plaça del Poeta
+Boscà, Plaça de Joan Pelegrí, the pedestrian strips of Avinguda de la Reina
+Maria Cristina and the Diagonal, the Moll de Barcelona. Their rings follow
+the kerb, no path is drawn inside, and nothing shares a node with them. This
+is the owner's Trafalgar Square complaint in its second form.
+
+**Proposed, owner to rule — S4, a square nobody drew a way into.** Only for a
+pedestrian area with NO shared-node entrance and NO interior line, of at least
+200 m² (smaller ones are kerbside slivers the street's centreline stands for):
+
+- **Compact (compactness ≤ 2.0): a star.** From the interior point, at most one
+  spoke per 45° sector, toward the nearest kept line that comes within 10 m of
+  the ring in that sector. Each spoke ends on the ring; its outer end is handed
+  to the EXISTING R5.2 weld as a 15 m orphan (the mechanism 6b already uses),
+  which splits the street and makes the junction. No new welding code.
+- **Long and thin (compactness > 2.0): a spine.** One synthetic line along the
+  principal axis, 5 m in from each end, kept only if it stays inside the ring
+  (else treated as compact); its two ends, and the point of the spine nearest
+  each side street that comes within 10 m, are joined the same way. A promenade
+  is a line, not a star.
+- Logged `R-AREA` `square_opened` with the mode; drawn distinctly; removable in
+  the cleanup editor like any segment; reported per city (opened / left alone
+  / too small). Squares that share an edge with another square get no rule:
+  S4 joins a void to its streets directly, so adjacency no longer matters.
+
