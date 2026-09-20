@@ -14,6 +14,29 @@ Tokyo Shibuya (35.6595, 139.7005), each fetched fresh with
 never moved, to `singapore.json` before anything else touched it). All four
 `ss-cli run`s below: `--study-m 1200 --radii 400,800`.
 
+**Correction, step 1b (20 Sep): the three fetched cities were measured
+blind.** `ss-cli fetch` read Overpass's response into the engine's `Tags`
+struct and wrote THAT back to disk, so `venice.json`, `barcelona.json` and
+`tokyo.json` carried only **13 tag keys** — the app-fetched `singapore.json`
+carries 444. `footway=`, `indoor=`, `motorroad=`, `covered=` and everything
+else `Tags` did not yet name were gone from these three files before this
+report was ever written, dropped at the moment `fetch` wrote them, not
+merely unread later. `ss-cli fetch` is fixed (it now writes every tag
+Overpass returns; the loader is unchanged), the three old files are kept as
+`*_13tags.json`, and the three cities were re-fetched. **The (a) tables
+below for Venice, Barcelona and Tokyo are corrected in place** — the
+`footway=sidewalk`/`footway=crossing`/`indoor=yes` rows that were entirely
+absent from those tables are the direct effect of the bug, not an absence
+of that kind of mapping in those cities. The claim this report originally
+drew from their absence — "European OSM mapping practice generally does not
+draw sidewalks as separate ways" — is **withdrawn**: it was an artefact of
+the fetch tool, not a finding about OSM. The (b)/(c) tables, the squares
+counts, and Singapore's own section were unaffected (the selection rules
+`ss-cli run` exercised in step 0 read only tags already inside the original
+13, and Singapore's own extract was never truncated) and are unchanged.
+Full detail: `docs/pedestrian-network-2026-09-20.md` §7,
+`docs/walkable-step1-2026-09.md`'s step 1b section.
+
 Two things found while measuring, not asked for in the brief but relevant
 to steps 1 and 3:
 
@@ -49,22 +72,35 @@ to steps 1 and 3:
 
 ## Venice (45.4371, 12.3326)
 
-**(a) Raw network by class**, `tools/walkable-audit.py venice.json`
-(9,372 ways, 31,850 nodes; highway network 367 km):
+**(a) Raw network by class** — **corrected, step 1b**, re-fetched with tags
+intact, `tools/walkable-audit.py venice.json`
+(9,372 ways, 31,850 nodes; highway network 367 km — same ways, same nodes,
+same km total as the original 13-tag fetch; only the tag-dependent rows
+below change):
 
 | km | ways | class |
 |---|---|---|
 | 190 | 5,193 | PED: independent pedestrian |
 | 65 | 614 | AREA polygons (dropped today, both modes) — pedestrian |
-| 48 | 1,639 | PED: independent footway |
+| 45 | 1,552 | PED: independent footway |
 | 18 | 166 | VEHICULAR network today |
 | 13 | 162 | service: parking_aisle (excluded both modes) |
 | 9 | 146 | street, access=private/no |
 | 6 | 172 | ped way, private/no access |
-| 5 | 1,135 | PED: independent steps |
+| 5 | 1,134 | PED: independent steps |
 | 4 | 32 | cycleway (foot=designated) |
-| 3 | 61 | PED: independent path |
+| 4 | 8 | (of which trunk: foot=untagged) |
+| 4 | 2 | (of which trunk: foot=no) |
+| 3 | 57 | PED: independent path |
 | 3 | 18 | service: driveway (excluded both modes) |
+| 3 | 45 | **PED: footway=sidewalk (duplicates the street centreline)** |
+| 1 | 30 | **PED: footway=crossing (duplicates the street centreline)** |
+
+The two bold rows did not exist in this report's first version — not
+because Venice has none of this mapping, but because `ss-cli fetch` had
+already dropped the tag that says so. Venice's own count is small (4 km
+combined) next to Barcelona's and Tokyo's below — real, not an artefact of
+the fix; Venice's mappers simply draw fewer explicit sidewalks.
 
 **(b) `ss-cli run`, study-m 1200, radii 400/800, engine as it is today:**
 
@@ -135,31 +171,46 @@ unbuilt).
 
 ## Barcelona Ciutat Vella (41.3825, 2.1769)
 
-**(a) Raw network by class**, `tools/walkable-audit.py barcelona.json`
-(26,016 ways, 75,467 nodes; highway network 1,456 km):
+**(a) Raw network by class** — **corrected, step 1b**, re-fetched with tags
+intact, `tools/walkable-audit.py barcelona.json`
+(26,016 ways, 75,467 nodes; highway network 1,456 km — same ways/nodes/km
+total as the original 13-tag fetch):
 
 | km | ways | class |
 |---|---|---|
-| 673 | 14,909 | PED: independent footway |
+| **462** | **6,005** | **PED: footway=sidewalk (duplicates the street centreline)** |
 | 401 | 4,837 | VEHICULAR network today |
+| 150 | 3,891 | PED: independent footway |
 | 108 | 483 | AREA polygons (dropped today, both modes) — pedestrian |
-| 103 | 1,845 | cycleway (foot=None) |
-| 53 | 973 | PED: independent pedestrian |
+| 103 | 1,845 | cycleway (foot=untagged) |
+| **57** | **4,767** | **PED: footway=crossing (duplicates the street centreline)** |
+| 53 | 969 | PED: independent pedestrian |
 | 25 | 223 | street, access=private/no |
 | 18 | 444 | service: parking_aisle (excluded both modes) |
 | 18 | 105 | (of which trunk: foot=no) |
 | 12 | 251 | cycleway (foot=no) |
-| 12 | 1,134 | PED: independent steps |
+| 11 | 1,012 | PED: independent steps |
 | 10 | 114 | street kept out as "private" only because motor_vehicle=no/private |
 | 7 | 97 | PED: independent path |
 | 7 | 236 | corridor (indoor) |
 | 7 | 186 | ped way, private/no access |
+| **4** | **291** | **PED: indoor=yes** |
 | 4 | 55 | other: construction |
 | 3 | 27 | AREA polygons (dropped today, both modes) — footway |
 | 3 | 29 | other: proposed |
 | 2 | 48 | service: driveway (excluded both modes) |
 | 1 | 6 | PED: independent track |
 | 1 | 44 | cycleway (foot=yes) |
+
+The original version of this table had "673 km, 14,909 ways, PED:
+independent footway" as its single largest row — the true breakdown is
+462 km of that (6,005 of those ways) tagged `footway=sidewalk`, a
+duplicate of a street centreline already in the network, plus 57 km of
+`footway=crossing`; only 150 km (3,891 ways) is genuinely independent.
+Barcelona's core is sidewalk-mapped far more densely than Venice's. This is
+the table behind the architect's warning that "Barcelona's 7.4× [segment
+ratio, §5 below] ... count[s] drawn sidewalks as independent paths and will
+fall" once fix 1 can actually see them — see the corrected step 1 matrix.
 
 **(b) `ss-cli run`, study-m 1200, radii 400/800, engine as it is today:**
 
@@ -207,40 +258,58 @@ this pin (about 28 km², per the brief's own step-0 instruction) reaches
 well into Eixample and El Raval too. Not a contradiction, a wider net.
 
 **What this means.** This is the closest of the three cities to Singapore's
-own shape: the fix-1 sidewalk/crossing problem is visible directly in the
-raw table (673 km of "independent footway" is not one number — it mixes
-real lanes with sidewalks the walkable rules don't separate out yet).
+own shape: the corrected table above shows the fix-1 sidewalk/crossing
+problem directly rather than as a hunch about a mixed number — 519 of the
+original "673 km of independent footway" is `footway=sidewalk` or
+`footway=crossing`, a duplicate of a street already in the network, not an
+independent lane. (The first version of this paragraph guessed at this
+split from the mixed 673 km total; the guess was directionally right, but
+that was luck — the tags proving it were not in the file it was reading.)
 Today's pedestrian network is already large (7,088 segments in-study, 7.4×
 the vehicular count) even before fix 1 removes the duplicated sidewalks and
 fix 3 adds the 103 km of `cycleway` currently sitting outside both modes
-entirely. 417 welds at 12 m against 148 at 3 m is the largest drop of any
-city measured — Barcelona's medieval core has the tightest, most irregular
-lane endings of the three.
+entirely — the corrected step 1 matrix shows that ratio falling hard once
+fix 1 can see what it's supposed to remove. 417 welds at 12 m against 148
+at 3 m is the largest drop of any city measured — Barcelona's medieval core
+has the tightest, most irregular lane endings of the three.
 
 ---
 
 ## Tokyo Shibuya (35.6595, 139.7005)
 
-**(a) Raw network by class**, `tools/walkable-audit.py tokyo.json`
-(15,154 ways, 57,473 nodes; highway network 1,312 km):
+**(a) Raw network by class** — **corrected, step 1b**, re-fetched with tags
+intact, `tools/walkable-audit.py tokyo.json`
+(15,154 ways, 57,473 nodes; highway network 1,312 km — same ways/nodes/km
+total as the original 13-tag fetch):
 
 | km | ways | class |
 |---|---|---|
 | 849 | 7,600 | VEHICULAR network today |
-| 342 | 5,306 | PED: independent footway |
+| **192** | **1,468** | **PED: footway=sidewalk (duplicates the street centreline)** |
+| 125 | 2,316 | PED: independent footway |
 | 33 | 189 | AREA polygons (dropped today, both modes) — pedestrian |
+| **19** | **1,367** | **PED: footway=crossing (duplicates the street centreline)** |
 | 19 | 181 | PED: independent pedestrian |
-| 18 | 128 | (of which trunk: foot=None) |
-| 18 | 364 | PED: independent path |
+| 18 | 128 | (of which trunk: foot=untagged) |
+| 18 | 363 | PED: independent path |
 | 15 | 162 | service: driveway (excluded both modes) |
-| 12 | 975 | PED: independent steps |
+| **9** | **377** | **PED: indoor=yes** |
+| 9 | 739 | PED: independent steps |
 | 8 | 169 | service: parking_aisle (excluded both modes) |
-| 3 | 24 | cycleway (foot=None) |
+| 3 | 24 | cycleway (foot=untagged) |
 | 3 | 50 | street, access=private/no |
 | 3 | 41 | ped way, private/no access |
 | 3 | 17 | (of which trunk: foot=no) |
 | 2 | 8 | AREA polygons (dropped today, both modes) — footway |
 | 2 | 3 | other: proposed |
+
+The original version's "342 km, 5,306 ways, PED: independent footway" splits
+into 192 km `footway=sidewalk`, 19 km `footway=crossing` and some of the
+newly-visible 9 km `indoor=yes` — only 125 km (2,316 ways) is genuinely
+independent. Also newly visible: 236 of the 975 ways this report first
+counted as "independent steps" are actually `highway=steps` tagged
+`indoor=yes` (mall/station staircases, fix 5's concern — verified directly
+against the raw file, not estimated from the table alone).
 
 **(b) `ss-cli run`, study-m 1200, radii 400/800, engine as it is today:**
 
