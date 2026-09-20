@@ -1,7 +1,13 @@
-# Build 40 change summary — the walkable network
+# Build 40 change summary — the walkable network and the Mac update notice
 
 For your review before anything is cut or uploaded. This does not authorise a
 build — it is the plain-language account the standing rule asks for first.
+
+**Revised 21 September**, after your approval of the walkable-network-only
+version below: the Mac update notice (P22) was designed and added the same
+day, at your request. Everything under "the walkable network" is unchanged
+from what you already approved; everything about the update notice is new
+since then and needs its own look — see the ship-gate list.
 
 ## What changes for you
 
@@ -51,6 +57,34 @@ the pre-run guess had told you 740 minutes for a study that finished in
 under an hour. The pre-run guess itself now says plainly that it is a
 planning figure, not a measurement.
 
+**Also new, added after your review of this summary the first time round:
+the Mac app now tells you when it is out of date (P22, your request today,
+"i want the mac app to update automatically").** iPhone and iPad already
+update themselves through TestFlight; the Mac app had no way to do this at
+all until now. On launch, at most once a day, it quietly asks a small file
+on GitHub whether a newer build exists. If one does, the Library screen
+shows a banner: the new build number, a one-line note, a **Download** button
+that opens the download page in your browser, and **Skip this build** if
+you'd rather not be asked again about that particular one (a later build
+still tells you). Offline, or if anything about the check goes wrong, it
+says nothing at all — this must never look like an error or get in your way.
+
+**It does not install anything for you, on purpose.** The banner only opens
+the download page; you still drag the app to Applications yourself, exactly
+as today. Writing into Applications needs privileges this app deliberately
+does not ask for, and an automatic install that failed half way would leave
+you with a broken copy instead of your working one. Sparkle, the standard
+tool for a dragless install, was considered and set aside for this build —
+it would add a third signing secret to a project that has already lost one
+and burned another, for a benefit smaller than just telling you.
+
+**One gap, by design, until whatever build ships after this one:** build 40
+itself has nothing to check against yet — the small manifest file is only
+uploaded after a DMG is published (see "Publishing" below), so build 40's
+own check finds nothing, silently, exactly like being offline. From the next
+published build onward, every build finds out about the one after it
+automatically.
+
 ## What does NOT change
 
 - **Every vehicular study — old or new — reads exactly as it always has.**
@@ -65,6 +99,13 @@ planning figure, not a measurement.
   is reinterpreted or needs re-running because of this feature.
 - `pubspec.yaml`, and everything under `ios/`, `macos/`, `android/` and
   `tools/build-*`, is unchanged except two lines described below.
+- **The update notice needed no native code and no new package.** It reads
+  the app's own bundle version from the `Info.plist` beside the executable,
+  the same bundle-relative path `engine.dart` already uses to find the
+  engine library, and it is the first place in the app to shell out to
+  macOS's own `open` command for the Download button — both plain `dart:io`,
+  no `url_launcher`, no `package_info_plus`. Pure Dart, in
+  `app/lib/mac_update.dart`.
 
 ## What must be rebuilt
 
@@ -81,21 +122,57 @@ planning figure, not a measurement.
   shipping pipeline (parked since the toolchain work — nothing Android has
   reached a release build yet), so it gets no rebuilt engine library this
   cycle; it simply keeps whatever it already has.
+- **The Mac app and the iOS archive, a second time.** Both were already
+  built once this round before the update notice was added; since that
+  notice lives in shared Dart, both had to be thrown away and rebuilt so it
+  is actually in what ships. The engine library itself did not need
+  rebuilding for this — `cargo build` confirmed nothing under `core/`
+  changed, so the same engine binary is embedded in both fresh builds.
 
 ## The ship-gate list
 
-- [x] Engine: 94 tests, native and the Intel slice (`--target x86_64-apple-darwin`)
+- [x] Merge `walkable` into `main` — `a40fdac`, pushed along with the review
+      commits already sitting on `main`
+- [x] `pubspec.yaml`: `1.0.0+38` → `1.0.0+40` (there is no build 39; nothing
+      is cut at 39) — `95ae2cf`
+- [x] Engine: 94 tests, native and the Intel slice (`--target
+      x86_64-apple-darwin`) — confirmed again after the update notice was
+      added; `cargo build` shows nothing under `core/` changed, so this is
+      the same engine binary both times
+- [x] `git diff` against the build-38 commit itself (not just pre-merge
+      `main`) on `core/ss-core/src/analyze.rs`: 0 lines — the strongest form
+      of the guarantee: the analysis code shipping in 40 is the code already
+      on TestFlight
+- [x] Vehicular byte-identity: Singapore and Barcelona, `ss-cli` output
+      identical to pre-feature `main`
+- [x] `pubspec.yaml`, `ios/`, `macos/`, `android/`, `tools/build-*`
+      untouched, except the two named Swift lines — true of the walkable
+      merge and still true after the update notice, which is Dart-only
+- [x] Rebuild and relink the engine libraries (iOS, Mac) from the merged
+      tree — done once for the merge; not repeated for the update notice
+      since nothing engine-side changed
 - [x] `flutter analyze`: clean
-- [x] `flutter test`: 106 passed / 7 pre-existing skips (fixture gaps, unchanged), three runs
-- [x] `git diff` against pre-feature `main` on `core/ss-core/src/analyze.rs`: 0 lines
-- [x] Vehicular byte-identity: Singapore and Barcelona, `ss-cli` output identical to pre-feature `main` — freshly re-measured this stop (results/geojson/dxf/summary byte-identical, cleaning log and marks identical after sorting), not just inherited from an earlier step
-- [x] `pubspec.yaml`, `ios/`, `macos/`, `android/`, `tools/build-*` untouched, except the two named Swift lines
-- [ ] Merge `walkable` into `main`
-- [ ] Rebuild and relink the engine libraries (iOS, Mac) from the merged tree
-- [ ] `pubspec.yaml`: `1.0.0+38` → `1.0.0+40` (there is no build 39; nothing is cut at 39), at build time, not before
-- [ ] A real device build (not just typechecked) with the two Swift lines in
-- [ ] Click-through on a real device, both networks, at least one study per platform you ship
-- [ ] Your review of this summary and the go-ahead to cut the build
+- [x] `flutter test`: **121 passed** / 7 pre-existing skips (fixture gaps,
+      unchanged), three runs, no flakes. 15 of the 121 are the update
+      notice's own, all offline: reading the app's own build number from a
+      real-shaped `Info.plist`; a manifest with a higher / equal / lower
+      build than installed; truncated JSON, a mistyped key and a
+      non-numeric `build` all ignored with no crash; no network handled
+      silently; *Skip this build* suppressing only that build and not a
+      later one; the 24-hour throttle.
+- [x] A real device build (not just typechecked) with the two Swift lines
+      in, and — after the update notice was added — rebuilt a second time
+      with that feature in too: Mac universal dylib `x86_64 arm64`, 9/9
+      symbols on each slice both times, embedded copy also `x86_64 arm64`;
+      iOS archive `CFBundleVersion` 40, ship gate `xcrun dyld_info -exports`
+      = 9/9 named symbols, both times
+- [ ] Click-through on a real device, both networks, at least one study per
+      platform you ship
+- [ ] **Your review of this revised summary and the go-ahead to cut the
+      build.** Your earlier approval was for the walkable-network version of
+      this document; the update notice (P22) was designed and built after
+      that approval, so it has not itself been approved yet — this line was
+      reopened rather than carried over as done.
 
 ## Known limits, going in with eyes open
 
@@ -134,7 +211,19 @@ planning figure, not a measurement.
   fully wired** (its own re-run, its own move-pin dialog, its own route
   graph) — this was the one piece flagged as missing after step 3 and is
   closed as of this stop.
+- **The update notice cannot install anything, by design, not by
+  omission** — see "It does not install anything for you" above. If you
+  want a true one-click, silent install later, Sparkle is still the
+  standard answer; it stays on the punchlist as a later option, not
+  something this build attempts a lighter version of.
+- **Publishing gains one step.** After the DMG for whichever build is next
+  is up, `mac-latest.json` needs uploading to the fixed `mac-latest` tag on
+  `ss-extracts`, with a `sha256` that equals the published asset's own
+  digest — checked with `gh release view --json assets`, the same rule the
+  handoff already uses for every other published asset, not asserted.
+  Nobody sees a banner until that step happens.
 
 Full technical detail: `docs/pedestrian-network-2026-09-20.md` (engine),
 `docs/walkable-step3-2026-09.md` and `docs/walkable-step3b-and-4-2026-09.md`
-(the app), and the 2026-09-20 entry in `docs/HANDOFF.md` §0a.
+(the app), `docs/mac-auto-update-2026-09-21.md` (the update notice, P22),
+and the 2026-09-20 entry in `docs/HANDOFF.md` §0a.
