@@ -375,6 +375,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                         lon: e.lon,
                         radii: e.radii,
                         includePrivate: e.includePrivate,
+                        graphVariant: e.graphVariant,
+                        excludeShadowFootways: e.excludeShadowFootways,
                         name: e.name,
                       ),
                       origin: shareAnchor(context));
@@ -417,6 +419,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       initialLon: p.lon,
                       initialRadii: p.radii,
                       initialIncludePrivate: p.includePrivate,
+                      initialGraphVariant: p.graphVariant,
+                      initialExcludeShadowFootways: p.excludeShadowFootways,
                       initialName: p.name)))
               .then((_) => setState(() {}));
         case ImportKind.unknown:
@@ -502,7 +506,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
   Future<void> _openResults(StudyEntry e) async {
     final path = '${e.dir}/engine_out.json';
     // read + decode off the UI thread: big studies are 25-100 MB of JSON
-    final results = await parseStudyFileBg(path, e.lat, e.lon);
+    final results =
+        await parseStudyFileBg(path, e.lat, e.lon, graphVariant: e.graphVariant);
     if (!mounted) return;
     Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => ResultsScreen(
@@ -520,6 +525,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                     studyM: e.studyM,
                     radii: e.radii.isEmpty ? const [400.0, 800.0, 1200.0, 2000.0] : e.radii,
                     includePrivate: e.includePrivate,
+                    graphVariant: e.graphVariant,
+                    excludeShadowFootways: e.excludeShadowFootways,
                     docs: _docs,
                   ),
                   const []),
@@ -596,6 +603,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
               initialLon: newLon,
               initialRadii: plan.radii,
               initialIncludePrivate: plan.includePrivate,
+              initialGraphVariant: plan.graphVariant,
+              initialExcludeShadowFootways: plan.excludeShadowFootways,
               initialName: plan.suggestedName.isEmpty ? null : plan.suggestedName,
             )));
   }
@@ -644,6 +653,18 @@ class _StudiesScreenState extends State<StudiesScreen> {
                 style: TextStyle(color: _dim, fontSize: 12)),
             onTap: () => Navigator.pop(ctx, 'move'),
           ),
+          ListTile(
+            leading: const Icon(Icons.directions_walk, color: _text),
+            title: Text(
+                e.isPedestrian
+                    ? 'Run as vehicular network…'
+                    : 'Run as walkable network…',
+                style: const TextStyle(color: _text)),
+            subtitle: const Text(
+                'Same pin, radii and private setting — a sibling study; this one is untouched',
+                style: TextStyle(color: _dim, fontSize: 12)),
+            onTap: () => Navigator.pop(ctx, 'variant'),
+          ),
           const SizedBox(height: 8),
         ]),
       ),
@@ -651,6 +672,10 @@ class _StudiesScreenState extends State<StudiesScreen> {
     if (choice == null || !mounted) return;
     if (choice == 'move') {
       await _movePin(e);
+      return;
+    }
+    if (choice == 'variant') {
+      await _runAsVariant(e);
       return;
     }
     final current = [for (final r in e.radii) r];
@@ -700,6 +725,62 @@ class _StudiesScreenState extends State<StudiesScreen> {
     } finally {
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
       if (mounted) setState(() {});
+    }
+  }
+
+  /// Item 5: same pin, radii and private setting, computed as the OTHER
+  /// graph variant — a new sibling study (its own id), the original
+  /// untouched. `handleRerun` returns the SIBLING's results here, not the
+  /// study this menu was opened from, so the screen it opens is the new one.
+  Future<void> _runAsVariant(StudyEntry e) async {
+    final other = e.isPedestrian ? 'vehicular' : 'pedestrian';
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        backgroundColor: _surface,
+        content: Row(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: _text)),
+          SizedBox(width: 16),
+          Text('Running…', style: TextStyle(color: _text)),
+        ]),
+      ),
+    );
+    try {
+      final results = await handleRerun(e.dir, _docs, RunAsVariant(other), onProgress: (_, _) {});
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      setState(() {});
+      final newDir = '$_docs/studies/${studyIdFor(e.lat, e.lon, other)}';
+      final sibling = readStudy(newDir);
+      if (!mounted) return;
+      Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => ResultsScreen(
+                results: results,
+                place: e.coords,
+                studyName: sibling?.name ?? e.name,
+                gates: const [],
+                studyM: sibling?.studyM ?? e.studyM,
+                onPrepareRoute: () => prepareRouting(
+                    StudyParams(
+                      lat: e.lat,
+                      lon: e.lon,
+                      studyM: sibling?.studyM ?? e.studyM,
+                      radii: e.radii.isEmpty ? const [400.0, 800.0, 1200.0, 2000.0] : e.radii,
+                      includePrivate: e.includePrivate,
+                      graphVariant: other,
+                      excludeShadowFootways: sibling?.excludeShadowFootways ?? true,
+                      docs: _docs,
+                    ),
+                    const []),
+                onReRun: (req, onProgress) =>
+                    handleRerun(newDir, _docs, req, onProgress: onProgress),
+                onMovePin: () => _movePin(sibling ?? e),
+              )));
+    } catch (err) {
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      if (mounted) _snack('$err');
     }
   }
 
@@ -763,6 +844,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       initialLon: e.lon,
                       initialRadii: e.radii,
                       initialIncludePrivate: e.includePrivate,
+                      initialGraphVariant: e.graphVariant,
+                      initialExcludeShadowFootways: e.excludeShadowFootways,
                       initialName: e.name,
                     )))
             .then((_) => setState(() {}));
@@ -810,6 +893,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                   initialLon: e.lon,
                   initialRadii: e.radii,
                   initialIncludePrivate: e.includePrivate,
+                  initialGraphVariant: e.graphVariant,
+                  initialExcludeShadowFootways: e.excludeShadowFootways,
                   initialName: e.name,
                 )));
         if (mounted) setState(() {});
@@ -917,6 +1002,12 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       e.status == StudyStatus.running ? 'RUNNING' : 'INTERRUPTED',
                       _stateColor(e)),
                 ),
+              if (e.isPedestrian)
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: _badge('WALKABLE', _green),
+                ),
             ]),
           ),
           if (e.status == StudyStatus.running)
@@ -984,12 +1075,20 @@ class _StudiesScreenState extends State<StudiesScreen> {
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(e.title,
-                  style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: named ? FontWeight.w600 : FontWeight.normal,
-                      fontFamily: named ? null : 'monospace',
-                      color: _text)),
+              Row(children: [
+                Flexible(
+                    child: Text(e.title,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: named ? FontWeight.w600 : FontWeight.normal,
+                            fontFamily: named ? null : 'monospace',
+                            color: _text))),
+                if (e.isPedestrian) ...[
+                  const SizedBox(width: 6),
+                  _badge('WALKABLE', _green),
+                ],
+              ]),
               const SizedBox(height: 3),
               Text(
                   '${e.studyM ~/ 1000} km - ${e.meta['gates'] ?? 0} gates - '

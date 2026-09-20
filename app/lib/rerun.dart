@@ -41,6 +41,14 @@ class RemoveRadii extends RerunRequest {
   const RemoveRadii(this.radii);
 }
 
+/// Step 3, item 5: the same pin, radii and private setting, computed as the
+/// OTHER graph variant — a sibling study (its own id, `_ped` suffixed or
+/// not), never a modification of the study this sheet was opened from.
+class RunAsVariant extends RerunRequest {
+  final String graphVariant;
+  const RunAsVariant(this.graphVariant);
+}
+
 Map<String, dynamic> _readMeta(String dir) =>
     jsonDecode(File('$dir/meta.json').readAsStringSync()) as Map<String, dynamic>;
 
@@ -91,8 +99,10 @@ bool radiusFitsMap(double studyM, List<double> existingRadii, double candidate) 
   return needed <= oldFetch + 1.0; // metres of slack for rounding
 }
 
-Future<StudyResults> _rerunResults(String studyDir, double lat, double lon) =>
-    parseStudyFileBg('$studyDir/engine_out.json', lat, lon);
+Future<StudyResults> _rerunResults(
+        String studyDir, double lat, double lon, String graphVariant) =>
+    parseStudyFileBg('$studyDir/engine_out.json', lat, lon,
+        graphVariant: graphVariant);
 
 Future<void> _rebuildSidecars(String studyDir) => buildStudySidecars(studyDir);
 
@@ -110,6 +120,8 @@ Future<StudyResults> handleRerun(
       return addRadii(studyDir, docs, r, onProgress: onProgress);
     case RemoveRadii(radii: final r):
       return removeRadiiFromStudy(studyDir, r);
+    case RunAsVariant(graphVariant: final v):
+      return runAsVariant(studyDir, docs, v, onProgress: onProgress);
   }
 }
 
@@ -132,6 +144,10 @@ Future<StudyResults> recomputeAll(
     radii: radii,
     includePrivate: meta['include_private'] == true,
     docs: docs,
+    // Recompute keeps the variant this study was set up with — it is not
+    // an invitation to switch (that is Run as walkable/vehicular, below).
+    graphVariant: (meta['graph_variant'] as String?) ?? 'vehicular',
+    excludeShadowFootways: (meta['exclude_shadow_footways'] as bool?) ?? true,
     radiiPerPass: per,
     maxThreads: threads,
   );
@@ -142,7 +158,46 @@ Future<StudyResults> recomputeAll(
   saveStudy(p, gates, null,
       graphFp: header['graph_fp'] as String?, originsFp: header['origins_fp'] as String?);
   unawaited(_rebuildSidecars(studyDir));
-  return _rerunResults(studyDir, lat, lon);
+  return _rerunResults(studyDir, lat, lon, p.graphVariant);
+}
+
+/// Step 3, item 5: same pin, radii and private setting, run as the OTHER
+/// graph variant — a sibling study, name suffixed, the original untouched.
+Future<StudyResults> runAsVariant(
+  String studyDir,
+  String docs,
+  String graphVariant, {
+  void Function(int done, int total)? onProgress,
+}) async {
+  final meta = _readMeta(studyDir);
+  final lat = (meta['lat'] as num).toDouble(), lon = (meta['lon'] as num).toDouble();
+  final radii = _radiiFromMeta(meta);
+  final gates = _gatesFromMeta(meta);
+  final oldName = (meta['name'] as String?)?.trim();
+  final suffix = graphVariant == 'pedestrian' ? ' (walkable)' : ' (vehicular)';
+  final newName = (oldName == null || oldName.isEmpty) ? '' : '$oldName$suffix';
+  final (per, threads) = await _planFor(radii);
+  final p = StudyParams(
+    lat: lat,
+    lon: lon,
+    studyM: (meta['study_m'] as num?)?.toDouble() ?? 2000.0,
+    radii: radii,
+    includePrivate: meta['include_private'] == true,
+    docs: docs,
+    graphVariant: graphVariant,
+    excludeShadowFootways: (meta['exclude_shadow_footways'] as bool?) ?? true,
+    radiiPerPass: per,
+    maxThreads: threads,
+  );
+  final extractPath = await acquireExtract(
+      docs: docs, lat: lat, lon: lon, fetchR: p.fetchRadius);
+  final out = await runFullPipeline(p, extractPath, gates, onProgress: onProgress);
+  final header = jsonDecode(out) as Map<String, dynamic>;
+  saveStudy(p, gates, null,
+      name: newName.isEmpty ? null : newName,
+      graphFp: header['graph_fp'] as String?, originsFp: header['origins_fp'] as String?);
+  unawaited(_rebuildSidecars(p.studyDir));
+  return _rerunResults(p.studyDir, lat, lon, graphVariant);
 }
 
 /// §2's exact add-radii: the new radii are computed in a fresh session over
@@ -194,6 +249,8 @@ Future<StudyResults> addRadii(
     radii: add,
     includePrivate: meta['include_private'] == true,
     docs: docs,
+    graphVariant: (meta['graph_variant'] as String?) ?? 'vehicular',
+    excludeShadowFootways: (meta['exclude_shadow_footways'] as bool?) ?? true,
     radiiPerPass: per,
     maxThreads: threads,
   );
@@ -235,7 +292,8 @@ Future<StudyResults> addRadii(
       'updated': DateTime.now().toUtc().toIso8601String(),
     });
     unawaited(_rebuildSidecars(studyDir));
-    return await _rerunResults(studyDir, lat, lon);
+    return await _rerunResults(
+        studyDir, lat, lon, (meta['graph_variant'] as String?) ?? 'vehicular');
   } finally {
     tmp.deleteSync(recursive: true);
   }
@@ -258,5 +316,6 @@ Future<StudyResults> removeRadiiFromStudy(String studyDir, List<double> drop) as
     'updated': DateTime.now().toUtc().toIso8601String(),
   });
   unawaited(_rebuildSidecars(studyDir));
-  return _rerunResults(studyDir, lat, lon);
+  return _rerunResults(
+      studyDir, lat, lon, (meta['graph_variant'] as String?) ?? 'vehicular');
 }

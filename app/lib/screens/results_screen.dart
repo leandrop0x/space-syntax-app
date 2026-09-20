@@ -197,7 +197,7 @@ class _ResultsScreenState extends State<ResultsScreen>
 
   /// Frames: named views of this study, kept in its meta.json.
   late final String _studyDir =
-      '$appDocs/studies/${studyIdOf(res.pinLat, res.pinLon)}';
+      '$appDocs/studies/${studyIdOf(res.pinLat, res.pinLon, res.graphVariant)}';
   late List<StudyFrame> frames = readFrames(_studyDir);
 
   /// The frame last jumped to; its clip, if any, dims outside it until
@@ -597,6 +597,19 @@ class _ResultsScreenState extends State<ResultsScreen>
                   style: TextStyle(color: _dim, fontSize: 12)),
               onTap: () => Navigator.pop(ctx, 'move'),
             ),
+          if (widget.onReRun != null)
+            ListTile(
+              leading: const Icon(Icons.directions_walk, color: _text),
+              title: Text(
+                  res.isPedestrian
+                      ? 'Run as vehicular network…'
+                      : 'Run as walkable network…',
+                  style: const TextStyle(color: _text)),
+              subtitle: const Text(
+                  'Same pin, radii and private setting — a sibling study; this one is untouched',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () => Navigator.pop(ctx, 'variant'),
+            ),
           const SizedBox(height: 8),
         ]),
       ),
@@ -630,6 +643,60 @@ class _ResultsScreenState extends State<ResultsScreen>
         await _runRerun(const RecomputeAll());
       case 'move':
         widget.onMovePin!();
+      case 'variant':
+        await _runAsVariant();
+    }
+  }
+
+  /// Item 5: same pin, radii and private setting, computed as the OTHER
+  /// graph variant — a new sibling study, opened on its own screen; this
+  /// study's own `res` is never replaced. `onMovePin`/`onPrepareRoute` are
+  /// closures the caller bound to THIS study, so they are not carried over
+  /// to the sibling's screen — only its own re-run (add/remove/recompute,
+  /// and running back the other way again) is wired up there.
+  Future<void> _runAsVariant() async {
+    if (widget.onReRun == null) return;
+    final other = res.isPedestrian ? 'vehicular' : 'pedestrian';
+    WakelockPlus.enable();
+    setState(() {
+      recomputing = true;
+      recomputeProgress = '';
+    });
+    try {
+      final sibling = await widget.onReRun!(RunAsVariant(other), (done, total) {
+        if (mounted && total > 0) {
+          setState(() => recomputeProgress =
+              '$done / $total origins - ${(100 * done / total).round()}%');
+        }
+      });
+      if (!mounted) return;
+      final docs = appDocs;
+      final newDir = '$docs/studies/${studyIdOf(res.pinLat, res.pinLon, other)}';
+      String? newName;
+      double? newStudyM;
+      try {
+        final m = jsonDecode(File('$newDir/meta.json').readAsStringSync())
+            as Map<String, dynamic>;
+        newName = (m['name'] as String?)?.trim();
+        newStudyM = (m['study_m'] as num?)?.toDouble();
+      } catch (_) {}
+      Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => ResultsScreen(
+                results: sibling,
+                place: widget.place,
+                studyName: (newName == null || newName.isEmpty) ? widget.studyName : newName,
+                gates: widget.gates,
+                studyM: newStudyM ?? widget.studyM,
+                onReRun: (req, onProgress) =>
+                    handleRerun(newDir, docs, req, onProgress: onProgress),
+              )));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
+      }
+    } finally {
+      WakelockPlus.disable();
+      if (mounted) setState(() => recomputing = false);
     }
   }
 
@@ -1083,14 +1150,21 @@ class _ResultsScreenState extends State<ResultsScreen>
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(
-                        (widget.studyName?.trim() ?? '').isEmpty
-                            ? 'Study results'
-                            : widget.studyName!.trim(),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 17, fontWeight: FontWeight.w600, color: _text)),
+                    Row(children: [
+                      Flexible(
+                          child: Text(
+                              (widget.studyName?.trim() ?? '').isEmpty
+                                  ? 'Study results'
+                                  : widget.studyName!.trim(),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 17, fontWeight: FontWeight.w600, color: _text))),
+                      if (res.isPedestrian) ...[
+                        const SizedBox(width: 6),
+                        _walkableBadge(),
+                      ],
+                    ]),
                     Text(widget.place,
                         style: const TextStyle(
                             fontSize: 12, fontFamily: 'monospace', color: _dim)),
@@ -1150,7 +1224,8 @@ class _ResultsScreenState extends State<ResultsScreen>
               if (selected != null) _detailCard(selected!),
               const Spacer(),
               Text(
-                '${res.inStudyCount} segments in study area\n${gates.length} gates - vehicular graph - tulip 1024',
+                '${res.inStudyCount} segments in study area\n${gates.length} gates - '
+                '${res.isPedestrian ? 'walkable' : 'vehicular'} graph - tulip 1024',
                 style: const TextStyle(
                     fontSize: 11.5, fontFamily: 'monospace', color: _dim, height: 1.5),
               ),
@@ -1306,7 +1381,7 @@ class _ResultsScreenState extends State<ResultsScreen>
     setState(() => _sharing = true);
     try {
       final docs = appDocs;
-      final id = studyIdOf(res.pinLat, res.pinLon);
+      final id = studyIdOf(res.pinLat, res.pinLon, res.graphVariant);
       await shareExportBundle(docs, exportLabel(widget.studyName, id),
           origin: shareAnchor(context),
           studyDir: '$docs/studies/$id',
@@ -1514,7 +1589,7 @@ class _ResultsScreenState extends State<ResultsScreen>
     if (choice == null || !mounted) return;
     setState(() => _sharing = true);
     final docsPath = appDocs;
-    final studyId = studyIdOf(res.pinLat, res.pinLon);
+    final studyId = studyIdOf(res.pinLat, res.pinLon, res.graphVariant);
     try {
       final docs = docsPath;
       final id = studyId;
@@ -1927,6 +2002,13 @@ class _ResultsScreenState extends State<ResultsScreen>
             ('Gates applied (yours)', n('gates_applied')),
             ('Private network excluded',
                 '${(((c['private_excluded_share'] ?? 0) as num) * 100).toStringAsFixed(1)}%'),
+            // Item 7: the exclusion itself has no per-way position to mark on
+            // the map (ss-core only totals it, in CleaningSummary), so it
+            // shows here rather than as a cleanup-map mark.
+            if (res.isPedestrian && ((c['shadow_footways_excluded_ways'] ?? 0) as num) > 0)
+              ('Footways excluded as sidewalk (shadowing a street)',
+                  '${n('shadow_footways_excluded_ways')} ways, '
+                  '${(((c['shadow_footways_excluded_len_m'] ?? 0) as num) / 1000).toStringAsFixed(1)} km'),
           ])
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 5),
@@ -1937,6 +2019,16 @@ class _ResultsScreenState extends State<ResultsScreen>
                         fontSize: 13.5, fontFamily: 'monospace', color: Color(0xFFB8C2CE))),
               ]),
             ),
+          if (((c['components_kept'] ?? 1) as num) > 1) ...[
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Text(
+                  '${c['components_kept']} separate walkable areas — each piece a walker '
+                  'never leaves the others to cross between',
+                  style: const TextStyle(fontSize: 13, color: Color(0xFF3FB566))),
+            ),
+          ],
           const SizedBox(height: 8),
           const Text('Bundle exported to Files > SpaceSyntaxApp > export_latest on every run.',
               style: TextStyle(fontSize: 11.5, color: _dim)),
@@ -1944,6 +2036,20 @@ class _ResultsScreenState extends State<ResultsScreen>
       ),
     );
   }
+
+  /// Item 4: a walkable study never looks like today's vehicular one — this
+  /// mark travels with the study's name wherever it is shown.
+  Widget _walkableBadge() => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: const Color(0xFF3FB566).withValues(alpha: 0.15),
+          border: Border.all(color: const Color(0xFF3FB566).withValues(alpha: 0.6)),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: const Text('WALKABLE',
+            style: TextStyle(
+                fontSize: 9, letterSpacing: 1.1, color: Color(0xFF3FB566), fontFamily: 'monospace')),
+      );
 
   Widget _legend() => GestureDetector(
       onTap: _showCleaningSheet,
@@ -1970,6 +2076,11 @@ class _ResultsScreenState extends State<ResultsScreen>
           const SizedBox(height: 4),
           const Text('cleanup report',
               style: TextStyle(fontSize: 8.5, color: _dim, letterSpacing: 0.5)),
+          if (res.isPedestrian) ...[
+            const SizedBox(height: 4),
+            const Text('walkable network - squares, footways and paths kept',
+                style: TextStyle(fontSize: 8.5, color: Color(0xFF3FB566))),
+          ],
           if (activeFrame?.clip != null && widget.studyM != null) ...[
             const SizedBox(height: 4),
             Text('values valid within ${_distance(widget.studyM!)} of the pin',
@@ -2024,7 +2135,8 @@ class _ResultsScreenState extends State<ResultsScreen>
         ]),
         const SizedBox(height: 6),
         Text(
-          '$key ${(s.values[key] ?? 0).toStringAsFixed(3)} - ${s.lengthM.toStringAsFixed(0)} m - vehicular graph',
+          '$key ${(s.values[key] ?? 0).toStringAsFixed(3)} - ${s.lengthM.toStringAsFixed(0)} m - '
+          '${res.isPedestrian ? 'walkable' : 'vehicular'} graph',
           style: const TextStyle(fontSize: 13, fontFamily: 'monospace', color: Color(0xFF9AA5B2)),
         ),
         const SizedBox(height: 8),

@@ -39,6 +39,20 @@ class StudyParams {
   final bool includePrivate;
   final String docs;
 
+  /// 'vehicular' (default, today's network) or 'pedestrian' (the walkable
+  /// network — squares, footways, paths, twinned carriageways kept). Stored
+  /// as the engine's own string, not an enum, so every JSON boundary
+  /// (cfgJson, meta.json, cloud, transfer) carries the identical value the
+  /// engine and `studyIdFor` compare against — no separate mapping to keep
+  /// in sync.
+  final String graphVariant;
+  bool get isPedestrian => graphVariant == 'pedestrian';
+
+  /// F1g (pedestrian only in effect): treat an untagged footway that
+  /// shadows a kept street as that street's own sidewalk. On by default,
+  /// matching the engine's own `Params::default`.
+  final bool excludeShadowFootways;
+
   /// What the analyst calls it (P11). Empty = not named yet: the pipeline
   /// suggests one from the map's major roads once Load has read them.
   final String name;
@@ -68,13 +82,15 @@ class StudyParams {
     required this.radii,
     required this.includePrivate,
     required this.docs,
+    this.graphVariant = 'vehicular',
+    this.excludeShadowFootways = true,
     this.name = '',
     this.radiiPerPass = 0,
     this.maxThreads = 0,
     this.choiceSample = 1.0,
   });
 
-  String get studyId => studyIdOf(lat, lon);
+  String get studyId => studyIdOf(lat, lon, graphVariant);
   String get studyDir => '$docs/studies/$studyId';
   double get rmax => radii.isEmpty ? 0 : radii.reduce(math.max);
   double get fetchRadius => fetchRadiusFor(rmax, studyM);
@@ -94,6 +110,8 @@ class StudyParams {
         'radii': radii,
         'include_rn': includeRn,
         'include_private_roads': includePrivate,
+        'graph_variant': graphVariant,
+        'exclude_shadow_footways': excludeShadowFootways,
         'gates': gates,
         'edits': edits,
         if (radiiPerPass > 0) 'radii_per_pass': radiiPerPass,
@@ -152,7 +170,8 @@ void saveEdits(String docs, String studyId, List<NetEdit> edits) {
   if (mine != null) unawaited(CloudSync.push(mine));
 }
 
-String studyIdOf(double lat, double lon) => studyIdFor(lat, lon);
+String studyIdOf(double lat, double lon, [String graphVariant = 'vehicular']) =>
+    studyIdFor(lat, lon, graphVariant);
 
 /// The build whose engine last changed what the numbers MEAN — build 25's
 /// route-bounded radius (spec §8.1a). Stamped into meta.json when results are
@@ -207,7 +226,7 @@ Future<void> prepareRouting(StudyParams p, List<Map<String, double>> gates) asyn
     if (v['error'] != null) throw Exception('engine: ${v['error']}');
   }
 
-  final eds = loadEdits(p.docs, studyIdOf(p.lat, p.lon));
+  final eds = loadEdits(p.docs, studyIdOf(p.lat, p.lon, p.graphVariant));
   check(await engine.stageLoad(
       p.cfgJson(gates,
           edits: eds.map((e) => e.toJson()).toList(), extractPath: cache.path),
@@ -242,7 +261,7 @@ Future<String> runFullPipeline(
   }
 
   final sdir = Directory(outDir ?? p.studyDir)..createSync(recursive: true);
-  final eds = edits ?? loadEdits(p.docs, studyIdOf(p.lat, p.lon));
+  final eds = edits ?? loadEdits(p.docs, studyIdOf(p.lat, p.lon, p.graphVariant));
   check(await engine.stageLoad(
       p.cfgJson(gates,
           edits: eds.map((e) => e.toJson()).toList(),
@@ -312,6 +331,8 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
       'lon': p.lon,
       'study_m': p.studyM,
       'include_private': p.includePrivate,
+      'graph_variant': p.graphVariant,
+      'exclude_shadow_footways': p.excludeShadowFootways,
       'radii': p.radii,
       'gates': gates.length,
       'gate_list': gates,
@@ -502,12 +523,14 @@ Future<Map<String, dynamic>> _parseCountsBg(String payload) =>
 /// Public: heavy JSON decode off the UI thread (watchdog safety - a 26 MB+
 /// engine payload decoded on the main thread freezes the app long enough
 /// for iOS to kill it on big studies).
-Future<StudyResults> parseResultsBg(String payload, double lat, double lon) =>
-    Isolate.run(() => StudyResults.parse(payload, lat, lon));
+Future<StudyResults> parseResultsBg(String payload, double lat, double lon,
+        {String? graphVariant}) =>
+    Isolate.run(() => StudyResults.parse(payload, lat, lon, graphVariant: graphVariant));
 
 /// Read AND decode a saved study fully off the UI thread (file read of a
 /// 100 MB study also blocks long enough to matter).
-Future<StudyResults> parseStudyFileBg(String path, double lat, double lon) =>
+Future<StudyResults> parseStudyFileBg(String path, double lat, double lon,
+        {String? graphVariant}) =>
     Isolate.run(() {
       // Prefer the binary sidecar: same study, read in about a second where
       // a metropolitan JSON decode takes tens of seconds and a multi-GB
@@ -526,14 +549,15 @@ Future<StudyResults> parseStudyFileBg(String path, double lat, double lon) =>
           if (!js.existsSync() ||
               !bin.lastModifiedSync().isBefore(
                   js.lastModifiedSync().subtract(const Duration(minutes: 10)))) {
-            return StudyResults.parseBin(bin.readAsBytesSync(), lat, lon);
+            return StudyResults.parseBin(bin.readAsBytesSync(), lat, lon,
+                graphVariant: graphVariant);
           }
         } catch (_) {
           // fall through to JSON
         }
       }
       final s = File(path).readAsStringSync();
-      return StudyResults.parse(s, lat, lon);
+      return StudyResults.parse(s, lat, lon, graphVariant: graphVariant);
     });
 
 enum StageState { idle, running, done, failed }
@@ -883,6 +907,8 @@ class StudyRun extends ChangeNotifier {
         'lon': params.lon,
         'study_m': params.studyM,
         'include_private': params.includePrivate,
+        'graph_variant': params.graphVariant,
+        'exclude_shadow_footways': params.excludeShadowFootways,
         'radii': params.radii,
         'gates': gates.length,
         'gate_list': gates,
@@ -1072,7 +1098,8 @@ class StudyRun extends ChangeNotifier {
             'results_bin_path': '$sdir/results.bin',
           }));
           _check(out);
-          final res = await parseStudyFileBg(payloadPath, la, lo);
+          final res = await parseStudyFileBg(payloadPath, la, lo,
+              graphVariant: params.graphVariant);
           final normalized = jsonDecode(out) as Map<String, dynamic>;
           saveStudy(params, gates, null,
               epsg: epsg,

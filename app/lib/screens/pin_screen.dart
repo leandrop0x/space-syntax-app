@@ -38,6 +38,10 @@ class PinScreen extends StatefulWidget {
   final double? initialLat, initialLon;
   final List<double>? initialRadii;
   final bool? initialIncludePrivate;
+  /// 'vehicular' (default) or 'pedestrian' — from a shared pin, a moved
+  /// study, or "Run as walkable/vehicular network…".
+  final String? initialGraphVariant;
+  final bool? initialExcludeShadowFootways;
   /// a name that came with the pin (a shared pin, a study from another
   /// device); otherwise one is suggested from the map
   final String? initialName;
@@ -55,6 +59,8 @@ class PinScreen extends StatefulWidget {
     this.initialLon,
     this.initialRadii,
     this.initialIncludePrivate,
+    this.initialGraphVariant,
+    this.initialExcludeShadowFootways,
     this.initialRegionId,
     this.initialName,
   });
@@ -103,6 +109,12 @@ class _PinScreenState extends State<PinScreen> {
     }
     if (widget.initialIncludePrivate != null) {
       includePrivate = widget.initialIncludePrivate!;
+    }
+    if (widget.initialGraphVariant != null) {
+      graphVariant = widget.initialGraphVariant!;
+    }
+    if (widget.initialExcludeShadowFootways != null) {
+      excludeShadowFootways = widget.initialExcludeShadowFootways!;
     }
     final given = widget.initialName?.trim() ?? '';
     if (given.isNotEmpty) {
@@ -166,6 +178,11 @@ class _PinScreenState extends State<PinScreen> {
   double get studyM => rmax;
   double get fetchR => 2.0 * rmax;
   bool includePrivate = true;
+  /// 'vehicular' (today's network, the default) or 'pedestrian' (everything
+  /// walkable — squares, footways, paths, twinned carriageways kept).
+  String graphVariant = 'vehicular';
+  bool get isPedestrian => graphVariant == 'pedestrian';
+  bool excludeShadowFootways = true;
   bool running = false;
   String status = '';
   DeviceBudget? _budget;
@@ -225,7 +242,10 @@ class _PinScreenState extends State<PinScreen> {
   /// different settings the checkpoint would be discarded, so say so first.
   /// Returns true when the caller should go ahead with a fresh run.
   Future<bool> _checkInterrupted(double lat, double lon) async {
-    final e = readStudy('$appDocs/studies/${studyIdOf(lat, lon)}');
+    // Step 3: scoped by variant too — a vehicular study interrupted at this
+    // pin must not be offered (or discarded!) when setting up a walkable
+    // one at the SAME pin; the two coexist as separate studies.
+    final e = readStudy('$appDocs/studies/${studyIdOf(lat, lon, graphVariant)}');
     if (e == null || e.status != StudyStatus.interrupted) return true;
     final c = e.checkpoint;
     if (c == null || !c.usable) return true; // nothing worth keeping
@@ -366,6 +386,8 @@ class _PinScreenState extends State<PinScreen> {
           radii: radii,
           includePrivate: includePrivate,
           docs: appDocs,
+          graphVariant: graphVariant,
+          excludeShadowFootways: excludeShadowFootways,
           name: nameCtl.text.trim(),
           // split the radii into passes when a single pass would not fit
           // this device (0 = no split needed)
@@ -554,6 +576,40 @@ class _PinScreenState extends State<PinScreen> {
         },
       );
 
+  /// Step 3, item 3: a walkable study over a region downloaded before
+  /// squares existed would silently miss every plaza in it (S3) — say so
+  /// plainly rather than let San Marco vanish without a word. Only ever
+  /// shown for a pin fully inside a COMPLETE region; a pin outside every
+  /// region, or only partly covered, already gets its own map-source line
+  /// from `_regionStatus` and squares are not this warning's concern there.
+  Widget _squaresWarning() => ValueListenableBuilder<(double, double)>(
+        valueListenable: _pin,
+        builder: (_, pin, _) {
+          if (!isPedestrian) return const SizedBox.shrink();
+          final (lat, lon) = pin;
+          Region? full;
+          for (final r in _regions) {
+            if (r.complete && r.contains(lat, lon)) {
+              full = r;
+              break;
+            }
+          }
+          if (full == null || full.squares == 1) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(children: [
+              const Icon(Icons.warning_amber_rounded, size: 15, color: Color(0xFFE8A28A)),
+              const SizedBox(width: 6),
+              Expanded(
+                  child: Text(
+                      'This region was downloaded before squares were included - '
+                      'update it on the Regions page for plazas to appear as through spaces.',
+                      style: const TextStyle(fontSize: 11.5, color: Color(0xFFE8A28A), height: 1.3))),
+            ]),
+          );
+        },
+      );
+
   /// Chips for the downloaded regions: tap one and the map frames it with
   /// the pin at its centre — no coordinates involved.
   List<Widget> _regionChips() {
@@ -679,6 +735,43 @@ class _PinScreenState extends State<PinScreen> {
                 () => setState(() =>
                     radiiSel.contains(r) ? radiiSel.remove(r) : radiiSel.add(r))),
         ]),
+        const SizedBox(height: 16),
+        const Text('Network', style: TextStyle(fontSize: 13, color: _dim)),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(
+              child: _chip('Streets for vehicles', graphVariant == 'vehicular',
+                  () => setState(() => graphVariant = 'vehicular'))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _chip('Everything walkable', graphVariant == 'pedestrian',
+                  () => setState(() => graphVariant = 'pedestrian'))),
+        ]),
+        const SizedBox(height: 6),
+        Text(
+            isPedestrian
+                ? 'Squares, footways, paths and steps are kept as walking space; both carriageways of a divided road are kept.'
+                : "Today's road network only — footways, paths and squares are left out.",
+            style: const TextStyle(fontSize: 12, color: _dim, height: 1.35)),
+        if (isPedestrian) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            const Expanded(
+                child: Text('Treat footways that shadow a street as its sidewalk',
+                    style: TextStyle(fontSize: 14, color: _text))),
+            Switch(
+              value: excludeShadowFootways,
+              activeThumbColor: const Color(0xFF3FB566),
+              onChanged: (v) => setState(() => excludeShadowFootways = v),
+            ),
+          ]),
+          const SizedBox(height: 6),
+          const Text(
+              'An untagged footway running close beside a kept street for most of its length is that '
+              "street's own sidewalk, not an independent path - on by default.",
+              style: TextStyle(fontSize: 11.5, color: _dim, height: 1.3)),
+        ],
+        _squaresWarning(),
         const SizedBox(height: 14),
         Row(children: [
           const Expanded(
