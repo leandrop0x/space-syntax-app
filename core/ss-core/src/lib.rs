@@ -227,6 +227,7 @@ fn run_study_on(
     summary.squares_opened_spine = build.squares_opened_spine;
     summary.squares_left_alone_interior_line = build.squares_left_alone_interior_line;
     summary.squares_too_small = build.squares_too_small;
+    summary.squares_s4_nothing_found = build.squares_s4_nothing_found;
     log.extend(build.square_log.iter().cloned());
     // Rig only: adopt depthmapX's segment definition so a validation run
     // compares identical networks rather than two different models of one.
@@ -234,6 +235,62 @@ fn run_study_on(
         net.split_at_bends();
     }
     let g = segment::build(&net, &cfg.params);
+
+    // Step 2d #1: classify every square >= 200 m^2 by OUTCOME — a kept
+    // segment's TRUE midpoint (arc-length half, not just any vertex or
+    // endpoint) inside its own ring, exact point-in-polygon, read from the
+    // FINAL segments after welding and the piece filter have both already
+    // run. `square_opened` is only ever logged here, confirmed; a square
+    // that stays void logs `square_open_failed` with Pass 3's own reason
+    // for what it tried (or why it never tried at all).
+    for outcome in build.square_outcomes.iter().filter(|o| o.area_m2 >= 200.0) {
+        let through = g.segs.iter().any(|s| {
+            let mid = geo::point_along(&s.poly, s.len / 2.0);
+            geo::point_in_polygon(mid, &outcome.ring)
+        });
+        let centroid = geo::polygon_centroid(&outcome.ring);
+        if through {
+            summary.squares_through += 1;
+            if let squares::SquareCategory::S4Attempted { mode, spokes } = outcome.category {
+                log.push(LogRow {
+                    rule_id: "R-AREA".into(),
+                    osm_way_ids: vec![outcome.id],
+                    action: "square_opened".into(),
+                    detail: format!("{mode} {spokes} spoke(s)"),
+                    at: Some((centroid.x, centroid.y)),
+                });
+            }
+        } else {
+            summary.squares_void += 1;
+            let reason = match outcome.category {
+                squares::SquareCategory::HasEntrance => {
+                    "an entrance exists but no segment survived cleaning".to_string()
+                }
+                squares::SquareCategory::InteriorLineOnly => {
+                    "an interior line is present but was dropped as a disconnected crumb"
+                        .to_string()
+                }
+                squares::SquareCategory::S4Attempted { mode, spokes } => format!(
+                    "{mode} drawn ({spokes} spoke(s)) but nothing survived welding and the piece filter"
+                ),
+                squares::SquareCategory::S4NothingFound => {
+                    "no candidate spoke stayed inside the square, or no kept line within reach"
+                        .to_string()
+                }
+                squares::SquareCategory::TooSmall => {
+                    unreachable!("TooSmall is only ever assigned under 200 m^2, filtered out above")
+                }
+            };
+            log.push(LogRow {
+                rule_id: "R-AREA".into(),
+                osm_way_ids: vec![outcome.id],
+                action: "square_open_failed".into(),
+                detail: reason,
+                at: Some((centroid.x, centroid.y)),
+            });
+        }
+    }
+
     let mut radii = cfg.radii.clone();
     radii.sort_by(|a, b| a.partial_cmp(b).unwrap());
     if cfg.include_rn {
@@ -1591,7 +1648,17 @@ mod tests {
         assert_eq!(res.summary.squares_found, 1);
         assert_eq!(res.summary.squares_zero_entries, 1);
         assert_eq!(res.summary.square_entries_joined, 0);
-        assert!(!res.log.iter().any(|r| r.rule_id == "R-AREA"), "{:?}", res.log);
+        assert!(
+            !res.log.iter().any(|r| r.action == "square_entry_joined" || r.action == "square_opened"),
+            "no line touches this square at all, nothing to join or open: {:?}",
+            res.log
+        );
+        // Step 2d #1: a 400 m^2 square with nothing nearby is void by
+        // outcome (S4 found no candidate at all) and must say so.
+        assert_eq!(res.summary.squares_s4_nothing_found, 1);
+        assert_eq!(res.summary.squares_void, 1);
+        assert_eq!(res.summary.squares_through, 0);
+        assert!(res.log.iter().any(|r| r.action == "square_open_failed"), "{:?}", res.log);
     }
 
     /// Test 7: an entry served by TWO different interior lines (over-
@@ -2482,5 +2549,118 @@ mod tests {
             res.segs.iter().flat_map(|s| s.way_ids.iter().copied()).filter(|&id| id < 0).collect()
         };
         assert_eq!(synthetic_ids(&res1), synthetic_ids(&res2));
+    }
+
+    // -----------------------------------------------------------------
+    // Step 2d: judge squares by OUTCOME, not by what was drawn.
+    // -----------------------------------------------------------------
+
+    /// Test (step 2d #1/#3): a star gets drawn and its tip DOES weld, but
+    /// the resulting piece (spoke + the short, otherwise-isolated street it
+    /// welded to) is well under the DEFAULT 500 m piece floor — dropped as
+    /// a crumb. The square must be reported `square_open_failed`, never
+    /// `square_opened`; `squares_through` must stay 0.
+    #[test]
+    fn s4_star_that_welds_but_is_dropped_as_a_crumb_is_reported_void_not_faked() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(40.0, 0.0, &mut nodes);
+        let c = add_node(40.0, 40.0, &mut nodes);
+        let d = add_node(0.0, 40.0, &mut nodes);
+        let square = RawWay { id: 100, nodes: vec![a, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        // a short (12 m), otherwise-isolated street — the only thing near
+        // the ring anywhere, so S4 draws exactly one spoke to it
+        let t1 = add_node(12.0, -5.0, &mut nodes);
+        let t2 = add_node(24.0, -5.0, &mut nodes);
+        let tiny = RawWay { id: 101, nodes: vec![t1, t2], tags: tags(&[("highway", "residential"), ("name", "TinyStreet")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square, tiny], relations: vec![],
+        };
+        // the DEFAULT piece floor (500 m) this time — square_study_cfg's
+        // own 1 m override would let anything survive, defeating the point
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 200.0,
+            radii: vec![200.0], include_rn: false, gates: vec![], edits: vec![],
+            params: Params::for_variant(model::GraphVariant::Pedestrian),
+        };
+        let res = run_study(&ex, &cfg);
+        assert_eq!(res.summary.squares_void, 1, "log: {:?}", res.log);
+        assert_eq!(res.summary.squares_through, 0);
+        assert!(!res.log.iter().any(|r| r.action == "square_opened"), "{:?}", res.log);
+        let failed: Vec<_> = res.log.iter().filter(|r| r.action == "square_open_failed").collect();
+        assert_eq!(failed.len(), 1, "{:?}", res.log);
+        assert!(failed[0].detail.contains("star"), "{:?}", failed[0]);
+        assert!(!res.segs.iter().any(|s| s.name.as_deref() == Some("TinyStreet")),
+            "the whole welded piece is under 500 m and must be dropped: {:?}", res.segs.iter().map(|s| &s.name).collect::<Vec<_>>());
+    }
+
+    /// Test (step 2d #2): a kept line's dead end sitting 1 m outside a
+    /// square's ring — a path a mapper drew almost, but not quite, to a
+    /// real street — is NOT within the normal 3 m pedestrian induce radius
+    /// of that street (4 m away), so it would stay disconnected without
+    /// the kerb-stop fix. Registered as an orphan, it reaches the 15 m
+    /// weld and merges into the same component as the real street.
+    #[test]
+    fn s4_kerb_stop_dead_end_welds_like_a_sidewalk_orphan() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(40.0, 0.0, &mut nodes);
+        let c = add_node(40.0, 40.0, &mut nodes);
+        let d = add_node(0.0, 40.0, &mut nodes);
+        let square = RawWay { id: 100, nodes: vec![a, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        // a through path, served — this square is not an S4 candidate at
+        // all, keeping the test focused purely on the kerb-stop fix
+        let p1 = add_node(40.0, -20.0, &mut nodes);
+        let p2 = add_node(0.0, 60.0, &mut nodes);
+        let through = RawWay { id: 101, nodes: vec![p1, b, d, p2], tags: tags(&[("highway", "footway"), ("name", "Through")]) };
+        // a real street running north-south, east of the ring
+        let e1 = add_node(45.0, 10.0, &mut nodes);
+        let e2 = add_node(45.0, 30.0, &mut nodes);
+        let east_street = RawWay { id: 102, nodes: vec![e1, e2], tags: tags(&[("highway", "residential"), ("name", "EastStreet")]) };
+        // a dead-end stub near the south-east corner, its inner end 1 m
+        // outside the ring (within the kerb-stop 2 m) — ~9.8 m from
+        // EastStreet's own nearest endpoint (45,10), too far for the
+        // pedestrian default induce radius (3 m) but within the 15 m
+        // orphan weld, and approaching from due south so its own outgoing
+        // bearing (due north) is within R5.2's 30-degree aim of the weld
+        // point (~24 degrees off north)
+        let s1 = add_node(41.0, 1.0, &mut nodes);
+        let s2 = add_node(41.0, -40.0, &mut nodes);
+        let stub = RawWay { id: 103, nodes: vec![s1, s2], tags: tags(&[("highway", "footway"), ("name", "Stub")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square, through, east_street, stub], relations: vec![],
+        };
+        let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+        assert_eq!(res.summary.components_kept, 2,
+            "{{square+Through}} and {{Stub+EastStreet, welded}} — not 3 separate pieces: {:?}",
+            res.log
+        );
+        assert!(res.log.iter().any(|r| r.detail.starts_with("sidewalk_orphan")), "{:?}", res.log);
+        let names: std::collections::HashSet<_> = res.segs.iter().filter_map(|s| s.name.clone()).collect();
+        for n in ["Through", "EastStreet", "Stub"] {
+            assert!(names.contains(n), "{n} must survive: {names:?}");
+        }
     }
 }

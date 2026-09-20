@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::geo::{
-    point_in_polygon, point_seg_dist, polygon_centroid, polyline_len, ring_arc_dist,
+    dist_to_ring, point_in_polygon, point_seg_dist, polygon_centroid, polyline_len, ring_arc_dist,
     scanline_interior_point, strictly_inside, Pt,
 };
 use crate::graph::Net;
@@ -42,9 +42,13 @@ const S4_MIN_AREA_M2: f64 = 200.0;
 const S4_MAX_COMPACTNESS_FOR_STAR: f64 = 2.0;
 /// S4 star: at most one spoke per 45-degree sector around the interior point.
 const S4_SECTORS: usize = 8;
-/// S4: a candidate spoke target only counts if some kept line comes this
-/// close to it (the star's own ring point, or a point on the spine).
-const S4_KEPT_LINE_MAX_M: f64 = 10.0;
+/// Step 2d #3: a candidate spoke target only counts if some kept line comes
+/// this close to it (the star's own ring point, or a point on the spine) —
+/// raised from the original design's 10 m to match the weld it is actually
+/// trying to reach (clean.rs's own `SIDEWALK_ORPHAN_R_M`, 15 m): a tip
+/// genuinely within weld range should not be rejected at draw time for a
+/// narrower reason than the weld itself will ever apply.
+const S4_KEPT_LINE_MAX_M: f64 = 15.0;
 /// S4 spine: how far in from each end of the principal axis the drawn
 /// spine itself stops short of the ring.
 const S4_SPINE_END_INSET_M: f64 = 5.0;
@@ -256,6 +260,44 @@ struct Entry {
     pt: Pt,
 }
 
+/// Step 2d #1: what Pass 3 did with a square, BEFORE welding or the piece
+/// filter have run — the starting point for `square_open_failed`'s own
+/// reason if the square turns out void once cleaning is done (something
+/// only `run_study_on`, working from the final segments, can tell).
+/// `square_opened` is no longer logged here: drawing a spoke is not the
+/// same as it surviving welding and the 500 m piece rule, so nothing here
+/// counts as success until the outcome pass confirms it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SquareCategory {
+    /// A ring node is shared with a kept line — S2's own normal case.
+    HasEntrance,
+    /// No shared entrance, but a kept line's own segment midpoint sits
+    /// inside the ring already (S1's own case).
+    InteriorLineOnly,
+    /// S4 drew a star or spine — `mode`/`spokes` for the log if it still
+    /// turns out void.
+    S4Attempted { mode: &'static str, spokes: usize },
+    /// S4 was eligible (no entrance, no interior line, ≥200 m^2) but found
+    /// no candidate that stayed inside the ring, or no kept line within
+    /// reach at all.
+    S4NothingFound,
+    /// Under 200 m^2 — out of scope for the through/void classification
+    /// entirely (a kerbside sliver the street's own centreline stands for).
+    TooSmall,
+}
+
+/// One square's outcome-classification record — `run_study_on` uses this,
+/// after the full pipeline, to decide through vs void by exact point-in-
+/// polygon on the FINAL segments, and to log `square_opened` (confirmed)
+/// or `square_open_failed` (with `category`'s own reason) accordingly.
+pub struct SquareOutcome {
+    pub id: i64,
+    pub name: Option<String>,
+    pub area_m2: f64,
+    pub ring: Vec<Pt>,
+    pub category: SquareCategory,
+}
+
 /// S2's own summary — folded into `CleaningSummary` by the caller (which
 /// already owns the log and knows the rule ids), kept separate here so the
 /// pure geometry/grouping logic has no dependency on the wider model.
@@ -266,19 +308,73 @@ pub struct SquaresResult {
     pub squares_sharing_an_edge: usize,
     pub entries_joined: usize,
     pub entries_unjoined: usize,
-    /// S4 (step 2c): squares with no entrance and no interior line, opened
-    /// with a star (compact) or a spine (long and thin, or a spine that
-    /// failed validation and fell back to a star).
+    /// S4 (step 2c): squares with no entrance and no interior line where a
+    /// star or spine was DRAWN — not necessarily welded or surviving the
+    /// piece filter; see `outcomes` for the confirmed, post-cleaning count.
     pub opened_star: usize,
     pub opened_spine: usize,
     /// S4: zero-entrance but carries an interior line already (S1 makes it
-    /// walkable on its own) — left alone, not a rule failure.
+    /// walkable on its own) — left alone at Pass 3 time, though the outcome
+    /// pass may still find it void (a crumb the piece filter dropped).
     pub left_alone_interior_line: usize,
-    /// S4: zero-entrance, no interior line, and either under 200 m^2 (a
-    /// kerbside sliver) or ≥200 m^2 but nothing S4 could open — no kept
-    /// line within 10 m in any sector, or every candidate left the ring.
-    /// Either way it stays a genuine void.
+    /// Under 200 m^2 — a kerbside sliver, out of scope entirely.
     pub too_small: usize,
+    /// ≥200 m^2, no entrance, no interior line, but S4 found nothing to
+    /// draw at all (distinct from `too_small`, which is the sub-200 m^2
+    /// case — step 2d separates them so the report can tell them apart).
+    pub s4_nothing_found: usize,
+    /// Step 2d #1: one record per square (of any category), for
+    /// `run_study_on`'s own post-cleaning through/void classification.
+    pub outcomes: Vec<SquareOutcome>,
+}
+
+/// Step 2d #2: a drawn path that stops at the kerb — a dead end of a kept
+/// line lying within 2 m of ANY square's ring, inside it or on its own
+/// boundary — gets the same chance fix 6b's own sidewalk orphans get:
+/// registered for R5.2's existing 15 m weld, so a connection the mapper
+/// drew most of but not quite all the way is not thrown away as a
+/// disconnected crumb before it ever gets a chance to weld. Runs once,
+/// right after Pass 2 builds the base edges, before Pass 3 touches
+/// anything — a structural fact about the network, independent of what
+/// Pass 3 later decides about any particular square.
+pub fn register_kerb_stop_orphans(
+    net: &Net,
+    areas: &[AreaWay],
+    node_pos: &HashMap<i64, Pt>,
+    orphan_verts: &mut HashSet<usize>,
+) -> usize {
+    let rings: Vec<Vec<Pt>> = areas
+        .iter()
+        .filter_map(|a| {
+            let pts: Vec<Pt> = a.ring.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+            if pts.len() < 4 {
+                None
+            } else {
+                Some(pts)
+            }
+        })
+        .collect();
+    if rings.is_empty() {
+        return 0;
+    }
+    let mut added = 0;
+    for (vi, adj) in net.adj.iter().enumerate() {
+        if orphan_verts.contains(&vi) {
+            continue;
+        }
+        let alive_degree = adj.iter().filter(|&&ei| net.edges[ei].alive).count();
+        if alive_degree != 1 {
+            continue; // a real dead end only
+        }
+        let p = net.verts[vi];
+        let near_a_square =
+            rings.iter().any(|ring| point_in_polygon(p, ring) || dist_to_ring(p, ring) <= 2.0);
+        if near_a_square {
+            orphan_verts.insert(vi);
+            added += 1;
+        }
+    }
+    added
 }
 
 /// Runs after the base pedestrian network is built (`Net`'s vertices/edges
@@ -304,6 +400,7 @@ pub fn process_squares(
 
     struct Square<'a> {
         id: i64,
+        name: &'a Option<String>,
         ring_ids: &'a [i64],
         ring_pts: Vec<Pt>,
         bbox: (f64, f64, f64, f64),
@@ -322,7 +419,7 @@ pub fn process_squares(
                 x1 = x1.max(p.x);
                 y1 = y1.max(p.y);
             }
-            Some(Square { id: a.id, ring_ids: &a.ring, ring_pts, bbox: (x0, y0, x1, y1) })
+            Some(Square { id: a.id, name: &a.name, ring_ids: &a.ring, ring_pts, bbox: (x0, y0, x1, y1) })
         })
         .collect();
 
@@ -347,18 +444,30 @@ pub fn process_squares(
             })
             .collect();
         let interior_verts = interior_line_vertices(net, &sq.ring_pts, sq.bbox);
+        let area = shoelace_area(&sq.ring_pts);
+        let outcome = |category: SquareCategory| SquareOutcome {
+            id: sq.id,
+            name: sq.name.clone(),
+            area_m2: area,
+            ring: sq.ring_pts.clone(),
+            category,
+        };
 
         if entries.is_empty() {
             result.squares_zero_entries += 1;
             if !interior_verts.is_empty() {
                 // S1 already carries it: a line crosses the interior even
-                // though it shares no node with the ring.
+                // though it shares no node with the ring. Whether that
+                // line actually SURVIVES cleaning (it may be a disconnected
+                // crumb the piece filter drops — step 2d #1's own finding)
+                // is for `run_study_on`'s outcome pass to decide, not here.
                 result.left_alone_interior_line += 1;
+                result.outcomes.push(outcome(SquareCategory::InteriorLineOnly));
                 continue;
             }
-            let area = shoelace_area(&sq.ring_pts);
             if area < S4_MIN_AREA_M2 {
                 result.too_small += 1;
+                result.outcomes.push(outcome(SquareCategory::TooSmall));
                 continue;
             }
             let kept = kept_edges_near(net, sq.bbox, 200.0);
@@ -368,24 +477,25 @@ pub fn process_squares(
                         "star" => result.opened_star += 1,
                         _ => result.opened_spine += 1,
                     }
-                    let c = polygon_centroid(&sq.ring_pts);
-                    log.push(LogRow {
-                        rule_id: "R-AREA".into(),
-                        osm_way_ids: vec![square_spoke_id(sq.id)],
-                        action: "square_opened".into(),
-                        detail: format!("{} {} spoke(s)", open.mode, open.spokes),
-                        at: Some((c.x, c.y)),
-                    });
+                    // NOT logged `square_opened` here — drawing a spoke is
+                    // not the same as it surviving welding and the 500 m
+                    // piece rule (step 2d #1). `run_study_on`'s own outcome
+                    // pass logs `square_opened` (confirmed) or
+                    // `square_open_failed`, from this same category, once
+                    // the final segments exist.
+                    result.outcomes.push(outcome(SquareCategory::S4Attempted {
+                        mode: open.mode,
+                        spokes: open.spokes,
+                    }));
                 }
                 None => {
-                    // no candidate stayed inside / nothing within reach —
-                    // stays a genuine void, same as `square_entry_unjoined`
-                    // would report for an entry that could not be joined.
-                    result.too_small += 1;
+                    result.s4_nothing_found += 1;
+                    result.outcomes.push(outcome(SquareCategory::S4NothingFound));
                 }
             }
             continue;
         }
+        result.outcomes.push(outcome(SquareCategory::HasEntrance));
 
         for group in group_entries(net, &entries, &sq.ring_pts) {
             let served = group.iter().any(|e| interior_verts.contains(&e.vert));

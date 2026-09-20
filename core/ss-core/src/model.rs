@@ -505,6 +505,19 @@ pub struct CleaningSummary {
     /// nothing S4 could open — stays a genuine void.
     #[serde(default)]
     pub squares_too_small: usize,
+    /// Step 2d: ≥200 m^2, no entrance, no interior line, S4 found nothing
+    /// to draw at all — distinct from `squares_too_small`'s sub-200 m^2
+    /// case.
+    #[serde(default)]
+    pub squares_s4_nothing_found: usize,
+    /// Step 2d #1: every square ≥200 m^2, classified by OUTCOME on the
+    /// final segments (a kept segment's true midpoint inside its ring),
+    /// not by what Pass 3 attempted. `square_opened` in the log means a
+    /// square counted here as through; `square_open_failed` means void.
+    #[serde(default)]
+    pub squares_through: usize,
+    #[serde(default)]
+    pub squares_void: usize,
 }
 
 // ---------------------------------------------------------------------------

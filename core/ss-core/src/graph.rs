@@ -76,6 +76,10 @@ pub struct BuildStats {
     pub squares_opened_spine: usize,
     pub squares_left_alone_interior_line: usize,
     pub squares_too_small: usize,
+    /// Step 2d: ≥200 m^2, no entrance, no interior line, but S4 found
+    /// nothing to draw (distinct from `squares_too_small`'s sub-200 m^2
+    /// case).
+    pub squares_s4_nothing_found: usize,
     /// R-AREA log rows (`square_entry_joined` / `_unjoined` /
     /// `relation_square_unchainable`) — appended onto the main cleaning log
     /// by `run_study_on`, same as every other rule's rows.
@@ -84,6 +88,10 @@ pub struct BuildStats {
     /// edge-sharing/distance-to-nearest-kept-line, for a reporting tool.
     /// Never read by `run_study`/`run_study_on`, never a rule.
     pub square_census: Vec<squares::SquareCensusRow>,
+    /// Step 2d #1: one record per square, for `run_study_on`'s own
+    /// post-cleaning through/void classification and `square_opened`/
+    /// `square_open_failed` logging.
+    pub square_outcomes: Vec<squares::SquareOutcome>,
 }
 
 /// V1/V1b result: a piece survives only by clearing BOTH a length floor and
@@ -608,6 +616,14 @@ impl Net {
         let mut net = Net { verts, edges, adj: Vec::new() };
         net.rebuild_adj();
 
+        // Step 2d #2 (pedestrian only): a drawn path that stops at the
+        // kerb of a square gets the same 15 m orphan chance fix 6b's own
+        // sidewalk orphans get, before Pass 3 decides anything about that
+        // square. Structural, and independent of what Pass 3 concludes.
+        if params.variant == GraphVariant::Pedestrian {
+            squares::register_kerb_stop_orphans(&net, &areas, &node_pos, &mut orphan_verts);
+        }
+
         // Pass 3 (S1-S3/R-AREA, pedestrian only): join a square's own
         // unserved entrances now that real edge geometry exists to test
         // against. Every new pass here is pedestrian-only, so the
@@ -654,8 +670,10 @@ impl Net {
             squares_opened_spine: sq.opened_spine,
             squares_left_alone_interior_line: sq.left_alone_interior_line,
             squares_too_small: sq.too_small,
+            squares_s4_nothing_found: sq.s4_nothing_found,
             square_log,
             square_census,
+            square_outcomes: sq.outcomes,
         };
         (net, stats)
     }
