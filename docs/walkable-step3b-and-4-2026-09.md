@@ -1,6 +1,6 @@
 # Walkable network — step 3b + step 4 report
 
-Branch `walkable`, review baseline `11f90d5` (step 3 accepted, merged from Dropbox `main` @ `6d35e84`), this stop `dedd12f`.
+Branch `walkable`, review baseline `11f90d5` (step 3 accepted, merged from Dropbox `main` @ `6d35e84`), step 3b+4 `dedd12f`, step 4b (this stop) `9136115`.
 
 ## What I did
 
