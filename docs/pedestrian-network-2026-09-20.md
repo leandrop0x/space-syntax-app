@@ -657,3 +657,42 @@ and on the cleanup map, where the analyst can link it by hand; follow-up logged
 **Steps 0–2 are closed.** Next: step 3 (the app), then step 4 (estimator, user
 guide, punchlist, HANDOFF, PDFs), then the change summary for build 40.
 
+## 15. Step 3 (the app) reviewed by the architect, 20 Sep (branch `walkable`, `11f90d5`) — accepted; two small fixes ride with step 4
+
+**Holds, verified independently:** only the allowed areas changed — 14 files
+under `app/lib`, 4 new test files, and 6 lines of config parsing in `ss-ffi`;
+`core/ss-core` 0 files since `2949dab`, `analyze.rs` 0 lines, `pubspec`, `ios/`,
+`macos/`, `android/` and the build scripts 0 files; engine 94 tests natively and
+on the Intel slice; analyzer clean (my run); app suite **89/7 three times**
+(was 70/7) — coexistence of both networks at one pin, the `_ped` id round trip
+including `split('_')`, transfer carrying the variant, and a walkable study
+gaining a radius end to end through the real engine all pass. The vehicular
+proof stands by construction: `ss-cli` depends only on `ss-core`, which did not
+change. The pasted instruction reached the coder window exactly once (the owner
+re-entered it; no duplicate, no other window touched).
+
+**Two real bugs the coder found on the way, both pre-existing traps for this
+feature:** *Recompute all* and *Add radii* rebuilt their parameters without the
+network and would have silently turned a walkable study vehicular; and
+importing a walkable bundle at a pin that already held a vehicular study would
+have overwritten it. Both fixed, both tested.
+
+**Older builds and iCloud — the coder's analysis is right, its conclusion too
+pessimistic.** A `_ped` pin synced to a device on build ≤ 39 lands in its own
+folder and harms nothing, but tapping it there starts a VEHICULAR run at that
+pin (old code rebuilds the id from the coordinates) — and if a finished
+vehicular study already sits there, re-runs over it. The coder says this needs
+every device updated. It does not: both native sides pass Dart only keys with
+the prefix `study:` (`ios/Runner/AppDelegate.swift:72`,
+`macos/Runner/MainFlutterWindow.swift:70`). **Write walkable pins under
+`studyw:`** — old builds never see them; the new build's two native filters
+accept both prefixes. Two lines of Swift, the first native change of this work,
+allowed for exactly that.
+
+**Step 3b (with step 4):** the `studyw:` key space; wire Move pin and route
+tracing on the results screen a *Run as…* sibling opens in. **Accepted limits
+for v1:** the network label comes from `meta.json`, not the payload (the fast
+results file's trailer does not carry it); sidewalk and shadow exclusions show
+as kilometres in the cleaning sheet, not as marks on the map (the engine logs
+no position for them — an `ss-core` follow-up).
+
