@@ -1319,4 +1319,62 @@ mod tests {
         let names: std::collections::HashSet<_> = res.segs.iter().filter_map(|s| s.name.clone()).collect();
         assert!(names.contains("NearPed"), "a footway beside a pedestrian street must be kept: {names:?}");
     }
+
+    /// Step 1d (owner's correction): the shadowed street must itself be IN
+    /// the walkable network. Piazzale Roma's roadways are `access=no` — the
+    /// walkable selection drops them, so there is no centreline left to
+    /// stand for that space, and a footway beside one is not a redundant
+    /// duplicate, it IS the space. The same road WITHOUT the restriction
+    /// keeps its centreline, and its footway really is a duplicate.
+    #[test]
+    fn f1g_shadowed_street_must_itself_be_kept() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        // Restricted: access=no — excluded from the walkable network, so it
+        // has no centreline for NearRestricted to be a duplicate of.
+        let r1 = add_node(-100.0, 0.0, &mut nodes);
+        let r2 = add_node(100.0, 0.0, &mut nodes);
+        let nr1 = add_node(-80.0, 5.0, &mut nodes);
+        let nr2 = add_node(80.0, 5.0, &mut nodes);
+        // Open: the same geometry, 5,000 m away, no access restriction — its
+        // centreline IS in the network, and NearOpen really is its sidewalk.
+        let o1 = add_node(4_900.0, 0.0, &mut nodes);
+        let o2 = add_node(5_100.0, 0.0, &mut nodes);
+        let no1 = add_node(4_920.0, 5.0, &mut nodes);
+        let no2 = add_node(5_080.0, 5.0, &mut nodes);
+        let ways = vec![
+            RawWay { id: 1, nodes: vec![r1, r2], tags: tags(&[("highway", "residential"), ("name", "Restricted"), ("access", "no")]) },
+            RawWay { id: 2, nodes: vec![nr1, nr2], tags: tags(&[("highway", "footway"), ("name", "NearRestricted")]) },
+            RawWay { id: 3, nodes: vec![o1, o2], tags: tags(&[("highway", "residential"), ("name", "Open")]) },
+            RawWay { id: 4, nodes: vec![no1, no2], tags: tags(&[("highway", "footway"), ("name", "NearOpen")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 6_000.0,
+            nodes, ways,
+        };
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 6_000.0,
+            radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
+            params: f1g_cfg(),
+        };
+        let res = run_study(&ex, &cfg);
+        assert_eq!(res.summary.shadow_footways_excluded_ways, 1, "log: {:?}", res.log);
+        let names: std::collections::HashSet<_> = res.segs.iter().filter_map(|s| s.name.clone()).collect();
+        assert!(names.contains("NearRestricted"),
+            "a footway beside an access=no road (no centreline in the network) must be kept: {names:?}");
+        assert!(!names.contains("NearOpen"),
+            "the same footway beside the SAME road without the restriction must be excluded: {names:?}");
+        assert!(!names.contains("Restricted"), "access=no itself stays out of the network: {names:?}");
+        assert!(names.contains("Open"), "Open must survive: {names:?}");
+    }
 }

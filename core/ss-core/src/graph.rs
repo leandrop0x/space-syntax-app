@@ -326,22 +326,28 @@ impl Net {
         // level. `classify()` stays geometry-free; this is purely an extra
         // builder pass reading the same ways again.
         //
-        // "Kept motor street" is a tag-class test only (`is_motor_street`,
-        // spec: "the audit script's VEH set + untyped/alley service") — NOT
-        // gated on this pedestrian build's own `classify()` decision for the
-        // street. A private gated-community street or a `foot=no` trunk road
-        // still has a physical roadway; a footway running alongside it is
-        // still that road's sidewalk whether or not THIS study chose to
-        // include the road itself. Gating on `classify()` here undercounted
-        // every city's shadow footways well outside the brief's 2% agreement
-        // band with `tools/parallel-footway-audit.py` (which has no such
-        // gate either) until this was found and fixed.
+        // Step 1d correction (owner's ruling): "kept motor street" means a
+        // street THIS BUILD actually keeps — `classify() == Include` (which
+        // already respects `include_private_roads`) AND `is_motor_street`
+        // (the tag-class list, to exclude footway/path/pedestrian/etc. from
+        // counting as a "street" here). Step 1c tried the tag-class test
+        // alone and called the `classify()`-gated version "undercounted"
+        // against the audit script — wrong: most of that gap was the audit
+        // script's own missing bridge/tunnel/layer exemption (fixed in step
+        // 1c too), not the gating choice, which turned out to differ by only
+        // a few percent once both sides measured the same thing (see the
+        // report). A street this build EXCLUDES has no centreline in the
+        // network to stand for its space — a motorway, a `foot=no` trunk, or
+        // an `access=no` road (Piazzale Roma's own roadways) — and a
+        // footway beside one of those is not a redundant duplicate, it IS
+        // the walkable space there. Deleting it, as the tag-class version
+        // did, leaves a real gateway to Venice as a void.
         let shadow_active =
             params.variant == GraphVariant::Pedestrian && params.exclude_shadow_footways;
         let mut street_grid = ShadowGrid::new(50.0f64.max(params.shadow_footway_r_m));
         if shadow_active {
             ways(&mut |w: &RawWay| {
-                if w.tags.area.as_deref() == Some("yes") || !osm::is_motor_street(&w.tags) {
+                if osm::classify(w, params) != Selection::Include || !osm::is_motor_street(&w.tags) {
                     return;
                 }
                 let pts: Vec<Pt> =
