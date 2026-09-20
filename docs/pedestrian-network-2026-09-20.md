@@ -576,3 +576,51 @@ pedestrian area with NO shared-node entrance and NO interior line, of at least
   / too small). Squares that share an edge with another square get no rule:
   S4 joins a void to its streets directly, so adjacency no longer matters.
 
+## 13. Step 2c (S4) reviewed by the architect, 20 Sep (branch `walkable`, `f118c74`) — the gate holds, the rule does not yet do its job
+
+Owner approved S4 the same day. **Holds, verified independently:** engine 92
+tests natively and on the Intel slice, analyzer clean (my run), app suite 70/7
+three times; `analyze.rs`, `app/`, `pubspec.yaml` 0 lines this step; vehicular
+output byte-identical to main's on both files, sorted cleaning logs included;
+the walkable network still builds identically twice. The coder found and fixed
+a real bug on the way (two of a square's own spoke tips welding to each other).
+
+**On real data it opens a minority.** The engine logs 173 squares "opened" in
+Barcelona (60 stars, 113 spines). Measured by OUTCOME — walkable segments whose
+true midpoint lies inside the square, in the final network — of the 16 large
+voids of §12: **4 are now through spaces** (Plaça del Poeta Boscà, Plaça de Pau
+Vila, Pla de Palau, one unnamed), the coder's exact point-in-polygon count says
+6, and **at least 10 remain voids.** (The architect's first recount said 16:
+it took a segment's middle VERTEX for its midpoint, which for a two-point spoke
+is its tip. Corrected before reporting.) Two causes, read from the engine's own
+marks:
+
+- **"Opened" is logged when the star is drawn, not when it connects.** The
+  Diagonal strip (spine, 3 spokes), Plaça de Nemesi Ponsati (star 3), the Moll
+  de Barcelona (star 1), a 16,844 m² and a 4,129 m² ring are all logged
+  `square_opened` and hold no segment in the result: the tips found no weld, the
+  star floated, and the 500 m piece rule threw it away as a crumb. The coder's
+  own explanation for three of them — the interior point degenerating to a ring
+  node on long thin shapes — means change E's scanline point is not used on
+  S4's path.
+- **"Has an interior line" is judged by presence, not by connection.** Avinguda
+  de la Reina Maria Cristina, Plaça de Joan Pelegrí, the second Plaça de
+  Catalunya ring and three unnamed squares (3,400–6,800 m²) were left alone as
+  having an interior line — and hold no segment in the result. Their drawn paths
+  stop at the kerb, share no node with anything, are not sidewalk orphans, and
+  are dropped as crumbs. The path exists in the map and not in the network.
+
+**Step 2d — judge squares by outcome:**
+1. After welding and the piece filter, classify every square ≥ 200 m² as
+   *through* (a kept segment's true midpoint is inside its ring, exact
+   point-in-polygon) or *void*; the manifest carries `squares_through` and
+   `squares_void`, and the report gives voids before and after per city. A rule
+   that leaves a square void logs `square_open_failed` with the reason.
+2. **A drawn path that stops at the kerb:** a dead end of a kept line lying
+   within 2 m of a square's ring (inside or on it) is handed to the existing
+   15 m orphan weld, exactly as 6b's are. Then S4 runs for squares STILL void.
+3. S4's hub uses change E's interior point on every path; a spoke tip with no
+   kept line within 15 m is not drawn; if fewer than two spokes connect, the
+   square is reported, not faked.
+4. Target on Barcelona's 16: at most 2 left void, each explained by name.
+
