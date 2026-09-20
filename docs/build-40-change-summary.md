@@ -32,15 +32,24 @@ downloaded before this feature existed — a small top-up, not a re-download.
 
 The pre-run size estimate is more honest where it can be: once a map is
 already on your device (a downloaded region, or the map a previous study at
-that pin already fetched), it counts the actual street length instead of
-guessing from typical density. Without a map yet, it still guesses, but a
-walkable study's guess is tripled and says plainly that a dense historic
-core can hold far more than even that.
+that pin already fetched), it counts the actual junction-to-junction street
+segments your study would analyse, the same way the engine itself would
+build them, instead of guessing from typical density. Without a map yet, it
+still guesses, but a walkable study's guess is tripled and says plainly
+that a dense historic core can hold far more than even that.
 
 Your pins keep syncing between your own devices exactly as before. A
 walkable pin syncs to another device only once that device is running build
 40 or later — an older device simply never sees it, rather than opening it
 as the wrong thing.
+
+**Also in this build (already on `main`, not new work from the walkable
+branch, so nothing extra to merge): a live time-remaining estimate.** M1
+(18 Sep) replaced the flat pre-run minutes figure with one that tracks the
+run's own actual pace once analysis is under way and updates as it goes —
+the pre-run guess had told you 740 minutes for a study that finished in
+under an hour. The pre-run guess itself now says plainly that it is a
+planning figure, not a measurement.
 
 ## What does NOT change
 
@@ -65,9 +74,9 @@ as the wrong thing.
   and relinked into their own build.
 - **Two lines of Swift, iOS and Mac** (`AppDelegate.swift`,
   `MainFlutterWindow.swift`) — the iCloud key filter that lets a walkable
-  pin sync under its own key space (`studyw:`) so a device on build 39 or
-  earlier never sees a variant it cannot run. Typechecked against the real
-  SDKs; not yet built into an app.
+  pin sync under its own key space (`studyw:`) so a device on build 38 or
+  earlier (there is no build 39 — this is build 40) never sees a variant it
+  cannot run. Typechecked against the real SDKs; not yet built into an app.
 - **Android stays behind this round.** It is not part of the current
   shipping pipeline (parked since the toolchain work — nothing Android has
   reached a release build yet), so it gets no rebuilt engine library this
@@ -77,18 +86,31 @@ as the wrong thing.
 
 - [x] Engine: 94 tests, native and the Intel slice (`--target x86_64-apple-darwin`)
 - [x] `flutter analyze`: clean
-- [x] `flutter test`: 101 passed / 7 pre-existing skips (fixture gaps, unchanged), three runs
+- [x] `flutter test`: 106 passed / 7 pre-existing skips (fixture gaps, unchanged), three runs
 - [x] `git diff` against pre-feature `main` on `core/ss-core/src/analyze.rs`: 0 lines
-- [x] Vehicular byte-identity: Singapore and Barcelona, `ss-cli` output identical to pre-feature `main`
+- [x] Vehicular byte-identity: Singapore and Barcelona, `ss-cli` output identical to pre-feature `main` — freshly re-measured this stop (results/geojson/dxf/summary byte-identical, cleaning log and marks identical after sorting), not just inherited from an earlier step
 - [x] `pubspec.yaml`, `ios/`, `macos/`, `android/`, `tools/build-*` untouched, except the two named Swift lines
 - [ ] Merge `walkable` into `main`
 - [ ] Rebuild and relink the engine libraries (iOS, Mac) from the merged tree
+- [ ] `pubspec.yaml`: `1.0.0+38` → `1.0.0+40` (there is no build 39; nothing is cut at 39), at build time, not before
 - [ ] A real device build (not just typechecked) with the two Swift lines in
 - [ ] Click-through on a real device, both networks, at least one study per platform you ship
 - [ ] Your review of this summary and the go-ahead to cut the build
 
 ## Known limits, going in with eyes open
 
+- **The size estimate is a real count once a map is on disk, not a perfect
+  one.** It counts junction-to-junction segments the same way the engine
+  builds them, but does not replicate the engine's own cleanup (duplicate
+  removal, T-junction merging and the like). Checked against measured runs:
+  Tokyo within 9%, Barcelona within 15%, Venice within 28% (all closer than
+  the flat guess it replaced, which was 2.7x too low for Venice). Singapore
+  remains far off (86% high) — its own OpenStreetMap data is unusually
+  duplicate-heavy (already true of it in the engine numbers earlier in this
+  work: 2,697 km of unlabeled shadow footways alone), and cleaning that away
+  in Dart rather than in the engine was judged not worth the risk of quietly
+  drifting from what the engine actually does. Reported plainly rather than
+  smoothed into a false precision.
 - **The network label the app shows is read from the study's own record
   (`meta.json`), not re-derived from the results file itself.** The fast
   results sidecar most studies open through does not carry the variant, and
@@ -101,7 +123,7 @@ as the wrong thing.
   each exclusion happened (only the R-AREA square outcomes carry a
   position) — a `core/ss-core` change, not something the app side could
   reach this round.
-- **Older builds and iCloud.** A walkable pin synced to a build 39 device
+- **Older builds and iCloud.** A walkable pin synced to a build 38 device
   lands in its own folder and is never mistaken for a vehicular one or
   overwritten — but if someone taps it there, that old build starts a new
   vehicular study at the same pin rather than opening the walkable one (old
@@ -114,5 +136,5 @@ as the wrong thing.
   closed as of this stop.
 
 Full technical detail: `docs/pedestrian-network-2026-09-20.md` (engine),
-`docs/walkable-step3-2026-09.md` (the app), and the 2026-09-21 entry in
-`docs/HANDOFF.md` §0a.
+`docs/walkable-step3-2026-09.md` and `docs/walkable-step3b-and-4-2026-09.md`
+(the app), and the 2026-09-20 entry in `docs/HANDOFF.md` §0a.

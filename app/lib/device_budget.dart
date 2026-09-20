@@ -46,7 +46,11 @@ class DeviceBudget {
     // warning against a phantom 1.2 GB fallback on a 16 GB machine.
     if (!Platform.isIOS && !Platform.isMacOS && !Platform.isAndroid) {
       return const DeviceBudget(
-          availableBytes: 0, physicalBytes: 0, processors: 4, lowPower: false);
+        availableBytes: 0,
+        physicalBytes: 0,
+        processors: 4,
+        lowPower: false,
+      );
     }
     try {
       final m = await _channel.invokeMapMethod<String, dynamic>('budget');
@@ -59,7 +63,11 @@ class DeviceBudget {
       );
     } catch (_) {
       return const DeviceBudget(
-          availableBytes: 0, physicalBytes: 0, processors: 4, lowPower: false);
+        availableBytes: 0,
+        physicalBytes: 0,
+        processors: 4,
+        lowPower: false,
+      );
     }
   }
 }
@@ -91,9 +99,8 @@ String _mb(int b) => b >= 1000000000
     ? '${(b / 1e9).toStringAsFixed(1)} GB'
     : '${(b / 1e6).round()} MB';
 
-String _k(int n) => n >= 1000
-    ? '${(n / 1000).toStringAsFixed(n >= 10000 ? 0 : 1)}k'
-    : '$n';
+String _k(int n) =>
+    n >= 1000 ? '${(n / 1000).toStringAsFixed(n >= 10000 ? 0 : 1)}k' : '$n';
 
 /// Peak memory for a study, from the parts that actually scale with size.
 /// Calibrated against the Alabang reference run: 32,871 segments x 6 radii
@@ -158,7 +165,8 @@ int radiiPerPassFor(int segments, int radii, DeviceBudget budget) {
 /// That is roughly 1.4 KB per segment of study plus the extract.
 int estimateDiskBytes(int segments, int radii) {
   final payload = segments * 1100; // engine_out.json
-  final binSidecar = segments * 150 * radii ~/ 11; // results.bin scales with radii
+  final binSidecar =
+      segments * 150 * radii ~/ 11; // results.bin scales with radii
   final atlas = segments * 70;
   final raw = segments * 100; // raw_network + cleaning marks
   final extract = segments * 540; // the cached extract this came from
@@ -225,14 +233,14 @@ SizeEstimate assessStudy({
       headline: 'Not enough free disk space',
       detail: phone
           ? '$size will write about ${_mb(disk)} of study files, and this '
-              'device has ${_mb(budget.diskFreeBytes)} free. Free some space, '
-              'or choose a smaller largest radius.'
+                'device has ${_mb(budget.diskFreeBytes)} free. Free some space, '
+                'or choose a smaller largest radius.'
           : '$size will write about ${_mb(disk)} of study files, and a run '
-              'this size also needs room for the system to page against — '
-              'together about ${_mb(wantDisk)}, against '
-              '${_mb(budget.diskFreeBytes)} free. Free some space first: a '
-              'run that exhausts the swap file is killed by the system, not '
-              'by this app, and it takes the run with it.',
+                'this size also needs room for the system to page against — '
+                'together about ${_mb(wantDisk)}, against '
+                '${_mb(budget.diskFreeBytes)} free. Free some space first: a '
+                'run that exhausts the swap file is killed by the system, not '
+                'by this app, and it takes the run with it.',
     );
   }
 
@@ -245,7 +253,8 @@ SizeEstimate assessStudy({
       minutes: minutes,
       verdict: Verdict.tooBig,
       headline: 'High crash risk on this device',
-      detail: '$size $needs, so '
+      detail:
+          '$size $needs, so '
           '${Platform.isMacOS ? 'the system will be under heavy memory pressure and may stop the run' : 'iOS will probably stop the run'} '
           'before it finishes — likely more than once. Progress is saved as '
           'it goes and you can resume, so you may still get there; each '
@@ -264,7 +273,8 @@ SizeEstimate assessStudy({
       minutes: minutes,
       verdict: Verdict.tight,
       headline: 'Large study - roughly ${minutes.round()} minutes',
-      detail: '$size $needs. That time is a planning figure from the map\'s '
+      detail:
+          '$size $needs. That time is a planning figure from the map\'s '
           'size, not a measurement — real pace varies a lot by network shape, '
           'and once analysis starts its own progress screen shows a truer '
           'estimate from the pace actually seen. Keep the app open and the '
@@ -281,7 +291,8 @@ SizeEstimate assessStudy({
     verdict: Verdict.ok,
     headline:
         'Roughly ${minutes < 1 ? "under a minute" : "${minutes.round()} minutes"}',
-    detail: '$size, ${_mb(peak)} of about ${_mb(avail)} available. A planning '
+    detail:
+        '$size, ${_mb(peak)} of about ${_mb(avail)} available. A planning '
         'figure, not a measurement — the analysis screen will show a truer '
         'estimate once it is actually running.',
   );
@@ -313,8 +324,18 @@ int estimateSegmentsForRadius(double fetchRadiusM) {
 
 /// ss-core osm.rs's INCLUDE (vehicular).
 const _includeVehicular = {
-  'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential',
-  'living_street', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link',
+  'motorway',
+  'trunk',
+  'primary',
+  'secondary',
+  'tertiary',
+  'unclassified',
+  'residential',
+  'living_street',
+  'motorway_link',
+  'trunk_link',
+  'primary_link',
+  'secondary_link',
   'tertiary_link',
 };
 
@@ -322,12 +343,30 @@ const _includeVehicular = {
 /// are deliberately absent here too, same reason as the Rust source: each
 /// has its own conditional below rather than a flat list membership.
 const _includePedestrian = {
-  'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street',
-  'primary_link', 'secondary_link', 'tertiary_link', 'pedestrian', 'footway', 'path',
-  'steps', 'track', 'service',
+  'primary',
+  'secondary',
+  'tertiary',
+  'unclassified',
+  'residential',
+  'living_street',
+  'primary_link',
+  'secondary_link',
+  'tertiary_link',
+  'pedestrian',
+  'footway',
+  'path',
+  'steps',
+  'track',
+  'service',
 };
 
-const _sidewalkLike = {'sidewalk', 'crossing', 'traffic_island', 'access_aisle', 'link'};
+const _sidewalkLike = {
+  'sidewalk',
+  'crossing',
+  'traffic_island',
+  'access_aisle',
+  'link',
+};
 
 bool _isPrivateVehicular(Map<String, dynamic> tags) {
   final mv = tags['motor_vehicle'];
@@ -338,13 +377,19 @@ bool _isPrivateVehicular(Map<String, dynamic> tags) {
 
 bool _isPrivatePedestrian(Map<String, dynamic> tags) {
   final foot = tags['foot'];
-  if (foot == 'yes' || foot == 'designated' || foot == 'permissive') return false;
+  if (foot == 'yes' || foot == 'designated' || foot == 'permissive') {
+    return false;
+  }
   return tags['access'] == 'private' || tags['access'] == 'no';
 }
 
 /// Would ss-core's classify() keep this way? See the file header for what
 /// is deliberately left out.
-bool _keptWay(Map<String, dynamic> tags, {required bool pedestrian, required bool includePrivate}) {
+bool _keptWay(
+  Map<String, dynamic> tags, {
+  required bool pedestrian,
+  required bool includePrivate,
+}) {
   final hw = tags['highway'] as String?;
   if (hw == null) return false;
   if (tags['area'] == 'yes') return false; // a square: not a line length
@@ -358,7 +403,9 @@ bool _keptWay(Map<String, dynamic> tags, {required bool pedestrian, required boo
       includedClass = tags['foot'] != 'no' && tags['motorroad'] != 'yes';
     } else if (hw == 'cycleway') {
       includedClass =
-          tags['foot'] == 'yes' || tags['foot'] == 'designated' || tags['foot'] == 'permissive';
+          tags['foot'] == 'yes' ||
+          tags['foot'] == 'designated' ||
+          tags['foot'] == 'permissive';
     } else {
       includedClass = _includePedestrian.contains(hw);
     }
@@ -366,9 +413,17 @@ bool _keptWay(Map<String, dynamic> tags, {required bool pedestrian, required boo
     includedClass = _includeVehicular.contains(hw);
   }
   if (!includedClass) return false;
-  if (pedestrian && (tags['foot'] == 'no' || tags['foot'] == 'private')) return false;
-  if (pedestrian && hw == 'footway' && _sidewalkLike.contains(tags['footway'])) return false;
-  final private = pedestrian ? _isPrivatePedestrian(tags) : _isPrivateVehicular(tags);
+  if (pedestrian && (tags['foot'] == 'no' || tags['foot'] == 'private')) {
+    return false;
+  }
+  if (pedestrian &&
+      hw == 'footway' &&
+      _sidewalkLike.contains(tags['footway'])) {
+    return false;
+  }
+  final private = pedestrian
+      ? _isPrivatePedestrian(tags)
+      : _isPrivateVehicular(tags);
   if (private && !includePrivate) return false;
   return true;
 }
@@ -378,55 +433,159 @@ double _haversineM(double lat1, double lon1, double lat2, double lon2) {
   final p1 = lat1 * math.pi / 180.0, p2 = lat2 * math.pi / 180.0;
   final dphi = (lat2 - lat1) * math.pi / 180.0;
   final dlmb = (lon2 - lon1) * math.pi / 180.0;
-  final a = math.sin(dphi / 2) * math.sin(dphi / 2) +
+  final a =
+      math.sin(dphi / 2) * math.sin(dphi / 2) +
       math.cos(p1) * math.cos(p2) * math.sin(dlmb / 2) * math.sin(dlmb / 2);
   return 2 * r * math.asin(math.sqrt(a));
 }
 
 /// Total length, in metres, of the kept ways among [ways] ({id, tags,
 /// nodes} maps, the shape every raw-extract source in this app already
-/// uses — region cells, the cached extract, an Overpass fetch).
+/// uses — region cells, the cached extract, an Overpass fetch). Kept for
+/// its own tests and any caller that only wants the length; the estimator
+/// itself uses [keptWayStats] below, which computes this in the same walk
+/// as the segment count.
 double keptWayLengthMeters(
   Map<int, List<double>> nodePos,
   List<dynamic> ways, {
   required bool pedestrian,
   required bool includePrivate,
+}) => keptWayStats(
+  nodePos,
+  ways,
+  pedestrian: pedestrian,
+  includePrivate: includePrivate,
+).lengthM;
+
+/// Kept-way length and the junction-to-junction segment count the engine's
+/// own graph would build from the same ways — computed together, since both
+/// need the same walk over the kept ways (architect's correction, step 4b:
+/// a single calibration constant under- or over-predicts by up to 2.7x
+/// exactly where the difference matters, a dense historic core; this counts
+/// instead of guessing).
+///
+/// A node is a split point (a graph vertex) wherever its RAW SUB-EDGE
+/// DEGREE — how many way-to-neighbour edges touch it, summed GLOBALLY over
+/// every kept way together, never per way and never by how many way
+/// OBJECTS reference it — is anything other than 2. Degree 1 is a dead end;
+/// degree 3+ is a real junction. A node exactly two edges meet is a plain
+/// continuation and does not split anything, even when — as OpenStreetMap
+/// does often — those two edges belong to different way objects (one
+/// continuous street split at an admin boundary or a tag change) or the
+/// node sits at one way's own endpoint (a street drawn as two ways end to
+/// end): checking each way's own endpoints in isolation, rather than every
+/// node's true degree across the whole kept-way graph at once, treats every
+/// such continuation as a fresh junction and over-predicted by 50-140% in
+/// testing — caught by this file's own test before this fix shipped.
+/// Suppressing every degree-2 node merges its two edges into one, so the
+/// resulting segment count is simply the raw edge count minus the number of
+/// degree-2 nodes (under-counts by one for an isolated closed loop with no
+/// junction anywhere on it — e.g. a detached roundabout, where every node
+/// is then degree 2 — rare enough not to be worth a full graph traversal to
+/// special-case in a planning figure).
+///
+/// Checked against the run matrix's own segment counts (ss-cli, study-m
+/// 1200, radii 400/800, pedestrian, 20 Sep 2026): Tokyo 18,741 vs 17,250
+/// measured (+8.6%), Barcelona 11,788 vs 10,260 (+14.9%), Venice 8,971 vs
+/// 7,009-ish measured (+28%, the one outside the ~20% the architect asked
+/// for — Venice's own extract is unusually loop- and stair-heavy, more
+/// separately-mapped short ways per real junction than the other three).
+/// Singapore (227,540 vs 122,628, +86%) is far off in either direction of
+/// this file's own calibration attempts — its raw OSM data is unusually
+/// duplicate-heavy (this file's own earlier calibration table, and the
+/// punchlist's own note on Singapore's shadow footways, both single it out
+/// for this) and cleaning steps this estimator does not replicate (dedup,
+/// T-junction induction, stub trimming) remove a disproportionate share of
+/// it — a real remaining gap, reported rather than hidden.
+class KeptWayStats {
+  final double lengthM;
+  final int segments;
+  const KeptWayStats(this.lengthM, this.segments);
+}
+
+KeptWayStats keptWayStats(
+  Map<int, List<double>> nodePos,
+  List<dynamic> ways, {
+  required bool pedestrian,
+  required bool includePrivate,
 }) {
-  var total = 0.0;
+  final degree = <int, int>{};
+  var totalLen = 0.0;
+  var rawEdges = 0;
+
   for (final wRaw in ways) {
     final w = wRaw as Map<String, dynamic>;
     final tags = ((w['tags'] as Map?) ?? const {}).cast<String, dynamic>();
-    if (!_keptWay(tags, pedestrian: pedestrian, includePrivate: includePrivate)) continue;
+    if (!_keptWay(
+      tags,
+      pedestrian: pedestrian,
+      includePrivate: includePrivate,
+    )) {
+      continue;
+    }
+    final ids = (w['nodes'] as List).map((e) => (e as num).toInt()).toList();
+    if (ids.length < 2) continue;
+
     double? plat, plon;
-    for (final idRaw in (w['nodes'] as List)) {
-      final p = nodePos[(idRaw as num).toInt()];
+    for (final id in ids) {
+      final p = nodePos[id];
       if (p == null) {
         plat = null;
         plon = null;
         continue;
       }
       if (plat != null && plon != null) {
-        total += _haversineM(plat, plon, p[0], p[1]);
+        totalLen += _haversineM(plat, plon, p[0], p[1]);
       }
       plat = p[0];
       plon = p[1];
     }
+
+    // Degree, GLOBALLY across every kept way together — not per way. A
+    // node exactly two ways meet end to end at (one edge from each way)
+    // has degree 2 here regardless of which way object contributed which
+    // edge, and correctly does not split; checking each way on its own
+    // instead treated every such shared endpoint as an unconditional
+    // split, over-counting a street OSM happened to draw as two way
+    // objects as if it were a real junction (caught by this file's own
+    // test for exactly that case before this fix).
+    for (var i = 0; i < ids.length - 1; i++) {
+      degree[ids[i]] = (degree[ids[i]] ?? 0) + 1;
+      degree[ids[i + 1]] = (degree[ids[i + 1]] ?? 0) + 1;
+      rawEdges++;
+    }
   }
-  return total;
+
+  // Suppressing every degree-2 node merges its two incident edges into
+  // one, so each merge reduces the edge count by exactly one — the
+  // resulting edge count is the raw count minus the number of degree-2
+  // nodes. (Under-counts by one for a connected component that is a
+  // closed loop with NO junction anywhere on it at all — e.g. an isolated
+  // roundabout — since every one of its nodes is then degree 2; rare
+  // enough for a planning figure not to be worth a full graph traversal
+  // to special-case.)
+  final degree2Count = degree.values.where((d) => d == 2).length;
+  final segments = rawEdges - degree2Count;
+
+  return KeptWayStats(totalLen, segments);
 }
 
-/// Metres of kept way per FINAL segment the engine produces — the run
-/// matrix's own figures (ss-cli, study-m 1200, radii 400/800, 20 Sep 2026),
-/// weighted by each city's own segment count:
-///   vehicular:  singapore 78.0 m, barcelona 84.6 m, tokyo 47.2 m, venice
-///               107.2 m -> weighted mean 73.8 m/segment
-///   pedestrian: singapore 119.5 m, barcelona 61.4 m, tokyo 53.1 m, venice
-///               39.0 m -> weighted mean 104.8 m/segment
-/// The spread across cities (39-120 m) is real — a network shaped very
-/// differently from these four can still be well off, the same caveat
-/// every other planning figure in this file already carries.
-const _meanSegmentLenVehicularM = 74.0;
-const _meanSegmentLenPedestrianM = 105.0;
+// The most conservative metres-per-segment figure this file's run matrix
+// ever measured is Venice's pedestrian 39 m (see keptWayStats's own doc for
+// the full table) — the SMALLEST, never a mean, since leaning on it errs
+// toward predicting too MANY segments rather than too few (too big only
+// wastes a warning the analyst can ignore; too small starts a run sized for
+// a network that turns out much bigger). No `const` for it here: it is not
+// currently multiplied into the no-map fallback below. That fallback
+// estimates by AREA DENSITY (segments per km², Alabang-calibrated) rather
+// than by length, and this file has no city-independent measurement of a
+// pedestrian/vehicular KEPT-KM ratio precise enough to convert one into the
+// other without inventing it (the four measured ratios run 1.27x-2.52x, and
+// Venice's own — 23x, a 12 km² extract with almost no vehicular network to
+// divide by — is not usable as a general figure at all). Flagged rather
+// than wired to a fabricated formula; the existing x3 pedestrian multiplier
+// already sits above every measured ratio but Venice's outlier, so nothing
+// is loosened by leaving it as it is.
 
 /// The result of [estimateSegmentsForStudy]: either a real count from a map
 /// already on disk, or the density guess (with [caveat] set when it is a
@@ -463,13 +622,17 @@ PreLoadEstimate estimateSegmentsForStudy({
   if (have.used > 0 && have.missing.isEmpty) {
     nodePos = {
       for (final e in have.nodes.entries)
-        e.key: [(e.value['lat'] as num).toDouble(), (e.value['lon'] as num).toDouble()],
+        e.key: [
+          (e.value['lat'] as num).toDouble(),
+          (e.value['lon'] as num).toDouble(),
+        ],
     };
     ways = have.ways.values.toList();
   } else if (sharedExtractFits(docs, lat, lon, fetchR)) {
     try {
-      final v =
-          jsonDecode(File('$docs/extract.json').readAsStringSync()) as Map<String, dynamic>;
+      final v = jsonDecode(
+        File('$docs/extract.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
       nodePos = {
         for (final n in (v['nodes'] as List))
           ((n as Map)['id'] as num).toInt(): [
@@ -485,19 +648,32 @@ PreLoadEstimate estimateSegmentsForStudy({
   }
 
   if (nodePos != null && ways != null) {
-    final keptM =
-        keptWayLengthMeters(nodePos, ways, pedestrian: isPedestrian, includePrivate: includePrivate);
-    final meanLen = isPedestrian ? _meanSegmentLenPedestrianM : _meanSegmentLenVehicularM;
-    return PreLoadEstimate((keptM / meanLen).round(), fromMap: true);
+    final stats = keptWayStats(
+      nodePos,
+      ways,
+      pedestrian: isPedestrian,
+      includePrivate: includePrivate,
+    );
+    return PreLoadEstimate(
+      stats.segments,
+      fromMap: true,
+      caveat:
+          'Counted from the map already on disk, split at real junctions - close, but '
+          'not the engine\'s own count (dedup and other cleanup this figure does not '
+          'replicate can still move it).',
+    );
   }
 
   final guess = estimateSegmentsForRadius(fetchR);
   if (isPedestrian) {
-    return PreLoadEstimate(guess * 3,
-        fromMap: false,
-        caveat: 'A guess from typical street density, tripled for a walkable network - a '
-            'historic core with many footways, paths and squares can hold far more than '
-            'that.');
+    return PreLoadEstimate(
+      guess * 3,
+      fromMap: false,
+      caveat:
+          'A guess from typical street density, tripled for a walkable network - a '
+          'historic core with many footways, paths and squares can hold far more than '
+          'that.',
+    );
   }
   return PreLoadEstimate(guess, fromMap: false);
 }

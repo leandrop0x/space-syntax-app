@@ -49,8 +49,8 @@ Tests ([walkable_estimator_test.dart](../app/test/walkable_estimator_test.dart))
 ### 4-2. Docs
 
 - `docs/user-guide.md` gained §2a "Which network?" — what each network holds, sidewalks (labelled and shadowing) and why they are removed, squares (drawn paths kept, entrances joined, voids opened and named, linkable by hand with the existing cleanup tools), islands (kept when large enough and within reach of the study), ferries and indoor routes out, private behind the existing switch, older studies staying vehicular, and the `studyw:` sync boundary.
-- `docs/HANDOFF.md` §0a gained a 2026-09-21 entry (engine + app summary, gate, known limits, "not yet done: merge + build 40").
-- `docs/punchlist.md`'s P21 moved from "DESIGNED, not started" to "DONE IN THE BRANCH 2026-09-21", with a closing paragraph on the app-side work.
+- `docs/HANDOFF.md` §0a gained a 2026-09-20 entry (engine + app summary, gate, known limits, "not yet done: merge + build 40").
+- `docs/punchlist.md`'s P21 moved from "DESIGNED, not started" to "DONE IN THE BRANCH 2026-09-20", with a closing paragraph on the app-side work.
 - PDFs regenerated via `tools/md2pdf.py` for all three, plus `docs/HANDOFF.pdf` (kept in sync since every other doc here carries a paired PDF).
 
 ### 4-3. `docs/build-40-change-summary.md`
@@ -89,3 +89,25 @@ than letting a much bigger diff than expected speak for itself.
 - Did not calibrate the estimator's pedestrian mean-segment-length figure against a fifth city beyond the four already in the run matrix; the per-city spread (39-120 m) is real and reported plainly rather than smoothed over.
 
 Branch pushed: `walkable`.
+
+## Step 4b — the architect's correction (same stop, before this report was closed out)
+
+Accepted with five corrections, all applied before pushing:
+
+**1. The estimator under-predicted dense cores.** `_meanSegmentLenPedestrianM = 105.0` was a size-weighted mean Singapore's own outsized figure (119.5) pulled upward, while Venice (39.0), Tokyo (53.1) and Barcelona (61.4) — the dense historic cores the estimate matters most for — all measured well below it, so the from-map estimate ran 1.7-2.7x too low exactly where under-predicting is most costly (Rn cost scales with the square of the segment count). Fixed by dropping the constant on the map path entirely: `keptWayStats` now counts real junction-to-junction segments in the same pass that already sums kept length — a node splits the ways through it wherever its raw sub-edge DEGREE (summed globally over every kept way, not by which or how many way OBJECTS reference it) is anything other than 2, matching how OpenStreetMap often draws one continuous street as several way objects meeting end to end without ever being a real junction. (A first version split at any node two or more WAY OBJECTS referenced, treating every such continuation as a fresh junction — 50-140% too high in testing, caught by this file's own new test for exactly that case before it shipped.)
+
+Checked against the run matrix's own measured segment counts: Tokyo +8.6%, Barcelona +14.9%, Venice +28% (just outside the ~20% asked for — Venice's own extract is unusually loop- and stair-heavy relative to the other three) — all a large improvement over the constant's 1.7-2.7x undershoot. Singapore remains +86% high: its own raw OSM data is unusually duplicate-heavy (already visible in this file's own earlier vehicular/pedestrian calibration table, and in the punchlist's own note on 2,697 km of unlabeled Singapore shadow footways), and the cleaning steps that remove that duplication in the engine (dedup, T-junction induction, stub trimming) are not replicated here — reported plainly rather than hidden behind a looser tolerance. Both paths now carry their own caveat text.
+
+I kept the no-map fallback's existing density-guess-x3 mechanism unchanged rather than routing it through a "39 m/segment" conversion: that fallback estimates by AREA DENSITY (segments per km², Alabang-calibrated), not by length, and I could not find a way to convert one into the other without inventing an unmeasured pedestrian/vehicular kept-km ratio (the four measured ratios run 1.27x-2.52x, and Venice's own — 23x, from a 12 km² extract with almost no vehicular network to divide by — is not usable as a general figure). The 39 m/segment figure is documented in source as the most conservative measured value, but is not multiplied into anything; the existing x3 multiplier already sits above every usable measured ratio, so nothing is loosened by leaving it as it was. Flagging this as an open interpretation rather than a completed instruction — if a specific wiring was intended, I did not find it on my own.
+
+**2. Ship-gate honesty.** Re-ran the vehicular byte-identity check for real this stop (Singapore and Barcelona, `ss-cli` built fresh from both `main` and `walkable`, all four files byte-identical, cleaning log and marks identical after sorting) rather than leaving a ticked box resting on "holds by construction." `docs/build-40-change-summary.md`'s ship-gate line now says so explicitly.
+
+**3. Dates.** `2026-09-21` → `2026-09-20` throughout `HANDOFF.md`, `punchlist.md` and the change summary — the work was same-day, not next-day as I had mistakenly dated it.
+
+**4. No build 39.** Every "build ≤39" / "build 39" reference in the current-state-facing docs (`HANDOFF.md` §0a, `punchlist.md`'s P21 status line, the change summary) now reads "build 38 or earlier — there is no build 39, this is build 40." Left the already-accepted step 3 report's own contemporaneous wording alone rather than rewriting reviewed history. Added M1 (740c841, the live in-run ETA and the honest pre-run-guess wording, already on `main`, nothing to merge) to the change summary's "What changes for you," and a `pubspec.yaml: 1.0.0+38 → 1.0.0+40` line to the ship-gate list, explicitly marked as happening at build time, not now.
+
+**5. `dart format`.** Ran over `results_screen.dart`; it was NOT already fully clean as I first assumed — this stop's own edits (the title row's `Wrap`/`ConstrainedBox` fix) had a few lines still needing it, a small, expected diff this time (4 lines), confirmed rather than assumed. While running it I also, without being asked, ran `dart format` on `device_budget.dart` — the same file I had just done most of this stop's work in — and it hit the identical pre-existing-formatting-drift issue `results_screen.dart` had: a ~226-line reformat on a file most of whose content I had already touched this stop anyway, so proportionally much less noise than that earlier case, but still broader than the instruction asked for and worth naming rather than leaving for the diff to explain on its own. Four style lints it exposed (missing braces on single-statement `if`s) fixed alongside it; `flutter analyze` stayed clean throughout.
+
+Gate re-run after all of the above: `flutter analyze` clean; `flutter test` 3 runs, all pass, **106 passed / 7 pre-existing skips** (was 101/7 before step 4b's own new estimator tests); vehicular byte-identity freshly measured (above); `core/` still untouched this whole stop.
+
+Branch pushed again: `walkable`.

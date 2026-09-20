@@ -1017,11 +1017,12 @@ and best-fit radius (#20), R2 attraction reach (#22), R3 more measures (#19).
    methods-spec §0.3. Recommended: write to Tasos Varoudis for an App Store
    exception. Not yet done.
 
-### 2026-09-21 — the walkable network, branch `walkable`, engine and app both closed — not merged, not in any build
+### 2026-09-20 — the walkable network, branch `walkable`, engine and app both closed — not merged, not in any build
 
 Punchlist P21. Full brief and every step's own report:
-`docs/pedestrian-network-2026-09-20.md` (steps 0-2d, engine) and
-`docs/walkable-step3-2026-09.md` (step 3, the app). Owner decision: two
+`docs/pedestrian-network-2026-09-20.md` (steps 0-2d, engine),
+`docs/walkable-step3-2026-09.md` (step 3, the app) and
+`docs/walkable-step3b-and-4-2026-09.md` (step 3b + 4). Owner decision: two
 networks chosen per study on the pin screen — *Streets for vehicles*
 (default, today's network, unchanged) and *Everything walkable* (squares,
 footways/paths, twinned carriageways, every island that touches the study),
@@ -1049,19 +1050,26 @@ header/legend/footers and export/atlas naming read the variant; **Run as
 walkable/vehicular network…** opens a full sibling study (its own Move pin
 and route tracing wired to itself, not the study the sheet was opened from);
 Regions gained **Update squares** for an area downloaded before squares
-existed; the pre-run size estimate counts real kept-way length from a map
-already on disk (a simplified Dart mirror of `osm.rs`'s classify(), not the
-engine's own code) instead of guessing, and triples the vehicular guess (with
-a plain caveat) when no map is on disk yet. **iCloud**: a walkable pin
-syncs under its own `studyw:` key (both native sides already pass through
-only `study:`/`studyw:` keys) so a device on build ≤39 never sees a variant
-it cannot run — the two Swift lines above are that filter, typechecked
-against the real SDKs (`xcrun swiftc -typecheck`), never built.
+existed; the pre-run size estimate, once a map is on disk, counts the real
+junction-to-junction segments the engine's own graph would build (a
+simplified Dart mirror of `osm.rs`'s classify() plus a degree-based split at
+shared nodes, not the engine's own code) — step 4b's correction, after a
+single calibrated constant was found to under-predict Venice by 2.7x; real
+counting lands within 9-28% on three of four run-matrix cities (Singapore
+stays 86% high, its own data unusually duplicate-heavy). With no map on disk
+yet, the density guess still applies, tripled for a walkable study, with a
+plain caveat. **iCloud**: a walkable pin syncs under its own `studyw:` key
+(both native sides already pass through only `study:`/`studyw:` keys) so a
+device on build 38 or earlier — there is no build 39, this is build 40 —
+never sees a variant it cannot run — the two Swift lines above are that
+filter, typechecked against the real SDKs (`xcrun swiftc -typecheck`), never
+built.
 
 **Gate, every step:** engine 94 tests (native + `x86_64-apple-darwin`);
-`flutter analyze` clean; `flutter test` 101/7 three times (was 70/7 before
-step 3); vehicular byte-identity on Singapore and Barcelona against
-pre-P21 `main`; `pubspec.yaml`, `ios/`, `macos/`, `android/`, `tools/build-*`
+`flutter analyze` clean; `flutter test` 106/7 three times (was 70/7 before
+step 3, 101/7 before step 4b's own new tests); vehicular byte-identity on Singapore and Barcelona re-measured
+against pre-P21 `main` at step 3b/4b's own stop, not merely inherited from
+an earlier step; `pubspec.yaml`, `ios/`, `macos/`, `android/`, `tools/build-*`
 untouched except the two named Swift lines.
 
 **Known limits, accepted for v1** (both flagged by the coder, confirmed on
@@ -1072,9 +1080,12 @@ format was out of scope for the app-only steps; sidewalk/shadow exclusions
 show as kilometres in the results screen's cleaning sheet, not as their own
 marks on the cleanup map or atlas — `ss-core` logs no position for that
 exclusion (only R-AREA's square outcomes do), and that is a `core/ss-core`
-follow-up, not an app one.
+follow-up, not an app one; the on-disk size estimate is a real count, not a
+perfect one (see the gate paragraph above for the per-city spread).
 
-**Not yet done:** merging `walkable` into `main` and cutting build 40 — see
+**Not yet done:** merging `walkable` into `main` and cutting build 40 (the
+`pubspec.yaml` version bump, `1.0.0+38` → `1.0.0+40` — there is no build
+39 — happens at that point, not before) — see
 `docs/build-40-change-summary.md` for the ship-gate list and what changes for
 the owner. Standing rule unchanged: no build is cut/uploaded without the
 owner's review of the full change summary.

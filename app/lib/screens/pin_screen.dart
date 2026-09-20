@@ -896,7 +896,7 @@ class _PinScreenState extends State<PinScreen> {
               ]),
             );
           }),
-          if (_diskSegments == null && _estimateCaveat != null) ...[
+          if (_estimateCaveat != null) ...[
             const SizedBox(height: 6),
             Text(_estimateCaveat!,
                 style: const TextStyle(fontSize: 11, color: _dim, height: 1.35)),

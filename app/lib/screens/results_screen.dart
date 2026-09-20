@@ -1550,7 +1550,10 @@ class _ResultsScreenState extends State<ResultsScreen>
                                     // whatever room the badge leaves.
                                     constraints: BoxConstraints(
                                       maxWidth: res.isPedestrian
-                                          ? math.max(0, constraints.maxWidth - 76)
+                                          ? math.max(
+                                              0,
+                                              constraints.maxWidth - 76,
+                                            )
                                           : constraints.maxWidth,
                                     ),
                                     child: Text(
