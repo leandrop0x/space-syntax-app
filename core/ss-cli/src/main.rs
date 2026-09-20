@@ -1,7 +1,7 @@
 //! ss-cli — desktop front door for the engine: fetch an OSM extract, run a study,
 //! write the outputs. Doubles as the validation harness driver (spec §12).
 
-use ss_core::model::{Extract, GraphVariant, RawNode, RawWay};
+use ss_core::model::GraphVariant;
 use ss_core::{export, StudyConfig};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -55,37 +55,44 @@ fn fetch(lat: f64, lon: f64, radius_m: f64, out: &PathBuf, endpoint: &str) {
     let resp = resp.expect("overpass request failed after retries");
     let body: serde_json::Value = resp.into_json().expect("overpass json");
     let ts = body["osm3s"]["timestamp_osm_base"].as_str().unwrap_or("unknown").to_string();
+    // Write every tag Overpass returns, not just the ~16 the engine's `Tags`
+    // struct names. Routing a way's tags through `Tags` here (as this used
+    // to) is lossy at the moment of writing the file, before anything ever
+    // reads it back: `footway=`, `indoor=`, `motorroad=`, `covered=` and
+    // everything else `Tags` does not name would be gone from disk forever,
+    // and no later fix to `Tags` could recover them without a re-fetch. The
+    // loader is unchanged — `Tags::deserialize` already ignores whatever key
+    // it does not name, so a way's full tag object round-trips harmlessly
+    // through `stream_extract` and only costs bytes on disk, not correctness.
     let mut nodes = Vec::new();
     let mut ways = Vec::new();
     for el in body["elements"].as_array().cloned().unwrap_or_default() {
         match el["type"].as_str() {
-            Some("node") => nodes.push(RawNode {
-                id: el["id"].as_i64().unwrap(),
-                lat: el["lat"].as_f64().unwrap(),
-                lon: el["lon"].as_f64().unwrap(),
-            }),
-            Some("way") => ways.push(RawWay {
-                id: el["id"].as_i64().unwrap(),
-                nodes: el["nodes"].as_array().unwrap().iter().map(|n| n.as_i64().unwrap()).collect(),
-                tags: el["tags"]
-                    .as_object()
-                    .map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect())
-                    .unwrap_or_default(),
-            }),
+            Some("node") => nodes.push(serde_json::json!({
+                "id": el["id"].as_i64().unwrap(),
+                "lat": el["lat"].as_f64().unwrap(),
+                "lon": el["lon"].as_f64().unwrap(),
+            })),
+            Some("way") => ways.push(serde_json::json!({
+                "id": el["id"].as_i64().unwrap(),
+                "nodes": el["nodes"],
+                "tags": el.get("tags").cloned().unwrap_or_else(|| serde_json::json!({})),
+            })),
             _ => {}
         }
     }
-    let ex = Extract {
-        source: endpoint.to_string(),
-        timestamp: ts,
-        pin_lat: lat,
-        pin_lon: lon,
-        fetch_radius_m: radius_m,
-        nodes,
-        ways,
-    };
+    let (n_nodes, n_ways) = (nodes.len(), ways.len());
+    let ex = serde_json::json!({
+        "source": endpoint,
+        "timestamp": ts,
+        "pin_lat": lat,
+        "pin_lon": lon,
+        "fetch_radius_m": radius_m,
+        "nodes": nodes,
+        "ways": ways,
+    });
     std::fs::write(out, serde_json::to_string(&ex).unwrap()).expect("write extract");
-    eprintln!("extract: {} nodes, {} ways -> {}", ex.nodes.len(), ex.ways.len(), out.display());
+    eprintln!("extract: {n_nodes} nodes, {n_ways} ways -> {}", out.display());
 }
 
 fn urlencode(s: &str) -> String {

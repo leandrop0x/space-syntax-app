@@ -205,7 +205,8 @@ fn run_study_on(
     // the areas they cut off stay visible as unreachable network
     edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
         edits::EditPhase::Structural, cfg.params.extend_max_m);
-    clean::finalize_topology(&mut net, &cfg.params, &mut summary);
+    let study_pin = zone.project(cfg.pin_lat, cfg.pin_lon);
+    clean::finalize_topology(&mut net, &cfg.params, study_pin, cfg.study_radius_m, &mut summary);
     edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
         edits::EditPhase::Gates, cfg.params.extend_max_m);
     let applied_gates = apply_gates(&mut net, &cfg.gates, zone, &mut log, &mut summary);
@@ -1011,9 +1012,14 @@ mod tests {
             radii: vec![300.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::for_variant(model::GraphVariant::Pedestrian),
         };
+        // The pin stays at (lat0, lon0) in every run (established above, for
+        // identical UTM projection) — so with V1b now requiring a piece to
+        // touch the study, the study radius must reach B's real 5,000 m
+        // offset even in B's own solo run, or V1b would (correctly) drop it
+        // there and this test would be checking the wrong thing.
         let res_combined = run_study(&combined, &mk_cfg(6_000.0));
-        let res_a = run_study(&solo_a, &mk_cfg(300.0));
-        let res_b = run_study(&solo_b, &mk_cfg(300.0));
+        let res_a = run_study(&solo_a, &mk_cfg(6_000.0));
+        let res_b = run_study(&solo_b, &mk_cfg(6_000.0));
 
         assert_eq!(res_combined.summary.components_kept, 2, "both pieces survive: {:?}", res_combined.log);
         assert_eq!(res_combined.segs.len(), res_a.segs.len() + res_b.segs.len());
@@ -1059,5 +1065,76 @@ mod tests {
         assert!(!solo_a_vals.is_empty() && !solo_b_vals.is_empty());
         assert_eq!(combined_a, solo_a_vals, "piece A must be bitwise identical whether or not B exists");
         assert_eq!(combined_b, solo_b_vals, "piece B must be bitwise identical whether or not A exists");
+    }
+
+    /// V1b: a piece may clear the 500 m floor and still have nothing to do
+    /// with the study — Singapore's 20% of walkable pieces on the far side
+    /// of the strait, kept and analysed by V1 alone. A piece with no edge
+    /// near the study pin cannot change any in-study number (it has no path
+    /// to one), so it must be dropped too, reported separately as "outside
+    /// the study", and the in-study piece's own numbers must not move by a
+    /// single bit whether or not the far piece is even in the extract.
+    #[test]
+    fn v1b_piece_outside_study_reported_and_does_not_perturb_in_study_numbers() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let (near_nodes, near_ways) = grid_piece(0, 0.0, 0.0, "Near", lat0, lon0);
+        let (far_nodes, far_ways) = grid_piece(1_000, 50_000.0, 0.0, "Far", lat0, lon0);
+        let with_far = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 60_000.0,
+            nodes: near_nodes.iter().cloned().chain(far_nodes).collect(),
+            ways: near_ways.iter().cloned().chain(far_ways).collect(),
+        };
+        let without_far = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 600.0, nodes: near_nodes, ways: near_ways,
+        };
+        // 300 m study radius: comfortably covers Near (diagonal ~283 m from
+        // the pin at its corner) and falls nowhere near Far (50,000 m away).
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 300.0,
+            radii: vec![300.0], include_rn: false, gates: vec![], edits: vec![],
+            params: Params::for_variant(model::GraphVariant::Pedestrian),
+        };
+        let res_with = run_study(&with_far, &cfg);
+        let res_without = run_study(&without_far, &cfg);
+
+        assert_eq!(res_with.summary.components_kept, 1, "only Near touches the study: {:?}", res_with.log);
+        assert_eq!(res_with.summary.components_outside_study, 1,
+            "Far must be counted outside the study, not folded into the short-piece count");
+        assert_eq!(res_with.summary.components_dropped, 0, "Far is not a crumb — it is 1,200 m, just remote");
+        assert!(
+            res_with.summary.components_outside_study_length_m > 1_000.0,
+            "Far's whole ~1,200 m must be reported: {}",
+            res_with.summary.components_outside_study_length_m
+        );
+        assert_eq!(res_with.segs.len(), res_without.segs.len(), "Far must not appear in the exported segments");
+
+        let rr_with = &res_with.analysis.per_radius[0];
+        let rr_without = &res_without.analysis.per_radius[0];
+        let vals = |res: &StudyResult, rr: &analyze::RadiusResult| -> Vec<(String, u64, u64, u64, u64)> {
+            let mut v: Vec<_> = res
+                .segs
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    (
+                        s.name.clone().unwrap_or_default(),
+                        s.len.to_bits(),
+                        rr.node_count[i].to_bits(),
+                        rr.total_depth[i].to_bits(),
+                        rr.choice[i].to_bits(),
+                    )
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(
+            vals(&res_with, rr_with),
+            vals(&res_without, rr_without),
+            "Near's numbers must not move by a single bit whether or not Far is in the extract"
+        );
     }
 }

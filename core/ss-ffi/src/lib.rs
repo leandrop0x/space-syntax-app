@@ -275,7 +275,8 @@ fn stage_clean() -> Result<String, String> {
     // which edges were alive before, so the ones that vanish here can be
     // shown rather than silently excluded.
     let alive_before: Vec<bool> = net.edges.iter().map(|e| e.alive).collect();
-    ss_core::clean::finalize_topology(net, &s.cfg.params, &mut summary);
+    let study_pin = s.zone.project(s.cfg.pin_lat, s.cfg.pin_lon);
+    ss_core::clean::finalize_topology(net, &s.cfg.params, study_pin, s.cfg.study_radius_m, &mut summary);
     let orphan_lines: Vec<serde_json::Value> = net
         .edges
         .iter()

@@ -369,6 +369,16 @@ pub struct CleaningSummary {
     /// is what the owner needs to judge whether 500 m is the right line.
     #[serde(default)]
     pub components_dropped_length_m: f64,
+    /// V1b (pedestrian only): pieces that cleared `min_piece_len_m` but touch
+    /// no part of the study — no edge near enough to `study_radius_m` of the
+    /// pin to ever change an in-study number. Reported separately from
+    /// `components_dropped`, which is short pieces only: on Singapore's full
+    /// 20 km fetch these are the far side of the strait (Johor, Batam), not
+    /// crumbs.
+    #[serde(default)]
+    pub components_outside_study: usize,
+    #[serde(default)]
+    pub components_outside_study_length_m: f64,
     /// Fix 1 (pedestrian only): km of `footway`=sidewalk/crossing/
     /// traffic_island/access_aisle/link excluded as a duplicate of the
     /// centreline already in the network.

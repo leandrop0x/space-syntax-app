@@ -8,6 +8,20 @@
 import gzip, json, math, sys, collections
 ex = json.load(gzip.open(sys.argv[1]) if sys.argv[1].endswith('.gz') else open(sys.argv[1]))
 nodes = {n['id']: (n['lat'], n['lon']) for n in ex['nodes']}
+# 20 Sep correction: ss-cli fetch used to round-trip a way's tags through the
+# engine's ~16-field Tags struct before writing the file, silently dropping
+# footway=/indoor=/motorroad=/covered= and everything else at write time -
+# no later fix could recover them without a re-fetch. Fixed, but a stale
+# *_13tags.json (or any extract fetched by an older ss-cli) would go on
+# reading as clean here with fixes 1/5/6b simply never firing, so warn loudly
+# rather than let this table look trustworthy when it silently is not.
+distinct_tag_keys = {k for w in ex['ways'] for k in (w.get('tags') or {})}
+if len(distinct_tag_keys) <= 16:
+    print(f"WARNING: only {len(distinct_tag_keys)} distinct tag keys in this file - "
+          f"looks like a pre-fix ss-cli fetch (round-tripped through Tags, lossy at "
+          f"write time). footway=/indoor=/motorroad= subtype rules cannot be audited "
+          f"from this file. Re-fetch with the current ss-cli before trusting this table.",
+          file=sys.stderr)
 def km(w):
     t = 0.0; p = None
     for nid in w['nodes']:

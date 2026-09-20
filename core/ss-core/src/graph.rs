@@ -56,6 +56,17 @@ pub struct BuildStats {
     pub epsg: u32,
 }
 
+/// V1/V1b result: a piece survives only by clearing BOTH a length floor and
+/// (pedestrian only) actually touching the study — see `keep_pieces_by_length`.
+#[derive(Default, Debug, Clone, Copy)]
+pub struct PieceKeepResult {
+    pub kept: usize,
+    pub dropped_short: usize,
+    pub dropped_short_len_m: f64,
+    pub dropped_outside_study: usize,
+    pub dropped_outside_study_len_m: f64,
+}
+
 impl Net {
     /// ORACLE RIG ONLY: cut every edge at each of its bends, so the network is
     /// made of straight legs.
@@ -368,32 +379,55 @@ impl Net {
     /// separate pieces a walker never crosses between; each is then analysed
     /// within itself, exactly as depthmapX treats a disconnected segment map
     /// (`analyze.rs` is untouched — a traversal already reaches only its own
-    /// piece). Returns (pieces kept, pieces dropped, km dropped).
-    pub fn keep_pieces_by_length(&mut self, min_len_m: f64) -> (usize, usize, f64) {
+    /// piece).
+    ///
+    /// V1b: a piece that clears `min_len_m` but has no edge anywhere near the
+    /// study (`study = Some((pin, study_radius_m))`, tested the same way
+    /// `export::in_study_flags` tests a segment: midpoint within radius of
+    /// the pin) cannot change any in-study number — it has no path to one —
+    /// so it is dropped too, reported separately as "outside the study"
+    /// rather than folded into the short-piece count. `study = None` (or the
+    /// vehicular caller, which never passes it) keeps V1b out of the count
+    /// entirely, matching pre-V1b behaviour.
+    pub fn keep_pieces_by_length(&mut self, min_len_m: f64, study: Option<(Pt, f64)>) -> PieceKeepResult {
         let (comp, ncomp) = self.connected_components();
         if ncomp == 0 {
-            return (0, 0, 0.0);
+            return PieceKeepResult::default();
         }
         let mut lens = vec![0.0f64; ncomp];
+        let mut touches_study = vec![study.is_none(); ncomp];
         for e in self.edges.iter().filter(|e| e.alive) {
-            lens[comp[e.a]] += e.len();
+            let c = comp[e.a];
+            lens[c] += e.len();
+            if let Some((pin, r)) = study {
+                if !touches_study[c] {
+                    let mid = crate::geo::point_along(&e.poly, e.len() / 2.0);
+                    touches_study[c] = mid.dist(&pin) <= r;
+                }
+            }
         }
-        let (mut kept, mut dropped, mut dropped_len) = (0usize, 0usize, 0.0);
-        for &l in &lens {
-            if l >= min_len_m {
-                kept += 1;
+        let mut r = PieceKeepResult::default();
+        for c in 0..ncomp {
+            if lens[c] < min_len_m {
+                r.dropped_short += 1;
+                r.dropped_short_len_m += lens[c];
+            } else if !touches_study[c] {
+                r.dropped_outside_study += 1;
+                r.dropped_outside_study_len_m += lens[c];
             } else {
-                dropped += 1;
-                dropped_len += l;
+                r.kept += 1;
             }
         }
         for e in self.edges.iter_mut() {
-            if e.alive && lens[comp[e.a]] < min_len_m {
-                e.alive = false;
+            if e.alive {
+                let c = comp[e.a];
+                if lens[c] < min_len_m || !touches_study[c] {
+                    e.alive = false;
+                }
             }
         }
         self.rebuild_adj();
-        (kept, dropped, dropped_len)
+        r
     }
 
     /// Contract vertices per `map` (old -> new representative). Representatives'
