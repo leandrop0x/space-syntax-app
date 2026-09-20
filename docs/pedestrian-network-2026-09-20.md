@@ -290,3 +290,52 @@ mappers drew** (S1).
 - Behind the existing *Include private roads* switch, as it should be: 15 km of
   private courts and gated calli.
 
+## 7. Step 1 reviewed by the architect, 20 Sep (branch `walkable`, `0fef481`) — code accepted, measurements sent back
+
+**Holds, verified independently:** gate green in the worktree after rebuilding
+the engine library (53 engine tests natively and on the Intel slice, analyzer
+clean, 67/7 three times); `analyze.rs` and `app/` 0 lines; the vehicular
+network **byte-identical** — main's own `ss-cli` against the branch's on
+`singapore.json`: results CSV, GeoJSON, DXF and summary identical, the manifest
+gains five fields and changes none, and the two cleaning logs differ only in
+row order — which they also do between two runs of main's own binary (sorted,
+identical). The selection rules in `osm.rs` read as the brief wrote them. The
+coder put the sidewalk-orphan set on `BuildStats`, not `Net`, after its first
+attempt forced a one-line edit in `analyze.rs`'s test module (the watch caught
+it; it corrected itself before committing).
+
+**Does not hold — the three fetched cities were measured blind.**
+`ss-cli fetch` reads Overpass into the engine's `Tags` struct and writes that
+back, so `venice.json`, `barcelona.json` and `tokyo.json` carry **13 tag keys**;
+the app-fetched `singapore.json` carries 444. `footway=`, `indoor=`,
+`motorroad=`, `covered=` are simply not in those files. Fix 1, fix 5, 6b and
+the motorroad rule therefore never ran in three of four cities, and the
+report's conclusion that "European OSM mapping practice generally does not draw
+sidewalks as separate ways" is an artefact of the fetch tool — the app-fetched
+London cell has 2,072 m of `footway=sidewalk` around Trafalgar Square alone.
+**The architect's step-0 acceptance missed it too**: the recount ran the audit
+script on the same stripped files, so both sides agreed and both were blind.
+Barcelona's 7.4× and Tokyo's 2.6× count drawn sidewalks as independent paths
+and will fall. *The app is not affected — it stores Overpass's raw JSON.*
+
+**Step 1b (then stop):**
+1. `ss-cli fetch` writes every tag Overpass returns (the loader already skips
+   what it does not read). Keep the old files as `*_13tags.json`, re-fetch the
+   three cities, re-run `walkable-audit.py` and the matrix, correct both
+   reports. `walkable-audit.py` warns when a file has ≤ 16 distinct tag keys.
+   Read-only check: does `ss-extracts/build_cells.py` keep every tag?
+2. **V1b — a kept piece must touch the study.** Measured on Singapore's 20 km
+   fetch: of 280 walkable pieces of 500 m or more, **206 (2,658 km, 20%) lie
+   wholly outside even a 10 km study circle** — Johor, Iskandar Puteri, Batam —
+   and V1 as built keeps and analyses all of them. A piece with no segment
+   inside the study circle cannot change any in-study number. Keep a piece only
+   if it has ≥ 500 m of line AND at least one segment in the study area; report
+   the rest as "outside the study" with their km. Test: in-study results
+   bitwise equal with and without a far piece present.
+3. The 1,694 km the vehicular rule drops in Singapore is **Johor (974 km — cut
+   off because the border checkpoints are tagged private) and Batam**, other
+   countries across the water. Record it; nothing to fix.
+4. The "footway parallel to a kept street within 15 m for > 70% of its length"
+   count — yes, now, as `tools/parallel-footway-audit.py` (not engine code): it
+   is the number that says how many untagged sidewalks fix 1 cannot see.
+

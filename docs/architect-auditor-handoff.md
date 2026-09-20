@@ -123,7 +123,10 @@ already in hand.
 `local_4a18d591-3114-462f-a319-58603fd77d7e` ("Walkable network punchlist P21", Sonnet) works ONLY in the
 worktree `~/dev/ssa-walkable` on branch `walkable` (data in `~/dev/ssa-walkable-data/`), step-gated by
 `docs/pedestrian-network-2026-09-20.md`; it never merges — the architect reviews, the owner approves.
-**Last reviewed: `952fe4f` (step 0, accepted).** Its report matched the disk on every number checked
+**Last reviewed: `0fef481` (step 1: code accepted, measurements sent back — `ss-cli fetch` strips tags to the
+engine's 13, so three of four cities were measured blind; brief §7). Before that `952fe4f` (step 0) — accepted,
+and wrongly so on one point: the recount used the coder's own stripped files. LESSON: when re-deriving a coder's
+numbers, check the INPUT too (distinct tag keys, size, source), not only that the same script gives the same table.** Its report matched the disk on every number checked
 (in-study counts, the Venice table, the Singapore copy's hash), gate green in the worktree (42 + 42 on the
 Intel slice, 67/7 three times, analyzer clean), only `core/ss-cli` + docs touched, `analyze.rs` 0 lines.
 Watch script: scratchpad `watch_walkable.py` pattern — poll the branch for the step's deliverable, the
