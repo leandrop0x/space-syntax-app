@@ -27,6 +27,18 @@
 >    (printed twice); the key is burned, never used on Play; rotation belongs in a FRESH window. `app/android/key.properties`
 >    stays in the synced tree on the owner's word (the Air reads the same file).
 >
+> **OWNER'S RULING, 20 Sep ~22:4x — there is NO build 39. Everything consolidates into build 40.** He was asked
+> whether to cut 39 first; he said *"would rather consolidate and get it done with everything built into 40"*.
+> Consequences, verified on disk: every post-38 commit on `main` is ALREADY an ancestor of `walkable` (`740c841`,
+> `2b755dd`, `4180139`, `be0c54c` all YES), so nothing extra has to be merged. The ONLY user-visible app change on
+> `main` since build 38 is **`740c841` — M1, the live ETA** (`app/lib/device_budget.dart`, `app/lib/pipeline.dart`);
+> everything else post-38 is `tools/` (the arch-parity ship gate and the three tooling safety fixes), Android signing
+> config, or docs. `pubspec` goes **1.0.0+38 → 1.0.0+40**, skipping 39 — build numbers need only increase, and 12/13
+> were skipped before; TestFlight 38 stays VALID. **Therefore `docs/build-40-change-summary.md` must cover the live
+> ETA as well as the walkable network**, and every doc that still promises a "build 39" (HANDOFF, punchlist P21's
+> "Target build 40" is already right) must stop saying it. This was NOT sent into the coder window mid-turn — it
+> rides in the step-4 review reply, to avoid the conflicting-instructions trap.
+>
 > **main** = `origin/main` + this seat's unpushed docs/tools commits (coders push them as their first instruction; this
 > seat commits docs locally and never pushes). pubspec is still `1.0.0+38`. Public Mac download: universal,
 > 25,331,875 bytes, sha256 `88a9faa1…0da7a`. TestFlight 38 VALID. Android: nothing shipped.
