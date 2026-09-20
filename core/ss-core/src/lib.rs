@@ -12,6 +12,7 @@ pub mod graph;
 pub mod model;
 pub mod osm;
 pub mod segment;
+pub mod squares;
 
 use geo::{Pt, UtmZone};
 use model::{CleaningSummary, Edit, Extract, Gate, LogRow, Params};
@@ -216,6 +217,13 @@ fn run_study_on(
     summary.sidewalks_excluded_len_m = build.sidewalks_excluded_len_m;
     summary.shadow_footways_excluded_len_m = build.shadow_footways_excluded_len_m;
     summary.shadow_footways_excluded_ways = build.shadow_footways_excluded_ways;
+    summary.squares_found = build.squares_found;
+    summary.squares_zero_entries = build.squares_zero_entries;
+    summary.squares_sharing_an_edge = build.squares_sharing_an_edge;
+    summary.square_entries_joined = build.square_entries_joined;
+    summary.square_entries_unjoined = build.square_entries_unjoined;
+    summary.relations_unchainable = build.relations_unchainable;
+    log.extend(build.square_log.iter().cloned());
     // Rig only: adopt depthmapX's segment definition so a validation run
     // compares identical networks rather than two different models of one.
     if cfg.params.oracle_straight {
@@ -293,6 +301,7 @@ mod tests {
             fetch_radius_m: 500.0,
             nodes,
             ways,
+            relations: vec![],
         };
         let cfg = StudyConfig {
             pin_lat: lat0,
@@ -389,6 +398,7 @@ mod tests {
             source: "fixture".into(), timestamp: "-".into(),
             pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 800.0,
             nodes, ways,
+            relations: vec![],
         };
         let mut cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
@@ -437,6 +447,7 @@ mod tests {
             source: "fixture".into(), timestamp: "-".into(),
             pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 800.0,
             nodes, ways,
+            relations: vec![],
         };
         // gate midway along B-C: 300 m east of A
         let (glat, glon) = (lat0, lon0 + 300.0 / 111_320.0);
@@ -501,6 +512,7 @@ mod tests {
             fetch_radius_m: 800.0,
             nodes,
             ways,
+            relations: vec![],
         };
         let cfg = StudyConfig {
             pin_lat: lat0,
@@ -561,6 +573,7 @@ mod tests {
             source: "fixture".into(), timestamp: "-".into(),
             pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 800.0,
             nodes, ways,
+            relations: vec![],
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
@@ -606,6 +619,7 @@ mod tests {
             source: "fixture".into(), timestamp: "-".into(),
             pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 800.0,
             nodes, ways,
+            relations: vec![],
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
@@ -703,6 +717,7 @@ mod tests {
             source: "fixture".into(), timestamp: "-".into(),
             pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 800.0,
             nodes, ways,
+            relations: vec![],
         };
         let base = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
@@ -809,6 +824,7 @@ mod tests {
             source: "fixture".into(), timestamp: "-".into(),
             pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 800.0,
             nodes, ways,
+            relations: vec![],
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
@@ -872,6 +888,7 @@ mod tests {
             source: "fixture".into(), timestamp: "-".into(),
             pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 500.0,
             nodes, ways,
+            relations: vec![],
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
@@ -964,6 +981,7 @@ mod tests {
             source: "fixture".into(), timestamp: "-".into(),
             pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 20_000.0,
             nodes, ways,
+            relations: vec![],
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 20_000.0,
@@ -1000,14 +1018,17 @@ mod tests {
             fetch_radius_m: 6_000.0,
             nodes: a_nodes.iter().cloned().chain(b_nodes.iter().cloned()).collect(),
             ways: a_ways.iter().cloned().chain(b_ways.iter().cloned()).collect(),
+            relations: vec![],
         };
         let solo_a = Extract {
             source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
             fetch_radius_m: 600.0, nodes: a_nodes, ways: a_ways,
+            relations: vec![],
         };
         let solo_b = Extract {
             source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
             fetch_radius_m: 600.0, nodes: b_nodes, ways: b_ways,
+            relations: vec![],
         };
         let mk_cfg = |study_radius_m: f64| StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m,
@@ -1087,10 +1108,12 @@ mod tests {
             fetch_radius_m: 60_000.0,
             nodes: near_nodes.iter().cloned().chain(far_nodes).collect(),
             ways: near_ways.iter().cloned().chain(far_ways).collect(),
+            relations: vec![],
         };
         let without_far = Extract {
             source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
             fetch_radius_m: 600.0, nodes: near_nodes, ways: near_ways,
+            relations: vec![],
         };
         // 300 m study radius: comfortably covers Near (diagonal ~283 m from
         // the pin at its corner) and falls nowhere near Far (50,000 m away).
@@ -1182,6 +1205,7 @@ mod tests {
             source: "fixture".into(), timestamp: "-".into(),
             pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 500.0,
             nodes, ways,
+            relations: vec![],
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
@@ -1228,6 +1252,7 @@ mod tests {
             source: "fixture".into(), timestamp: "-".into(),
             pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 500.0,
             nodes, ways,
+            relations: vec![],
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
@@ -1269,6 +1294,7 @@ mod tests {
             source: "fixture".into(), timestamp: "-".into(),
             pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 500.0,
             nodes, ways,
+            relations: vec![],
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
@@ -1308,6 +1334,7 @@ mod tests {
             source: "fixture".into(), timestamp: "-".into(),
             pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 500.0,
             nodes, ways,
+            relations: vec![],
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
@@ -1361,6 +1388,7 @@ mod tests {
             source: "fixture".into(), timestamp: "-".into(),
             pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 6_000.0,
             nodes, ways,
+            relations: vec![],
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 6_000.0,
@@ -1376,5 +1404,458 @@ mod tests {
             "the same footway beside the SAME road without the restriction must be excluded: {names:?}");
         assert!(!names.contains("Restricted"), "access=no itself stays out of the network: {names:?}");
         assert!(names.contains("Open"), "Open must survive: {names:?}");
+    }
+
+    // -----------------------------------------------------------------
+    // S1-S3/R-AREA: squares (punchlist P21 step 2). `ped_small_pieces`
+    // keeps V1's 500 m piece floor out of the way of these deliberately
+    // tiny fixtures — squares processing itself runs in `Net::from_ways`,
+    // long before V1 ever sees the network, so only tests that inspect
+    // `res.segs` (rather than `res.summary`/`res.log`, which are fixed at
+    // build time) actually need this, but it is applied uniformly to keep
+    // every fixture's post-pipeline shape predictable.
+    // -----------------------------------------------------------------
+
+    fn ped_small_pieces() -> Params {
+        Params { min_piece_len_m: 1.0, ..Params::for_variant(model::GraphVariant::Pedestrian) }
+    }
+
+    fn square_study_cfg(lat0: f64, lon0: f64) -> StudyConfig {
+        StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 200.0,
+            radii: vec![200.0], include_rn: false, gates: vec![], edits: vec![],
+            params: ped_small_pieces(),
+        }
+    }
+
+    /// A 20x20 m square (`area=yes`, corners A,B,C,D) plus one through path
+    /// entering at corner B and leaving at corner D via the centre — S1/S2's
+    /// simplest fixture: both entries are served by the very line that
+    /// makes them entries.
+    fn square_with_diagonal_through_path(lat0: f64, lon0: f64) -> (Extract, i64) {
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(20.0, 0.0, &mut nodes);
+        let c = add_node(20.0, 20.0, &mut nodes);
+        let d = add_node(0.0, 20.0, &mut nodes);
+        let p1 = add_node(20.0, -20.0, &mut nodes);
+        let p2 = add_node(0.0, 40.0, &mut nodes);
+        let square = RawWay { id: 100, nodes: vec![a, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        let path = RawWay { id: 101, nodes: vec![p1, b, d, p2], tags: tags(&[("highway", "footway"), ("name", "Through")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square, path], relations: vec![],
+        };
+        (ex, 101)
+    }
+
+    /// Test 1: S1 needed no new code — a path drawn across a square survives
+    /// exactly as it would with S2 off.
+    #[test]
+    fn s1_path_drawn_across_a_square_survives_unchanged() {
+        let (ex, path_id) = square_with_diagonal_through_path(0.0, 101.0);
+        let res = run_study(&ex, &square_study_cfg(0.0, 101.0));
+        assert!(res.segs.iter().any(|s| s.way_ids.contains(&path_id)),
+            "the through path must survive unchanged: {:?}", res.log);
+        assert_eq!(res.summary.square_entries_joined, 0);
+        assert_eq!(res.summary.square_entries_unjoined, 0);
+    }
+
+    /// Test 2: both of a square's entries are already served by the through
+    /// path that creates them — no synthetic segment, no R-AREA log row.
+    #[test]
+    fn s2_served_entry_left_alone() {
+        let (ex, _path_id) = square_with_diagonal_through_path(0.0, 101.0);
+        let res = run_study(&ex, &square_study_cfg(0.0, 101.0));
+        assert_eq!(res.summary.squares_found, 1);
+        assert_eq!(res.summary.squares_zero_entries, 0);
+        assert!(!res.log.iter().any(|r| r.rule_id == "R-AREA"),
+            "both entries already served: {:?}", res.log);
+    }
+
+    /// Test 3: a square with one served entry (B, via the through path) and
+    /// one unserved entry (M, a dead-end spur) gets exactly one synthetic
+    /// spoke, from M to the NEAREST interior-line node (B, 15 m away — not
+    /// D, 20.6 m away).
+    #[test]
+    fn s2_unserved_entry_joined_to_interior_line_node() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let m = add_node(5.0, 0.0, &mut nodes); // unserved entry, on the bottom edge
+        let b = add_node(20.0, 0.0, &mut nodes);
+        let c = add_node(20.0, 20.0, &mut nodes);
+        let d = add_node(0.0, 20.0, &mut nodes);
+        let p1 = add_node(20.0, -20.0, &mut nodes);
+        let p2 = add_node(0.0, 40.0, &mut nodes);
+        let spur_ext = add_node(5.0, -10.0, &mut nodes);
+        let square = RawWay { id: 100, nodes: vec![a, m, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        let path = RawWay { id: 101, nodes: vec![p1, b, d, p2], tags: tags(&[("highway", "footway"), ("name", "Through")]) };
+        let spur = RawWay { id: 102, nodes: vec![spur_ext, m], tags: tags(&[("highway", "footway"), ("name", "Spur")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square, path, spur], relations: vec![],
+        };
+        let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+        let area_rows: Vec<_> = res.log.iter().filter(|r| r.rule_id == "R-AREA").collect();
+        assert_eq!(area_rows.len(), 1, "only M is unserved: {:?}", res.log);
+        assert_eq!(area_rows[0].action, "square_entry_joined");
+        assert!(area_rows[0].detail.contains("star to interior node"), "{:?}", area_rows[0]);
+        assert!(area_rows[0].detail.contains("gap_m=15.0"),
+            "must reach B (15 m), not D (20.6 m): {:?}", area_rows[0]);
+    }
+
+    /// Test 4 (V2's shape): a convex square with two entries far apart along
+    /// the ring and no interior line at all — each gets its own synthetic
+    /// spoke to the centroid.
+    #[test]
+    fn s2_no_interior_line_stars_to_centroid() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(20.0, 0.0, &mut nodes);
+        let c = add_node(20.0, 20.0, &mut nodes);
+        let d = add_node(0.0, 20.0, &mut nodes);
+        let spur1_ext = add_node(-10.0, -10.0, &mut nodes);
+        let spur2_ext = add_node(30.0, 30.0, &mut nodes);
+        let square = RawWay { id: 100, nodes: vec![a, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        let spur1 = RawWay { id: 101, nodes: vec![spur1_ext, a], tags: tags(&[("highway", "footway"), ("name", "Spur1")]) };
+        let spur2 = RawWay { id: 102, nodes: vec![spur2_ext, c], tags: tags(&[("highway", "footway"), ("name", "Spur2")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square, spur1, spur2], relations: vec![],
+        };
+        let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+        assert_eq!(res.summary.square_entries_joined, 2, "log: {:?}", res.log);
+        assert_eq!(res.summary.square_entries_unjoined, 0);
+        let area_rows: Vec<_> = res.log.iter().filter(|r| r.rule_id == "R-AREA").collect();
+        assert_eq!(area_rows.len(), 2);
+        assert!(area_rows.iter().all(|r| r.detail.contains("star to centroid")), "{:?}", area_rows);
+    }
+
+    /// Test 6: a ring node with no line touching it anywhere is not an
+    /// entry at all — ring geometry alone never creates one.
+    #[test]
+    fn s2_entry_with_no_touching_line_is_not_a_square_concern() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(20.0, 0.0, &mut nodes);
+        let c = add_node(20.0, 20.0, &mut nodes);
+        let d = add_node(0.0, 20.0, &mut nodes);
+        let square = RawWay { id: 100, nodes: vec![a, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square], relations: vec![],
+        };
+        let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+        assert_eq!(res.summary.squares_found, 1);
+        assert_eq!(res.summary.squares_zero_entries, 1);
+        assert_eq!(res.summary.square_entries_joined, 0);
+        assert!(!res.log.iter().any(|r| r.rule_id == "R-AREA"), "{:?}", res.log);
+    }
+
+    /// Test 7: an entry served by TWO different interior lines (over-
+    /// determined on purpose) still gets zero synthetic segments there, not
+    /// one per interior line.
+    #[test]
+    fn s2_never_duplicates_a_line_that_already_serves() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(20.0, 0.0, &mut nodes);
+        let c = add_node(20.0, 20.0, &mut nodes);
+        let d = add_node(0.0, 20.0, &mut nodes);
+        let p1a = add_node(20.0, -20.0, &mut nodes);
+        let p1b = add_node(0.0, 40.0, &mut nodes);
+        let q1 = add_node(40.0, -10.0, &mut nodes);
+        let i2 = add_node(12.0, 12.0, &mut nodes);
+        let q2 = add_node(-10.0, 40.0, &mut nodes);
+        let square = RawWay { id: 100, nodes: vec![a, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        let path1 = RawWay { id: 101, nodes: vec![p1a, b, d, p1b], tags: tags(&[("highway", "footway"), ("name", "Path1")]) };
+        let path2 = RawWay { id: 102, nodes: vec![q1, b, i2, q2], tags: tags(&[("highway", "footway"), ("name", "Path2")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square, path1, path2], relations: vec![],
+        };
+        let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+        assert_eq!(res.summary.squares_found, 1);
+        assert_eq!(res.summary.square_entries_joined, 0, "B is already twice-served: {:?}", res.log);
+        assert!(!res.log.iter().any(|r| r.rule_id == "R-AREA"), "{:?}", res.log);
+    }
+
+    /// Change B (test 18): a single street sharing FOUR consecutive ring
+    /// nodes gets exactly ONE synthetic spoke, not four; and two DIFFERENT
+    /// streets touching the ring within 5 m of each other along it also
+    /// collapse to one spoke — contiguity, not "same way", decides the
+    /// group.
+    #[test]
+    fn s2_one_spoke_per_touching_line_not_per_ring_node() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+
+        // sub-case 1: one street, four consecutive ring nodes
+        {
+            let mut nodes = Vec::new();
+            let mut nid = 0i64;
+            let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+            let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+                nid += 1;
+                let (lat, lon) = ll(x, y);
+                nodes.push(RawNode { id: nid, lat, lon });
+                nid
+            };
+            let a = add_node(0.0, 0.0, &mut nodes);
+            let m1 = add_node(5.0, 0.0, &mut nodes);
+            let m2 = add_node(10.0, 0.0, &mut nodes);
+            let b = add_node(20.0, 0.0, &mut nodes);
+            let c = add_node(20.0, 20.0, &mut nodes);
+            let d = add_node(0.0, 20.0, &mut nodes);
+            let ext1 = add_node(-10.0, 0.0, &mut nodes);
+            let ext2 = add_node(20.0, -10.0, &mut nodes);
+            let square = RawWay { id: 100, nodes: vec![a, m1, m2, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+            let street = RawWay { id: 101, nodes: vec![ext1, a, m1, m2, b, ext2], tags: tags(&[("highway", "residential"), ("name", "FlushStreet")]) };
+            let ex = Extract {
+                source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+                fetch_radius_m: 500.0, nodes, ways: vec![square, street], relations: vec![],
+            };
+            let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+            assert_eq!(res.summary.square_entries_joined, 1,
+                "one street touching 4 ring nodes must be one group: {:?}", res.log);
+        }
+
+        // sub-case 2: two different streets, within 5 m of each other along the ring
+        {
+            let mut nodes = Vec::new();
+            let mut nid = 0i64;
+            let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+            let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+                nid += 1;
+                let (lat, lon) = ll(x, y);
+                nodes.push(RawNode { id: nid, lat, lon });
+                nid
+            };
+            let a = add_node(0.0, 0.0, &mut nodes);
+            let n = add_node(3.0, 0.0, &mut nodes); // 3 m from A along the ring
+            let b = add_node(20.0, 0.0, &mut nodes);
+            let c = add_node(20.0, 20.0, &mut nodes);
+            let d = add_node(0.0, 20.0, &mut nodes);
+            let s1_ext = add_node(0.0, -10.0, &mut nodes);
+            let s2_ext = add_node(3.0, -10.0, &mut nodes);
+            let square = RawWay { id: 100, nodes: vec![a, n, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+            let street1 = RawWay { id: 101, nodes: vec![s1_ext, a], tags: tags(&[("highway", "footway"), ("name", "Street1")]) };
+            let street2 = RawWay { id: 102, nodes: vec![s2_ext, n], tags: tags(&[("highway", "footway"), ("name", "Street2")]) };
+            let ex = Extract {
+                source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+                fetch_radius_m: 500.0, nodes, ways: vec![square, street1, street2], relations: vec![],
+            };
+            let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+            assert_eq!(res.summary.square_entries_joined, 1,
+                "two different streets 3 m apart along the ring must still be one group: {:?}", res.log);
+        }
+    }
+
+    /// Change C (test 19): a footway sharing two ring nodes but whose whole
+    /// path runs exactly along the ring between them (a mapper who traced
+    /// the square's own edge) does NOT count as an interior line — its
+    /// entries still need their own synthetic spoke, same as any other
+    /// unserved group.
+    #[test]
+    fn s2_interior_line_must_actually_cross_not_hug_the_boundary() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(20.0, 0.0, &mut nodes);
+        let c = add_node(20.0, 20.0, &mut nodes);
+        let d = add_node(0.0, 20.0, &mut nodes);
+        let square = RawWay { id: 100, nodes: vec![a, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        // "Hug" runs exactly along the ring's own bottom edge, A to B
+        let hug = RawWay { id: 101, nodes: vec![a, b], tags: tags(&[("highway", "footway"), ("name", "Hug")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square, hug], relations: vec![],
+        };
+        let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+        assert_eq!(res.summary.square_entries_joined, 1,
+            "hugging the boundary must not count as an interior line: {:?}", res.log);
+        let area_rows: Vec<_> = res.log.iter().filter(|r| r.rule_id == "R-AREA").collect();
+        assert_eq!(area_rows.len(), 1);
+        assert!(area_rows[0].detail.contains("star to centroid"),
+            "no genuine interior line exists: {:?}", area_rows[0]);
+    }
+
+    /// Change D (test 20): a concave square (a "C" bracket) where the
+    /// nearest interior-line candidate sits across the notch — a straight
+    /// spoke to it would leave the ring. First fixture: the nearest
+    /// candidate is rejected by quarter-point sampling and the next-nearest
+    /// (which stays inside) is used instead. Second fixture: none of the
+    /// candidates keep the spoke inside — no segment is drawn and
+    /// `square_entry_unjoined` is logged.
+    #[test]
+    fn s2_spoke_retries_next_nearest_node_then_skips_and_logs_unjoined() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        // "C" bracket: left spine (x 0-4, full height) + bottom bar (x 4-20,
+        // y 0-4) + top bar (x 4-20, y 16-20); notch at x 4-20, y 4-16. The
+        // entry sits at the spine's outer wall, midway up (0,10) — reaching
+        // either bar in a straight line from there means crossing the
+        // notch UNLESS the line stays close enough to y=0 (or y=20) while
+        // still inside the x<4 corridor (verified with a Python replica of
+        // `point_in_polygon`/quarter-sampling before writing this fixture).
+        let build = |extra_ways: Vec<RawWay>, extra_nodes: Vec<RawNode>, ring_nodes: &[i64]| {
+            let mut nodes = extra_nodes;
+            let mut ways = vec![RawWay {
+                id: 100,
+                nodes: ring_nodes.to_vec(),
+                tags: tags(&[("highway", "pedestrian"), ("area", "yes")]),
+            }];
+            ways.extend(extra_ways);
+            let ex = Extract {
+                source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+                fetch_radius_m: 500.0, nodes: std::mem::take(&mut nodes), ways, relations: vec![],
+            };
+            ex
+        };
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+
+        // fixture 1: nearest candidate fails, the very next one succeeds
+        {
+            let mut nodes = Vec::new();
+            let mut nid = 0i64;
+            let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+                nid += 1;
+                let (lat, lon) = ll(x, y);
+                nodes.push(RawNode { id: nid, lat, lon });
+                nid
+            };
+            let ring: Vec<i64> = [
+                (0.0, 0.0), (20.0, 0.0), (20.0, 4.0), (4.0, 4.0), (4.0, 16.0),
+                (20.0, 16.0), (20.0, 20.0), (0.0, 20.0), (0.0, 10.0),
+            ]
+            .iter()
+            .map(|&(x, y)| add_node(x, y, &mut nodes))
+            .collect();
+            let e2 = ring[8]; // (0,10), the spine entry
+            let mut ring_closed = ring.clone();
+            ring_closed.push(ring[0]);
+            let spur_ext = add_node(-10.0, 10.0, &mut nodes);
+            let spur = RawWay { id: 101, nodes: vec![spur_ext, e2], tags: tags(&[("highway", "footway"), ("name", "Spur")]) };
+            // Bad (two nearest, ~9.2-9.6 m): a straight spoke to either
+            // crosses the notch (verified numerically against the real
+            // `point_in_polygon`, projected through the same UTM step this
+            // fixture uses, before choosing these coordinates — a plain
+            // Cartesian check without that projection step gives a
+            // different, wrong answer this close to the notch's boundary).
+            let bad_a = add_node(6.0, 3.0, &mut nodes);
+            let bad_b = add_node(6.0, 2.5, &mut nodes);
+            let bad = RawWay { id: 102, nodes: vec![bad_a, bad_b], tags: tags(&[("highway", "footway"), ("name", "Bad")]) };
+            // Good (3rd-nearest, ~9.7 m): stays inside the whole way.
+            let good_a = add_node(5.5, 2.0, &mut nodes);
+            let good_b = add_node(5.5, 1.5, &mut nodes);
+            let good = RawWay { id: 103, nodes: vec![good_a, good_b], tags: tags(&[("highway", "footway"), ("name", "Good")]) };
+            let ex = build(vec![spur, bad, good], nodes, &ring_closed);
+            let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+            assert_eq!(res.summary.square_entries_joined, 1, "log: {:?}", res.log);
+            assert_eq!(res.summary.square_entries_unjoined, 0, "log: {:?}", res.log);
+            let area_rows: Vec<_> = res.log.iter().filter(|r| r.rule_id == "R-AREA").collect();
+            assert_eq!(area_rows.len(), 1);
+            assert!(area_rows[0].detail.contains("star to interior node"), "{:?}", area_rows[0]);
+        }
+
+        // fixture 2: none of the candidates keep the spoke inside
+        {
+            let mut nodes = Vec::new();
+            let mut nid = 0i64;
+            let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+                nid += 1;
+                let (lat, lon) = ll(x, y);
+                nodes.push(RawNode { id: nid, lat, lon });
+                nid
+            };
+            let ring: Vec<i64> = [
+                (0.0, 0.0), (20.0, 0.0), (20.0, 4.0), (4.0, 4.0), (4.0, 16.0),
+                (20.0, 16.0), (20.0, 20.0), (0.0, 20.0), (0.0, 10.0),
+            ]
+            .iter()
+            .map(|&(x, y)| add_node(x, y, &mut nodes))
+            .collect();
+            let e2 = ring[8];
+            let mut ring_closed = ring.clone();
+            ring_closed.push(ring[0]);
+            let spur_ext = add_node(-10.0, 10.0, &mut nodes);
+            let spur = RawWay { id: 101, nodes: vec![spur_ext, e2], tags: tags(&[("highway", "footway"), ("name", "Spur")]) };
+            // Three failing candidates, all well clear of the notch's own
+            // boundary lines (again verified numerically against the
+            // projected geometry) — none within reach.
+            let bad1a = add_node(8.0, 2.0, &mut nodes);
+            let bad1b = add_node(8.0, 2.5, &mut nodes);
+            let bad1 = RawWay { id: 102, nodes: vec![bad1a, bad1b], tags: tags(&[("highway", "footway"), ("name", "Bad1")]) };
+            let bad2a = add_node(8.5, 2.0, &mut nodes);
+            let bad2b = add_node(8.5, 2.5, &mut nodes);
+            let bad2 = RawWay { id: 103, nodes: vec![bad2a, bad2b], tags: tags(&[("highway", "footway"), ("name", "Bad2")]) };
+            let bad3a = add_node(9.0, 2.0, &mut nodes);
+            let bad3b = add_node(9.0, 2.5, &mut nodes);
+            let bad3 = RawWay { id: 104, nodes: vec![bad3a, bad3b], tags: tags(&[("highway", "footway"), ("name", "Bad3")]) };
+            let ex = build(vec![spur, bad1, bad2, bad3], nodes, &ring_closed);
+            let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+            assert_eq!(res.summary.square_entries_joined, 0, "log: {:?}", res.log);
+            assert_eq!(res.summary.square_entries_unjoined, 1, "log: {:?}", res.log);
+            let area_rows: Vec<_> = res.log.iter().filter(|r| r.rule_id == "R-AREA").collect();
+            assert_eq!(area_rows.len(), 1);
+            assert_eq!(area_rows[0].action, "square_entry_unjoined");
+        }
     }
 }

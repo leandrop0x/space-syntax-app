@@ -37,6 +37,11 @@ pub struct Tags {
     /// Pedestrian fix 2: a trunk road built to motorway standard, walkers
     /// legally excluded regardless of `foot`.
     pub motorroad: Option<String>,
+    /// S3/change H: a relation's own `type` tag (`multipolygon`) — squares
+    /// stored as relations are the only thing that ever reads this; a way
+    /// carrying it (rare, harmless) is simply ignored.
+    #[serde(rename = "type")]
+    pub r#type: Option<String>,
 }
 
 impl Tags {
@@ -58,6 +63,7 @@ impl Tags {
             "footway" => self.footway.as_ref(),
             "indoor" => self.indoor.as_ref(),
             "motorroad" => self.motorroad.as_ref(),
+            "type" => self.r#type.as_ref(),
             _ => None,
         }
     }
@@ -84,6 +90,7 @@ impl Tags {
             "footway" => self.footway = Some(v),
             "indoor" => self.indoor = Some(v),
             "motorroad" => self.motorroad = Some(v),
+            "type" => self.r#type = Some(v),
             // everything else is deliberately dropped: see the type's note
             _ => {}
         }
@@ -116,6 +123,31 @@ pub struct RawWay {
     pub tags: Tags,
 }
 
+/// One member of a raw OSM relation, exactly as Overpass returns it —
+/// S3/change H: a fetch site's whole job is to carry this through
+/// unassembled; only the engine's own loader (`squares::assemble_relations`)
+/// ever chains members into a ring.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RelMember {
+    #[serde(rename = "type")]
+    pub type_: String,
+    #[serde(rename = "ref")]
+    pub ref_: i64,
+    #[serde(default)]
+    pub role: String,
+}
+
+/// A raw OSM relation, unassembled (S3/change H). `tags` reuses the same
+/// narrow `Tags` projection as a way — a relation only ever needs `type`,
+/// `highway` and `name` here.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RawRelation {
+    pub id: i64,
+    #[serde(default)]
+    pub tags: Tags,
+    pub members: Vec<RelMember>,
+}
+
 /// A cached OSM extract with provenance (spec §S2).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Extract {
@@ -126,6 +158,14 @@ pub struct Extract {
     pub fetch_radius_m: f64,
     pub nodes: Vec<RawNode>,
     pub ways: Vec<RawWay>,
+    /// S3/change H: raw multipolygon relations (squares stored as
+    /// relations), unassembled — absent or empty for any extract fetched
+    /// before this existed, or that simply has none. `squares::
+    /// assemble_relations` (called once, in the engine's own loader) turns
+    /// these into synthetic `RawWay`s; nothing else in the engine or any
+    /// fetch tool ever does ring assembly.
+    #[serde(default)]
+    pub relations: Vec<RawRelation>,
 }
 
 /// A user-placed gate: severs the network at the nearest street point,
@@ -429,6 +469,27 @@ pub struct CleaningSummary {
     /// (roundabout rings, median connectors, consolidation casualties).
     pub internal_edges_dropped: usize,
     pub internal_length_dropped_m: f64,
+    /// S1-S3/R-AREA (pedestrian only): squares processed, and the two
+    /// counts the owner asked for by name — squares with no entry at all,
+    /// and squares sharing a ring edge with another square (real numbers to
+    /// decide from whether adjacency needs a rule, not assumed here).
+    #[serde(default)]
+    pub squares_found: usize,
+    #[serde(default)]
+    pub squares_zero_entries: usize,
+    #[serde(default)]
+    pub squares_sharing_an_edge: usize,
+    /// R-AREA: unserved entry groups joined by a synthetic spoke, and the
+    /// ones change D could not keep inside their own square (skipped,
+    /// logged `square_entry_unjoined`, no segment drawn).
+    #[serde(default)]
+    pub square_entries_joined: usize,
+    #[serde(default)]
+    pub square_entries_unjoined: usize,
+    /// S3/change H: relations that could not be chained into one closed
+    /// ring — skipped and logged, never guessed at.
+    #[serde(default)]
+    pub relations_unchainable: usize,
 }
 
 // ---------------------------------------------------------------------------
@@ -488,12 +549,15 @@ pub struct ExtractMeta {
     pub fetch_radius_m: f64,
 }
 
-struct ExtractVisitor<'a, N: FnMut(RawNode), W: FnMut(RawWay)> {
+struct ExtractVisitor<'a, N: FnMut(RawNode), W: FnMut(RawWay), R: FnMut(RawRelation)> {
     on_node: &'a mut N,
     on_way: &'a mut W,
+    on_relation: &'a mut R,
 }
 
-impl<'de, N: FnMut(RawNode), W: FnMut(RawWay)> Visitor<'de> for ExtractVisitor<'_, N, W> {
+impl<'de, N: FnMut(RawNode), W: FnMut(RawWay), R: FnMut(RawRelation)> Visitor<'de>
+    for ExtractVisitor<'_, N, W, R>
+{
     type Value = ExtractMeta;
     fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str("an extract object")
@@ -504,6 +568,9 @@ impl<'de, N: FnMut(RawNode), W: FnMut(RawWay)> Visitor<'de> for ExtractVisitor<'
             match k.as_str() {
                 "nodes" => m.next_value_seed(SeqSink { f: self.on_node, _p: PhantomData })?,
                 "ways" => m.next_value_seed(SeqSink { f: self.on_way, _p: PhantomData })?,
+                "relations" => {
+                    m.next_value_seed(SeqSink { f: self.on_relation, _p: PhantomData })?
+                }
                 "source" => meta.source = m.next_value()?,
                 "timestamp" => meta.timestamp = m.next_value()?,
                 "pin_lat" => meta.pin_lat = m.next_value()?,
@@ -518,18 +585,25 @@ impl<'de, N: FnMut(RawNode), W: FnMut(RawWay)> Visitor<'de> for ExtractVisitor<'
     }
 }
 
-/// Read an extract from disk, handing each node and way to a closure.
+/// Read an extract from disk, handing each node, way and relation (S3/change
+/// H: raw, unassembled — squares stored as relations are chained into a ring
+/// only by the loader that calls this, e.g. `squares::assemble_relations`,
+/// never here) to a closure.
 ///
 /// Pass a no-op for whichever side a pass does not need: skipped elements are
-/// still parsed (JSON gives no way to leap over them) but nothing is kept.
-pub fn stream_extract<N, W>(
+/// still parsed (JSON gives no way to leap over them) but nothing is kept. A
+/// file with no `relations` key at all (every extract fetched before S3
+/// existed) simply never calls `on_relation`.
+pub fn stream_extract<N, W, R>(
     path: &std::path::Path,
     mut on_node: N,
     mut on_way: W,
+    mut on_relation: R,
 ) -> Result<ExtractMeta, String>
 where
     N: FnMut(RawNode),
     W: FnMut(RawWay),
+    R: FnMut(RawRelation),
 {
     let f = std::fs::File::open(path).map_err(|e| format!("extract: {e}"))?;
     let rdr = std::io::BufReader::with_capacity(1 << 20, f);
@@ -537,7 +611,11 @@ where
     use serde::Deserializer as _;
     let mut de = serde_json::Deserializer::from_reader(rdr);
     (&mut de)
-        .deserialize_map(ExtractVisitor { on_node: &mut on_node, on_way: &mut on_way })
+        .deserialize_map(ExtractVisitor {
+            on_node: &mut on_node,
+            on_way: &mut on_way,
+            on_relation: &mut on_relation,
+        })
         .map_err(|e| format!("extract parse: {e}"))
 }
 

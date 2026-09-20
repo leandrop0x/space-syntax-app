@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:foreground/overpass.dart' show RawSquares;
 import 'package:foreground/regions.dart';
 
 void main() {
@@ -86,5 +87,129 @@ void main() {
     });
     expect(old.complete, isTrue, reason: 'a manifest from before the field means a finished download');
     expect(old.centreLat, 0.5);
+    expect(old.squares, 0, reason: 'a manifest from before squares existed has none yet');
+  });
+
+  group('topUpSquares (S3/change H)', () {
+    // One cell, one street, in a region small enough to be exactly this
+    // single cell (south/west/north/east are multiples of cellStep).
+    const cellLa = 290, cellLo = 2420;
+    final south = cellLa * cellStep, west = cellLo * cellStep;
+
+    Region oneCellRegion({int squares = 0}) => Region(
+          id: 'onecell',
+          name: 'One Cell',
+          south: south,
+          west: west,
+          north: south + cellStep,
+          east: west + cellStep,
+          created: '2026-09-18T00:00:00',
+          source: 'overpass',
+          timestamp: '2026-09-01T00:00:00Z',
+          cells: 1,
+          bytes: 10,
+          complete: true,
+          squares: squares,
+        );
+
+    Map<String, dynamic> streetOnlyCell() => {
+          'source': 'overpass',
+          'timestamp': '2026-09-01T00:00:00Z',
+          'nodes': [
+            {'id': 1, 'lat': south + 0.001, 'lon': west + 0.001},
+            {'id': 2, 'lat': south + 0.002, 'lon': west + 0.002},
+          ],
+          'ways': [
+            {'id': 100, 'nodes': [1, 2], 'tags': {'highway': 'residential'}},
+          ],
+        };
+
+    void writeManifest(Region r) {
+      final d = Directory('$docs/regions/${r.id}')..createSync(recursive: true);
+      File('${d.path}/region.json').writeAsStringSync(jsonEncode(r.toJson()));
+    }
+
+    File cellFile(String regionId) => File(
+        '$docs/regions/$regionId/${_testCellName(cellLa, cellLo)}.json.gz');
+
+    void writeCell(String regionId, Map<String, dynamic> content) {
+      final d = Directory('$docs/regions/$regionId')..createSync(recursive: true);
+      cellFile(regionId).writeAsBytesSync(
+          gzip.encode(utf8.encode(jsonEncode(content))));
+    }
+
+    test('adds a square without disturbing the cell\'s existing streets, and flips squares 0 -> 1', () async {
+      final region = oneCellRegion();
+      writeManifest(region);
+      writeCell('onecell', streetOnlyCell());
+      final before = jsonDecode(utf8.decode(gzip.decode(cellFile('onecell').readAsBytesSync())))
+          as Map<String, dynamic>;
+
+      final updated = await topUpSquares(docs, region,
+          fetchSquares: (s, w, n, e) async => const RawSquares(
+                [
+                  {'id': 9001, 'lat': 0.0, 'lon': 0.0},
+                  {'id': 9002, 'lat': 0.0, 'lon': 0.0},
+                ],
+                [
+                  {'id': 9100, 'nodes': [9001, 9002], 'tags': {'highway': 'pedestrian', 'area': 'yes'}},
+                ],
+                [
+                  {'id': 500, 'tags': {'type': 'multipolygon', 'highway': 'pedestrian'}, 'members': [
+                    {'type': 'way', 'ref': 9100, 'role': 'outer'},
+                  ]},
+                ],
+              ));
+
+      expect(updated.squares, 1, reason: 'the only cell touched succeeded');
+      final after = jsonDecode(utf8.decode(gzip.decode(cellFile('onecell').readAsBytesSync())))
+          as Map<String, dynamic>;
+      // the original street survives byte-identical (Map/List use identity
+      // `==` in Dart, so re-encoding both sides through JSON makes the
+      // comparison a true structural one)
+      expect(jsonEncode((after['ways'] as List).firstWhere((w) => w['id'] == 100)),
+          jsonEncode(before['ways'][0]));
+      expect((after['nodes'] as List).map(jsonEncode).toSet(),
+          containsAll((before['nodes'] as List).map(jsonEncode)));
+      // the square's own relation and member way are now present too
+      final relations = after['relations'] as List;
+      expect(relations.length, 1);
+      expect(relations[0]['id'], 500);
+      expect((after['ways'] as List).any((w) => w['id'] == 9100), isTrue);
+
+      final manifest = Region.fromJson(jsonDecode(
+          File('$docs/regions/onecell/region.json').readAsStringSync()) as Map<String, dynamic>);
+      expect(manifest.squares, 1);
+    });
+
+    test('a cell top-up failure leaves squares at 0, resumable', () async {
+      final region = oneCellRegion();
+      writeManifest(region);
+      writeCell('onecell', streetOnlyCell());
+
+      final updated = await topUpSquares(docs, region,
+          fetchSquares: (s, w, n, e) async => null);
+
+      expect(updated.squares, 0, reason: 'the one cell failed on every mirror');
+      // the street data must still be untouched
+      final after = jsonDecode(utf8.decode(gzip.decode(cellFile('onecell').readAsBytesSync())))
+          as Map<String, dynamic>;
+      expect((after['ways'] as List).length, 1);
+    });
+
+    test('an empty (water) cell with no file on disk is skipped, not fetched', () async {
+      final region = oneCellRegion();
+      writeManifest(region); // no cell file written: nothing to top up
+      var calls = 0;
+      final updated = await topUpSquares(docs, region, fetchSquares: (s, w, n, e) async {
+        calls++;
+        return const RawSquares([], [], []);
+      });
+      expect(calls, 0);
+      expect(updated.squares, 1, reason: 'nothing to touch means nothing can fail');
+    });
   });
 }
+
+String _testCellName(int la, int lo) =>
+    'c${(la * cellStep * 100).round()}_${(lo * cellStep * 100).round()}';

@@ -44,6 +44,11 @@ Future<String> fetchExtract({
 
   final nodes = <int, Map<String, dynamic>>{};
   final ways = <int, Map<String, dynamic>>{};
+  // S3/change H: relations carried through raw and de-duplicated by id
+  // (adjacent tiles can both touch the same square) — never assembled into
+  // a ring here or anywhere else in Dart; only the engine's own loader
+  // (`ss_core::squares::assemble_relations`) ever does that.
+  final relations = <int, Map<String, dynamic>>{};
   String timestamp = 'unknown';
   var endpointIdx = 0;
 
@@ -51,8 +56,9 @@ Future<String> fetchExtract({
   try {
     for (var t = 0; t < tiles.length; t++) {
       final tile = tiles[t];
-      final query =
-          '[out:json][timeout:90][bbox:${tile.s},${tile.w},${tile.n},${tile.e}];way[highway];(._;>;);out body;';
+      final query = '[out:json][timeout:90][bbox:${tile.s},${tile.w},${tile.n},${tile.e}];'
+          '(way[highway];relation[highway=pedestrian][type=multipolygon];);'
+          '(._;>;);out body;';
       var fetched = false;
       Object? lastErr;
       for (var attempt = 0; attempt < _endpoints.length * 2 && !fetched; attempt++) {
@@ -83,6 +89,18 @@ Future<String> fetchExtract({
                   'id': id,
                   'nodes': m['nodes'],
                   'tags': (m['tags'] as Map<String, dynamic>?) ?? {},
+                };
+              case 'relation':
+                relations[id] = {
+                  'id': id,
+                  'tags': (m['tags'] as Map<String, dynamic>?) ?? {},
+                  'members': ((m['members'] as List?) ?? const [])
+                      .map((mm) => {
+                            'type': (mm as Map<String, dynamic>)['type'],
+                            'ref': mm['ref'],
+                            'role': mm['role'] ?? '',
+                          })
+                      .toList(),
                 };
             }
           }
@@ -125,6 +143,7 @@ Future<String> fetchExtract({
     'fetch_radius_m': radiusM,
     'nodes': nodes.values.toList(),
     'ways': ways.values.toList(),
+    'relations': relations.values.toList(),
   });
 }
 
@@ -135,8 +154,9 @@ Future<String> fetchExtract({
 class RawTile {
   final List<Map<String, dynamic>> nodes;
   final List<Map<String, dynamic>> ways;
+  final List<Map<String, dynamic>> relations;
   final String timestamp;
-  const RawTile(this.nodes, this.ways, this.timestamp);
+  const RawTile(this.nodes, this.ways, this.relations, this.timestamp);
 }
 
 /// Read timeouts (audit M6): the connection timeout never covered a mirror
@@ -144,8 +164,9 @@ class RawTile {
 /// at cell 3 with no error on 2026-09-18. Overpass's own limit is 90 s, so
 /// 120 s means "the server has given up too"; the catch below rotates on.
 Future<RawTile?> fetchTileRaw(double s, double w, double n, double e) async {
-  final query =
-      '[out:json][timeout:90][bbox:$s,$w,$n,$e];way[highway];(._;>;);out body;';
+  final query = '[out:json][timeout:90][bbox:$s,$w,$n,$e];'
+      '(way[highway];relation[highway=pedestrian][type=multipolygon];);'
+      '(._;>;);out body;';
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 25);
   try {
     for (var attempt = 0; attempt < _endpoints.length * 2; attempt++) {
@@ -164,6 +185,7 @@ Future<RawTile?> fetchTileRaw(double s, double w, double n, double e) async {
             as Map<String, dynamic>;
         final nodes = <Map<String, dynamic>>[];
         final ways = <Map<String, dynamic>>[];
+        final relations = <Map<String, dynamic>>[];
         for (final el in (v['elements'] as List)) {
           final m = el as Map<String, dynamic>;
           switch (m['type']) {
@@ -175,12 +197,98 @@ Future<RawTile?> fetchTileRaw(double s, double w, double n, double e) async {
                 'nodes': m['nodes'],
                 'tags': (m['tags'] as Map<String, dynamic>?) ?? {},
               });
+            case 'relation':
+              relations.add({
+                'id': m['id'],
+                'tags': (m['tags'] as Map<String, dynamic>?) ?? {},
+                'members': ((m['members'] as List?) ?? const [])
+                    .map((mm) => {
+                          'type': (mm as Map<String, dynamic>)['type'],
+                          'ref': mm['ref'],
+                          'role': mm['role'] ?? '',
+                        })
+                    .toList(),
+              });
           }
         }
         // the sip: pause between successful requests, public servers are shared
         await Future<void>.delayed(const Duration(milliseconds: 1200));
-        return RawTile(nodes, ways,
+        return RawTile(nodes, ways, relations,
             (v['osm3s']?['timestamp_osm_base'] ?? 'unknown').toString());
+      } catch (_) {
+        await Future<void>.delayed(
+            Duration(seconds: 2 + 2 * (attempt ~/ _endpoints.length)));
+      }
+    }
+  } finally {
+    client.close();
+  }
+  return null;
+}
+
+/// S3/change H top-up: relations only, for a cell an earlier download
+/// fetched before squares existed. `(._;>;)` on a relation set recurses to
+/// its own member ways and their nodes regardless of the members' own
+/// tags (a plaza's boundary way is often untagged), so this alone is
+/// enough to fill in what a plain `way[highway]` fetch would have missed.
+/// Carried through raw and unassembled, same as every other Overpass call
+/// in this file.
+class RawSquares {
+  final List<Map<String, dynamic>> nodes;
+  final List<Map<String, dynamic>> ways;
+  final List<Map<String, dynamic>> relations;
+  const RawSquares(this.nodes, this.ways, this.relations);
+}
+
+Future<RawSquares?> fetchSquaresRaw(double s, double w, double n, double e) async {
+  final query = '[out:json][timeout:90][bbox:$s,$w,$n,$e];'
+      'relation[highway=pedestrian][type=multipolygon];(._;>;);out body;';
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 25);
+  try {
+    for (var attempt = 0; attempt < _endpoints.length * 2; attempt++) {
+      final ep = _endpoints[attempt % _endpoints.length];
+      try {
+        final req = await client.postUrl(Uri.parse(ep));
+        req.headers.contentType =
+            ContentType('application', 'x-www-form-urlencoded');
+        req.headers.set('User-Agent', 'SpaceSyntaxApp/1.0 (research tool)');
+        req.write('data=${Uri.encodeQueryComponent(query)}');
+        final resp = await req.close().timeout(const Duration(seconds: 120));
+        if (resp.statusCode != 200) {
+          throw HttpException('status ${resp.statusCode}', uri: Uri.parse(ep));
+        }
+        final v = jsonDecode(await resp.transform(utf8.decoder).join().timeout(const Duration(seconds: 120)))
+            as Map<String, dynamic>;
+        final nodes = <Map<String, dynamic>>[];
+        final ways = <Map<String, dynamic>>[];
+        final relations = <Map<String, dynamic>>[];
+        for (final el in (v['elements'] as List)) {
+          final m = el as Map<String, dynamic>;
+          switch (m['type']) {
+            case 'node':
+              nodes.add({'id': m['id'], 'lat': m['lat'], 'lon': m['lon']});
+            case 'way':
+              ways.add({
+                'id': m['id'],
+                'nodes': m['nodes'],
+                'tags': (m['tags'] as Map<String, dynamic>?) ?? {},
+              });
+            case 'relation':
+              relations.add({
+                'id': m['id'],
+                'tags': (m['tags'] as Map<String, dynamic>?) ?? {},
+                'members': ((m['members'] as List?) ?? const [])
+                    .map((mm) => {
+                          'type': (mm as Map<String, dynamic>)['type'],
+                          'ref': mm['ref'],
+                          'role': mm['role'] ?? '',
+                        })
+                    .toList(),
+              });
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        return RawSquares(nodes, ways, relations);
       } catch (_) {
         await Future<void>.delayed(
             Duration(seconds: 2 + 2 * (attempt ~/ _endpoints.length)));

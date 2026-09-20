@@ -31,9 +31,17 @@ fn parse_args(argv: &[String]) -> HashMap<String, String> {
 }
 
 fn fetch(lat: f64, lon: f64, radius_m: f64, out: &PathBuf, endpoint: &str) {
+    // S3/change H: squares (plazas/campos) are frequently mapped as
+    // multipolygon relations, not a single closed way. The query just adds
+    // the relation clause and unions it with the existing way clause —
+    // ring assembly happens once, in the engine's own loader
+    // (`ss_core::squares::assemble_relations`), never here.
     let query = format!(
-        "[out:json][timeout:300];way(around:{:.0},{:.6},{:.6})[highway];(._;>;);out body;",
-        radius_m, lat, lon
+        "[out:json][timeout:300];\
+         (way(around:{r:.0},{lat:.6},{lon:.6})[highway];\
+         relation(around:{r:.0},{lat:.6},{lon:.6})[highway=pedestrian][type=multipolygon];);\
+         (._;>;);out body;",
+        r = radius_m, lat = lat, lon = lon
     );
     eprintln!("fetching OSM via Overpass: {:.0} m around {:.5},{:.5} ...", radius_m, lat, lon);
     let mut resp = None;
@@ -66,6 +74,7 @@ fn fetch(lat: f64, lon: f64, radius_m: f64, out: &PathBuf, endpoint: &str) {
     // through `stream_extract` and only costs bytes on disk, not correctness.
     let mut nodes = Vec::new();
     let mut ways = Vec::new();
+    let mut relations = Vec::new();
     for el in body["elements"].as_array().cloned().unwrap_or_default() {
         match el["type"].as_str() {
             Some("node") => nodes.push(serde_json::json!({
@@ -78,10 +87,24 @@ fn fetch(lat: f64, lon: f64, radius_m: f64, out: &PathBuf, endpoint: &str) {
                 "nodes": el["nodes"],
                 "tags": el.get("tags").cloned().unwrap_or_else(|| serde_json::json!({})),
             })),
+            // S3/change H: carried through raw and unassembled — the
+            // engine's own loader is the only thing that ever chains
+            // `members` into a ring.
+            Some("relation") => relations.push(serde_json::json!({
+                "id": el["id"].as_i64().unwrap(),
+                "tags": el.get("tags").cloned().unwrap_or_else(|| serde_json::json!({})),
+                "members": el["members"].as_array().cloned().unwrap_or_default().iter().map(|m| {
+                    serde_json::json!({
+                        "type": m["type"].as_str().unwrap_or(""),
+                        "ref": m["ref"].as_i64().unwrap_or(0),
+                        "role": m["role"].as_str().unwrap_or(""),
+                    })
+                }).collect::<Vec<_>>(),
+            })),
             _ => {}
         }
     }
-    let (n_nodes, n_ways) = (nodes.len(), ways.len());
+    let (n_nodes, n_ways, n_rel) = (nodes.len(), ways.len(), relations.len());
     let ex = serde_json::json!({
         "source": endpoint,
         "timestamp": ts,
@@ -90,9 +113,10 @@ fn fetch(lat: f64, lon: f64, radius_m: f64, out: &PathBuf, endpoint: &str) {
         "fetch_radius_m": radius_m,
         "nodes": nodes,
         "ways": ways,
+        "relations": relations,
     });
     std::fs::write(out, serde_json::to_string(&ex).unwrap()).expect("write extract");
-    eprintln!("extract: {n_nodes} nodes, {n_ways} ways -> {}", out.display());
+    eprintln!("extract: {n_nodes} nodes, {n_ways} ways, {n_rel} relations -> {}", out.display());
 }
 
 fn urlencode(s: &str) -> String {

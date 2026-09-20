@@ -1,9 +1,10 @@
 //! Network graph built from shared OSM nodes only — spec §5.
 //! No planarization ever: two ways connect iff they share a node (R5.1).
 
-use crate::geo::{polyline_len, Pt, UtmZone};
-use crate::model::{Extract, GraphVariant, Params, RawWay};
+use crate::geo::{point_seg_dist, polyline_len, Pt, UtmZone};
+use crate::model::{Extract, GraphVariant, LogRow, Params, RawWay};
 use crate::osm::{self, Selection};
+use crate::squares;
 use std::collections::HashMap;
 
 #[derive(Clone, Debug)]
@@ -58,6 +59,22 @@ pub struct BuildStats {
     pub shadow_footways_excluded_len_m: f64,
     pub shadow_footways_excluded_ways: usize,
     pub epsg: u32,
+    /// S1-S3/R-AREA (pedestrian only) — see `squares::SquaresResult` and
+    /// `CleaningSummary`'s own copies of these same numbers, which
+    /// `run_study_on` fills in from here (the BuildStats-not-Net pattern:
+    /// this is per-build auxiliary data, `analyze.rs`'s `Net` fixture never
+    /// has to know it exists).
+    pub squares_found: usize,
+    pub squares_zero_entries: usize,
+    pub squares_sharing_an_edge: usize,
+    pub square_entries_joined: usize,
+    pub square_entries_unjoined: usize,
+    /// S3/change H: relations that failed to chain into one closed ring.
+    pub relations_unchainable: usize,
+    /// R-AREA log rows (`square_entry_joined` / `_unjoined` /
+    /// `relation_square_unchainable`) — appended onto the main cleaning log
+    /// by `run_study_on`, same as every other rule's rows.
+    pub square_log: Vec<LogRow>,
 }
 
 /// V1/V1b result: a piece survives only by clearing BOTH a length floor and
@@ -149,15 +166,6 @@ impl ShadowGrid {
         let near = samples.iter().filter(|&&p| self.nearest_same_level(p, level) <= r).count();
         near as f64 / samples.len() as f64
     }
-}
-
-fn point_seg_dist(p: Pt, a: Pt, b: Pt) -> f64 {
-    let (dx, dy) = (b.x - a.x, b.y - a.y);
-    if dx == 0.0 && dy == 0.0 {
-        return p.dist(&a);
-    }
-    let t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-    Pt { x: a.x + t * dx, y: a.y + t * dy }.dist(&p)
 }
 
 /// Points every `step` metres of arc length along `poly`, endpoints
@@ -271,11 +279,33 @@ impl Net {
     pub fn from_extract(ex: &Extract, params: &Params, zone: UtmZone) -> (Net, BuildStats) {
         let node_pos: HashMap<i64, Pt> =
             ex.nodes.iter().map(|n| (n.id, zone.project(n.lat, n.lon))).collect();
-        Net::from_ways(node_pos, params, zone, |cb| {
+        // S3/change H: flatten every multipolygon relation into one
+        // synthetic ring way, once, here — nothing downstream (Pass 0/1/2,
+        // any fetch tool) ever sees a relation, only the extra RawWay this
+        // produces.
+        let needed = squares::needed_member_way_ids(&ex.relations);
+        let way_nodes: HashMap<i64, Vec<i64>> = if needed.is_empty() {
+            HashMap::new()
+        } else {
+            ex.ways
+                .iter()
+                .filter(|w| needed.contains(&w.id))
+                .map(|w| (w.id, w.nodes.clone()))
+                .collect()
+        };
+        let (synthetic, rel_log, unchainable) =
+            squares::assemble_relations(&ex.relations, &way_nodes);
+        let (net, mut stats) = Net::from_ways(node_pos, params, zone, |cb| {
             for w in &ex.ways {
                 cb(w);
             }
-        })
+            for w in &synthetic {
+                cb(w);
+            }
+        });
+        stats.relations_unchainable = unchainable;
+        stats.square_log.extend(rel_log);
+        (net, stats)
     }
 
     /// Build from a file without ever holding its ways.
@@ -291,19 +321,47 @@ impl Net {
     ) -> Result<(Net, BuildStats, crate::model::ExtractMeta), String> {
         use crate::model::stream_extract;
         let mut node_pos: HashMap<i64, Pt> = HashMap::new();
+        let mut relations: Vec<crate::model::RawRelation> = Vec::new();
         let meta = stream_extract(
             path,
             |n| {
                 node_pos.insert(n.id, zone.project(n.lat, n.lon));
             },
             |_w| {},
+            |r| relations.push(r),
         )?;
+
+        // S3/change H: a second, cheap pass collects ONLY the member ways a
+        // candidate square relation actually needs (node-id lists, no
+        // coordinates) — everything else about relation assembly happens
+        // once, right here, before the graph builder ever runs.
+        let needed = squares::needed_member_way_ids(&relations);
+        let mut way_nodes: HashMap<i64, Vec<i64>> = HashMap::new();
+        if !needed.is_empty() {
+            stream_extract(
+                path,
+                |_n| {},
+                |w| {
+                    if needed.contains(&w.id) {
+                        way_nodes.insert(w.id, w.nodes.clone());
+                    }
+                },
+                |_r| {},
+            )?;
+        }
+        let (synthetic, rel_log, unchainable) = squares::assemble_relations(&relations, &way_nodes);
+
         let mut err: Option<String> = None;
-        let (net, stats) = Net::from_ways(node_pos, params, zone, |cb| {
-            if let Err(e) = stream_extract(path, |_n| {}, |w| cb(&w)) {
+        let (net, mut stats) = Net::from_ways(node_pos, params, zone, |cb| {
+            if let Err(e) = stream_extract(path, |_n| {}, |w| cb(&w), |_r| {}) {
                 err = Some(e);
             }
+            for w in &synthetic {
+                cb(w);
+            }
         });
+        stats.relations_unchainable = unchainable;
+        stats.square_log.extend(rel_log);
         match err {
             Some(e) => Err(e),
             None => Ok((net, stats, meta)),
@@ -374,6 +432,11 @@ impl Net {
         // the wider 15 m orphan search.
         let mut sidewalk_orphan_nodes: std::collections::HashSet<i64> = std::collections::HashSet::new();
         let mut shadow_excluded_way_ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
+        // S1-S3/R-AREA (pedestrian only): squares collected here, processed
+        // in Pass 3 below once the base network (verts+edges) exists — a
+        // square's entries and interior lines need real edge geometry,
+        // which does not exist until Pass 2 has built it.
+        let mut areas: Vec<squares::AreaWay> = Vec::new();
         let is_shadowed = |w: &RawWay| -> bool {
             if !shadow_active || w.tags.highway.as_deref() != Some("footway") {
                 return false;
@@ -420,6 +483,24 @@ impl Net {
                     other_excluded += 1;
                 }
                 Selection::ExcludedOther => other_excluded += 1,
+                Selection::Area => {
+                    // A ring node counts as a candidate "entry" the moment
+                    // ANY kept line touches it (S2's own definition) — even
+                    // as a plain pass-through point of a single street,
+                    // which on its own would never reach Pass 2's usual
+                    // usage>=2 threshold for becoming a vertex there. Bump
+                    // it here so that street's edge is split exactly at the
+                    // ring node instead of running straight through it as
+                    // one uninterrupted polyline point. The ring itself
+                    // never becomes an edge (Pass 2 never sees `Area`), so
+                    // this can only ever raise another way's own node to
+                    // vertex status, never fabricate one from the ring
+                    // alone (usage=1 stays under the >=2 threshold).
+                    for nid in &w.nodes[..w.nodes.len().saturating_sub(1)] {
+                        *usage.entry(*nid).or_insert(0) += 1;
+                    }
+                    areas.push(squares::AreaWay { id: w.id, ring: w.nodes.clone() });
+                }
             }
         });
 
@@ -494,6 +575,18 @@ impl Net {
 
         let mut net = Net { verts, edges, adj: Vec::new() };
         net.rebuild_adj();
+
+        // Pass 3 (S1-S3/R-AREA, pedestrian only): join a square's own
+        // unserved entrances now that real edge geometry exists to test
+        // against. Every new pass here is pedestrian-only, so the
+        // vehicular proof keeps holding untouched.
+        let mut square_log: Vec<LogRow> = Vec::new();
+        let sq = if params.variant == GraphVariant::Pedestrian {
+            squares::process_squares(&mut net, &node_pos, &vert_of, &areas, &mut square_log)
+        } else {
+            squares::SquaresResult::default()
+        };
+
         // Smaller components are NOT dropped here: endpoint healing (R6.4c)
         // must get its chance to weld digitisation gaps first. clean() ends
         // with finalize_topology, so analysis sees the pieces the variant keeps.
@@ -507,6 +600,13 @@ impl Net {
             shadow_footways_excluded_len_m: shadow_excluded_len,
             shadow_footways_excluded_ways: shadow_excluded_ways,
             epsg: zone.epsg(),
+            squares_found: sq.squares_found,
+            squares_zero_entries: sq.squares_zero_entries,
+            squares_sharing_an_edge: sq.squares_sharing_an_edge,
+            square_entries_joined: sq.entries_joined,
+            square_entries_unjoined: sq.entries_unjoined,
+            relations_unchainable: 0,
+            square_log,
         };
         (net, stats)
     }

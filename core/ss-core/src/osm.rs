@@ -38,6 +38,13 @@ pub enum Selection {
     /// `ExcludedSidewalk`, tracked and reported the same way.
     ExcludedShadowFootway,
     ExcludedOther,
+    /// S1-S3/R-AREA (pedestrian only): a square or plaza (`area=yes` on a
+    /// walkable class, or a relation flattened into one by change H). Never
+    /// returned for the vehicular variant — a square has no use as a
+    /// centreline for cars, so `classify_area` sends it straight to
+    /// `ExcludedOther` there. The builder gives it its own pass (`squares`
+    /// module); Pass 2 treats it like any other non-`Include` selection.
+    Area,
 }
 
 fn tag<'a>(tags: &'a Tags, k: &str) -> Option<&'a str> {
@@ -70,10 +77,10 @@ fn is_private_ped(tags: &Tags) -> bool {
 
 pub fn classify(way: &RawWay, params: &Params) -> Selection {
     let Some(hw) = tag(&way.tags, "highway") else { return Selection::ExcludedOther };
-    if tag(&way.tags, "area") == Some("yes") {
-        return Selection::ExcludedOther;
-    }
     let ped = params.variant == GraphVariant::Pedestrian;
+    if tag(&way.tags, "area") == Some("yes") {
+        return classify_area(way, params, ped, hw);
+    }
     // Fix 5: station and mall interiors stay out in v1, regardless of the
     // highway tag a mapper hung the indoor route on.
     if ped && (tag(&way.tags, "indoor") == Some("yes") || hw == "corridor") {
@@ -119,6 +126,33 @@ pub fn classify(way: &RawWay, params: &Params) -> Selection {
         return Selection::ExcludedPrivate;
     }
     Selection::Include
+}
+
+/// S1-S3/R-AREA: the walkable classes a square/plaza can be drawn on.
+/// Narrower than `INCLUDE_PED` on purpose — an `area=yes` polygon on, say,
+/// `residential` is a traffic island or a paved verge, not a square.
+const SQUARE_CLASSES: &[&str] = &["pedestrian", "footway"];
+
+/// S1-S3/R-AREA: an `area=yes` way (or change H's flattened relation ring)
+/// is a polygon, not a line — pedestrian-only (a vehicular network has no
+/// use for a square as a centreline). Fix 5 (indoor/corridor) and the same
+/// private rule (change: `is_private_ped`, so `include_private_roads`
+/// governs it exactly as the owner asked) apply exactly as they would to a
+/// line of the same class.
+fn classify_area(way: &RawWay, params: &Params, ped: bool, hw: &str) -> Selection {
+    if !ped || !SQUARE_CLASSES.contains(&hw) {
+        return Selection::ExcludedOther;
+    }
+    if tag(&way.tags, "indoor") == Some("yes") || hw == "corridor" {
+        return Selection::ExcludedOther;
+    }
+    if matches!(tag(&way.tags, "foot"), Some("no") | Some("private")) {
+        return Selection::ExcludedOther;
+    }
+    if is_private_ped(&way.tags) && !params.include_private_roads {
+        return Selection::ExcludedPrivate;
+    }
+    Selection::Area
 }
 
 pub fn is_oneway(tags: &Tags) -> bool {

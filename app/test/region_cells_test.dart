@@ -49,6 +49,7 @@ void main() {
     return RawTile(
       c['nodes'] as List<Map<String, dynamic>>,
       c['ways'] as List<Map<String, dynamic>>,
+      const [],
       '2026-09-01T00:00:00Z',
     );
   }
