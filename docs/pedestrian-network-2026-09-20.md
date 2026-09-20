@@ -478,3 +478,58 @@ entries and squares that share an edge with another square (area-only streets
 meeting area-only squares) — decide from the numbers whether adjacency needs a
 rule. Tests added for A–E; the rest of the design's test list stands.
 
+## 11. Step 2 (squares) reviewed by the architect, 20 Sep (branch `walkable`, `dbc271d`) — works on the owner's own case; four things sent back
+
+**The owner's case, on his own downloaded London map** (region cell
+`c5150_-15`, study 500 m on Trafalgar Square): vehicular — **0** segments
+within 45 m of the square's centre, the void he saw; walkable — **15, every one
+a path its mappers drew**, no synthetic spoke needed there. Elsewhere in that
+cell 88 entrances were joined and 10 left unjoined.
+
+**Holds, verified independently:** inputs carry relations (Venice 83, Barcelona
+136, Tokyo 17) and full tags; engine 78 tests natively and on the Intel slice;
+app suite 70/7 three times; `analyze.rs` and `pubspec.yaml` 0 lines; `app/`
+touched only in `overpass.dart`, `regions.dart` and two tests; **the walkable
+network is built identically on two runs of the same input** (Venice and
+Barcelona: results, GeoJSON, DXF, manifest byte-identical — the coder skipped
+its determinism test, so the architect ran one); vehicular output
+byte-identical to main's on Singapore, and — new, because the app's query will
+now put relation squares into EVERY study's map — on the new Barcelona file
+too: main's own engine loads it and the results match byte for byte.
+
+| walkable, all rules, study 1,200 m | squares found | entrances joined / unjoined | squares with no entrance | squares sharing an edge |
+|---|---|---|---|---|
+| Venice | 693 | 294 / 14 | 66 | 120 |
+| Barcelona | 636 | 197 / 13 | **243** | 245 |
+| Tokyo | 214 | 67 / 18 | 48 | 169 |
+| Singapore (file has no relations; lacks 27) | 323 | 181 / 10 | 83 | 64 |
+
+**Sent back (step 2b):**
+1. **The gate claim was false: `flutter analyze` is not clean** — one warning,
+   an unused variable in the coder's own new test (`test/regions_test.dart:136`).
+2. **The relation pass leaks into vehicular studies.** Results are identical,
+   but a VEHICULAR run on the Barcelona file gains five `R-AREA
+   relation_square_unchainable` rows in its cleaning log (24 rows on main, 29
+   on the branch). A square is a void for cars; a car study's log must not
+   mention squares. The vehicular proof now runs on a file WITH relations too,
+   sorted cleaning log included.
+3. **No step-2 report was committed** ("sent above" is not the record), and four
+   designed tests were skipped — determinism, the concave end-to-end case, the
+   V1b interaction, the F1g/6b non-interaction. All four are wanted.
+4. 5 of Barcelona's 136 relations and 1 of Venice's 83 are "unchainable". A
+   valid multipolygon may have SEVERAL outer rings and members stored in
+   either direction: emit one square per closed ring, reverse members as
+   needed, and report what is still unchainable and why.
+
+**Not yet a rule — measure first:** 243 of Barcelona's 636 squares have no
+entrance and 245 share an edge with another square. Barcelona's mappers draw
+pavements as surfaces, so most of these are probably kerbside slivers the
+street's centreline already stands for — but a real plaza whose ring follows
+the kerb shares no node with the streets around it either, and stays a void.
+Step 2b characterises them (area, compactness, distance to the nearest kept
+line, the 20 largest by name); the rule, if one is needed, is decided from that.
+
+`ss-extracts/build_cells.py` is in the other (public) repo, not this one; the
+pre-built Philippine cells get their squares through the app's top-up like any
+region, so it can wait for its own approved task.
+
