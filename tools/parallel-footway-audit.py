@@ -8,6 +8,14 @@
 # untagged-subtype footway runs within 15 m of a kept street for more than
 # 70% of its own length — the number that says how many untagged sidewalks
 # fix 1 cannot see. Read-only; prints one line per city.
+#
+# F1g exemptions (owner's ruling, 20 Sep) mirrored here exactly, so this
+# script and the engine's own rule (core/ss-core/src/graph.rs) measure the
+# same thing: a footway on a bridge/in a tunnel/on another layer is never a
+# street's sidewalk, and a street segment at a different level than the
+# footway never counts as "near" it either. Without this the two disagreed
+# by double digits on cities with real bridge/underpass footway stock
+# (Venice: 4.2 of 44.6 km of candidates are bridges over canals).
 import gzip, json, math, sys, collections
 
 PARALLEL_R_M = 15.0
@@ -19,6 +27,24 @@ VEH = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified",
        "residential", "living_street", "motorway_link", "trunk_link",
        "primary_link", "secondary_link", "tertiary_link"}
 SIDEWALK_LIKE = {"sidewalk", "crossing", "traffic_island", "access_aisle", "link"}
+
+
+def level_of(tags):
+    """Matches osm::level_of exactly: explicit layer wins; else bridge -> +1,
+    tunnel -> -1, ground 0."""
+    layer = tags.get("layer")
+    if layer is not None:
+        try:
+            return int(layer)
+        except ValueError:
+            pass
+    bridge = tags.get("bridge")
+    if bridge and bridge != "no":
+        return 1
+    tunnel = tags.get("tunnel")
+    if tunnel and tunnel != "no":
+        return -1
+    return 0
 
 
 def load(path):
@@ -86,7 +112,7 @@ def cell_of(p, cell=CELL_M):
 
 def build_street_grid(street_segs, cell=CELL_M, pad=PARALLEL_R_M):
     grid = collections.defaultdict(list)
-    for idx, (a, b) in enumerate(street_segs):
+    for idx, (a, b, _level) in enumerate(street_segs):
         x0, x1 = sorted((a[0], b[0]))
         y0, y1 = sorted((a[1], b[1]))
         cx0, cy0 = cell_of((x0 - pad, y0 - pad), cell)
@@ -97,13 +123,18 @@ def build_street_grid(street_segs, cell=CELL_M, pad=PARALLEL_R_M):
     return grid
 
 
-def nearest_street_dist(p, street_segs, grid, cell=CELL_M):
+def nearest_street_dist(p, street_segs, grid, level, cell=CELL_M):
+    """Nearest street distance, restricted to segments at the SAME level as
+    `level` — a different-level segment (an underpass, a viaduct) never
+    counts as near."""
     cx, cy = cell_of(p, cell)
     best = math.inf
     for dx in (-1, 0, 1):
         for dy in (-1, 0, 1):
             for idx in grid.get((cx + dx, cy + dy), ()):
-                a, b = street_segs[idx]
+                a, b, lvl = street_segs[idx]
+                if lvl != level:
+                    continue
                 d = point_seg_dist(p, a, b)
                 if d < best:
                     best = d
@@ -129,7 +160,8 @@ def audit(path):
             continue
         if hw in VEH or (hw == "service" and t.get("service") in (None, "alley")):
             pts = way_points(w, coords)
-            street_segs.extend(zip(pts, pts[1:]))
+            level = level_of(t)
+            street_segs.extend((a, b, level) for a, b in zip(pts, pts[1:]))
         elif hw == "footway":
             sub = t.get("footway")
             if sub in SIDEWALK_LIKE:
@@ -138,6 +170,8 @@ def audit(path):
                 continue
             if t.get("indoor") == "yes":
                 continue
+            if level_of(t) != 0:
+                continue  # exempt: the footway itself is a bridge/tunnel
             pts = way_points(w, coords)
             if len(pts) >= 2:
                 footways.append((w["id"], pts))
@@ -155,7 +189,7 @@ def audit(path):
             continue
         total_km += length / 1000.0
         samples = resample(pts, SAMPLE_STEP_M)
-        near = sum(1 for p in samples if nearest_street_dist(p, street_segs, grid) <= PARALLEL_R_M)
+        near = sum(1 for p in samples if nearest_street_dist(p, street_segs, grid, 0) <= PARALLEL_R_M)
         frac = near / len(samples) if samples else 0.0
         if frac > PARALLEL_FRAC:
             parallel_km += length / 1000.0

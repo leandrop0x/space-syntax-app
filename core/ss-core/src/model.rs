@@ -265,6 +265,14 @@ pub struct Params {
     /// within itself (Giudecca, Murano — a quarter of Venice). Vehicular
     /// R5.4 ignores this and keeps only the single largest piece, unchanged.
     pub min_piece_len_m: f64,
+    /// F1g (pedestrian only): a kept plain footway (no `footway=` subtype —
+    /// fix 1 already excludes the tagged ones) that runs within this many
+    /// metres of a kept motor street for more than `shadow_footway_frac` of
+    /// its own length is that street's sidewalk, tagged or not.
+    pub shadow_footway_r_m: f64,
+    pub shadow_footway_frac: f64,
+    /// On by default; the app exposes a per-study switch in step 3.
+    pub exclude_shadow_footways: bool,
     /// ORACLE RIG ONLY. Replace every segment's polyline with the straight line
     /// between its endpoints before analysis.
     ///
@@ -304,6 +312,9 @@ impl Default for Params {
             rn_cap_m: 20_000.0,
             include_private_roads: false,
             min_piece_len_m: 500.0,
+            shadow_footway_r_m: 15.0,
+            shadow_footway_frac: 0.70,
+            exclude_shadow_footways: true,
             oracle_straight: false,
             tulip_bins: 1024,
             ruleset_version: "1.0-draft".to_string(),
@@ -384,10 +395,16 @@ pub struct CleaningSummary {
     /// centreline already in the network.
     #[serde(default)]
     pub sidewalks_excluded_len_m: f64,
+    /// F1g (pedestrian only): km of untagged plain footway excluded because
+    /// it shadows a kept motor street — the sidewalks nobody tagged.
+    #[serde(default)]
+    pub shadow_footways_excluded_len_m: f64,
+    #[serde(default)]
+    pub shadow_footways_excluded_ways: usize,
     /// Fix 6b subset of `junctions_induced`: a dead end left on a node that
-    /// belonged to an excluded sidewalk/crossing, welded at 15 m instead of
-    /// the mode's normal induce radius — reconnecting what fix 1 orphaned,
-    /// not a fresh gap.
+    /// belonged to an excluded sidewalk/crossing (fix 1) or shadow footway
+    /// (F1g), welded at 15 m instead of the mode's normal induce radius —
+    /// reconnecting what those rules orphaned, not a fresh gap.
     #[serde(default)]
     pub sidewalk_orphans_welded: usize,
     pub private_excluded_share: f64,

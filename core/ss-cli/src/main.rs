@@ -173,6 +173,11 @@ fn main() {
             if args.contains_key("include-private") {
                 cfg.params.include_private_roads = true;
             }
+            // F1g: on by default (Params::default()); the matrix re-run needs
+            // an explicit off switch to compare against.
+            if args.contains_key("no-shadow-footways") {
+                cfg.params.exclude_shadow_footways = false;
+            }
             // Calibration overrides (spec §0.1: params are the only knobs).
             // Setting a threshold to 0 disables its rule.
             if args.contains_key("merge-twins") {
@@ -339,7 +344,7 @@ fn main() {
             );
         }
         _ => {
-            eprintln!("usage:\n  ss-cli fetch --lat L --lon L --radius-m R --out extract.json\n  ss-cli run --extract extract.json --lat L --lon L --study-m S [--radii 400,800,...] [--rn] [--straight] [--include-private] [--variant vehicular|pedestrian] [--render-radius 2000] --out dir");
+            eprintln!("usage:\n  ss-cli fetch --lat L --lon L --radius-m R --out extract.json\n  ss-cli run --extract extract.json --lat L --lon L --study-m S [--radii 400,800,...] [--rn] [--straight] [--include-private] [--variant vehicular|pedestrian] [--no-shadow-footways] [--render-radius 2000] --out dir");
             std::process::exit(2);
         }
     }

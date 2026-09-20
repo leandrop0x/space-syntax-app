@@ -31,6 +31,12 @@ pub enum Selection {
     /// separately so its length can be reported and its nodes remembered
     /// for fix 6b's orphan reconnection.
     ExcludedSidewalk,
+    /// F1g (pedestrian only): a plain, untagged footway the BUILDER found to
+    /// shadow a kept motor street geometrically — `classify()` never returns
+    /// this itself (it has no geometry to test); `graph.rs` downgrades an
+    /// `Include` footway to this after the fact. A sibling of
+    /// `ExcludedSidewalk`, tracked and reported the same way.
+    ExcludedShadowFootway,
     ExcludedOther,
 }
 
@@ -147,6 +153,17 @@ pub fn level_of(tags: &Tags) -> i8 {
         (_, Some(t)) if t != "no" => -1,
         _ => 0,
     }
+}
+
+/// F1g / `tools/walkable-audit.py`'s VEH set: the same list vehicular
+/// selection already uses, plus untyped/alley service. Exposed so the
+/// builder (`graph.rs`) can index "kept motor streets" for the shadow-
+/// footway check without duplicating the list — `classify()` itself stays
+/// geometry-free (the check needs the whole network's street geometry,
+/// which a single-way function never has).
+pub fn is_motor_street(tags: &Tags) -> bool {
+    let Some(hw) = tag(tags, "highway") else { return false };
+    INCLUDE.contains(&hw) || (hw == "service" && matches!(tag(tags, "service"), None | Some("alley")))
 }
 
 #[cfg(test)]

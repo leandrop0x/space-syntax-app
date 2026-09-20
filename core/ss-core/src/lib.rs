@@ -214,6 +214,8 @@ fn run_study_on(
     summary.private_excluded_share =
         if total > 0.0 { build.private_excluded_len_m / total } else { 0.0 };
     summary.sidewalks_excluded_len_m = build.sidewalks_excluded_len_m;
+    summary.shadow_footways_excluded_len_m = build.shadow_footways_excluded_len_m;
+    summary.shadow_footways_excluded_ways = build.shadow_footways_excluded_ways;
     // Rig only: adopt depthmapX's segment definition so a validation run
     // compares identical networks rather than two different models of one.
     if cfg.params.oracle_straight {
@@ -1136,5 +1138,185 @@ mod tests {
             vals(&res_without, rr_without),
             "Near's numbers must not move by a single bit whether or not Far is in the extract"
         );
+    }
+
+    fn f1g_cfg() -> Params {
+        // Fixtures here are a couple hundred metres end to end; V1's 500 m
+        // floor is not the rule under test.
+        Params { min_piece_len_m: 50.0, ..Params::for_variant(model::GraphVariant::Pedestrian) }
+    }
+
+    /// F1g: a footway that shadows a street it was never tagged as belonging
+    /// to is excluded exactly as fix 1 excludes tagged ones, and 6b
+    /// reconnects a real spur that only ever reached the network through it.
+    #[test]
+    fn f1g_shadow_footway_excluded_and_spur_reconnects() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        // Main: a motor street along y = 0.
+        let a = add_node(-100.0, 0.0, &mut nodes);
+        let b = add_node(100.0, 0.0, &mut nodes);
+        // Shadow: a plain footway (no subtype) running the same 160 m at a
+        // constant 5 m offset — well within 15 m for its entire length.
+        let s1 = add_node(-80.0, 5.0, &mut nodes);
+        let s2 = add_node(0.0, 5.0, &mut nodes);
+        let s3 = add_node(80.0, 5.0, &mut nodes);
+        // Spur: a real path that only ever reached the network via Shadow,
+        // aimed straight back at Main once Shadow is gone (5 m gap).
+        let sp = add_node(0.0, 25.0, &mut nodes);
+        let ways = vec![
+            RawWay { id: 1, nodes: vec![a, b], tags: tags(&[("highway", "residential"), ("name", "Main")]) },
+            RawWay { id: 2, nodes: vec![s1, s2, s3], tags: tags(&[("highway", "footway")]) },
+            RawWay { id: 3, nodes: vec![s2, sp], tags: tags(&[("highway", "footway"), ("name", "Spur")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 500.0,
+            nodes, ways,
+        };
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
+            params: f1g_cfg(),
+        };
+        let res = run_study(&ex, &cfg);
+        assert!(res.summary.shadow_footways_excluded_len_m > 150.0,
+            "Shadow's ~160 m must be excluded and reported: {} (log: {:?})",
+            res.summary.shadow_footways_excluded_len_m, res.log);
+        assert_eq!(res.summary.shadow_footways_excluded_ways, 1);
+        let names: std::collections::HashSet<_> = res.segs.iter().filter_map(|s| s.name.clone()).collect();
+        assert!(names.contains("Main"), "Main must survive: {names:?}");
+        assert!(names.contains("Spur"), "Spur must be welded back onto Main: {names:?}");
+        let orphan_weld = res.log.iter().find(|r| r.detail.starts_with("sidewalk_orphan"));
+        assert!(orphan_weld.is_some(), "the reconnection must be logged as an orphan weld: {:?}", res.log);
+    }
+
+    /// F1g: a footway that only ever CROSSES a street (near it for a small
+    /// fraction of its own length) is not its sidewalk and must be kept.
+    #[test]
+    fn f1g_footway_crossing_at_right_angles_kept() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(-100.0, 0.0, &mut nodes);
+        let b = add_node(100.0, 0.0, &mut nodes);
+        // Cross: perpendicular to Main, only within 15 m for 30 m of its 100 m.
+        let c1 = add_node(10.0, -50.0, &mut nodes);
+        let c2 = add_node(10.0, 50.0, &mut nodes);
+        let ways = vec![
+            RawWay { id: 1, nodes: vec![a, b], tags: tags(&[("highway", "residential"), ("name", "Main")]) },
+            RawWay { id: 2, nodes: vec![c1, c2], tags: tags(&[("highway", "footway"), ("name", "Cross")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 500.0,
+            nodes, ways,
+        };
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
+            params: f1g_cfg(),
+        };
+        let res = run_study(&ex, &cfg);
+        assert_eq!(res.summary.shadow_footways_excluded_ways, 0, "log: {:?}", res.log);
+        let names: std::collections::HashSet<_> = res.segs.iter().filter_map(|s| s.name.clone()).collect();
+        assert!(names.contains("Cross"), "a mere crossing must be kept: {names:?}");
+    }
+
+    /// F1g: a footway on a bridge is exempt regardless of how close it runs
+    /// to a street below — it is never that street's sidewalk.
+    #[test]
+    fn f1g_footway_on_a_bridge_kept() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(-100.0, 0.0, &mut nodes);
+        let b = add_node(100.0, 0.0, &mut nodes);
+        // Bridge: geometrically identical to Shadow above (would otherwise
+        // be excluded), but tagged bridge=yes.
+        let br1 = add_node(-80.0, 5.0, &mut nodes);
+        let br2 = add_node(80.0, 5.0, &mut nodes);
+        let ways = vec![
+            RawWay { id: 1, nodes: vec![a, b], tags: tags(&[("highway", "residential"), ("name", "Main")]) },
+            RawWay { id: 2, nodes: vec![br1, br2], tags: tags(&[("highway", "footway"), ("name", "Bridge"), ("bridge", "yes")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 500.0,
+            nodes, ways,
+        };
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
+            params: f1g_cfg(),
+        };
+        let res = run_study(&ex, &cfg);
+        assert_eq!(res.summary.shadow_footways_excluded_ways, 0, "log: {:?}", res.log);
+        let names: std::collections::HashSet<_> = res.segs.iter().filter_map(|s| s.name.clone()).collect();
+        assert!(names.contains("Bridge"), "a footbridge must be exempt: {names:?}");
+    }
+
+    /// F1g: a footway beside a PEDESTRIAN street is kept — only MOTOR
+    /// streets (the VEH set + untyped/alley service) can be shadowed.
+    #[test]
+    fn f1g_footway_beside_pedestrian_street_kept() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let p1 = add_node(-80.0, 100.0, &mut nodes);
+        let p2 = add_node(80.0, 100.0, &mut nodes);
+        let f1 = add_node(-80.0, 105.0, &mut nodes);
+        let f2 = add_node(80.0, 105.0, &mut nodes);
+        let ways = vec![
+            RawWay { id: 1, nodes: vec![p1, p2], tags: tags(&[("highway", "pedestrian"), ("name", "PedStreet")]) },
+            RawWay { id: 2, nodes: vec![f1, f2], tags: tags(&[("highway", "footway"), ("name", "NearPed")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 500.0,
+            nodes, ways,
+        };
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
+            params: f1g_cfg(),
+        };
+        let res = run_study(&ex, &cfg);
+        assert_eq!(res.summary.shadow_footways_excluded_ways, 0, "log: {:?}", res.log);
+        let names: std::collections::HashSet<_> = res.segs.iter().filter_map(|s| s.name.clone()).collect();
+        assert!(names.contains("NearPed"), "a footway beside a pedestrian street must be kept: {names:?}");
     }
 }

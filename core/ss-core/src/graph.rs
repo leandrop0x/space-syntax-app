@@ -2,7 +2,7 @@
 //! No planarization ever: two ways connect iff they share a node (R5.1).
 
 use crate::geo::{polyline_len, Pt, UtmZone};
-use crate::model::{Extract, Params, RawWay};
+use crate::model::{Extract, GraphVariant, Params, RawWay};
 use crate::osm::{self, Selection};
 use std::collections::HashMap;
 
@@ -53,6 +53,10 @@ pub struct BuildStats {
     /// `BuildStats` rather than `Net` itself so `analyze.rs`'s own `Net`
     /// fixture (spec: 0 lines touched, ever) never has to know it exists.
     pub sidewalk_orphan_verts: std::collections::HashSet<usize>,
+    /// F1g (pedestrian only): km / way count of untagged plain footway
+    /// excluded because it shadows a kept motor street.
+    pub shadow_footways_excluded_len_m: f64,
+    pub shadow_footways_excluded_ways: usize,
     pub epsg: u32,
 }
 
@@ -65,6 +69,124 @@ pub struct PieceKeepResult {
     pub dropped_short_len_m: f64,
     pub dropped_outside_study: usize,
     pub dropped_outside_study_len_m: f64,
+}
+
+/// F1g: a spatial index of kept motor-street segments, level-aware, built
+/// once before footways are classified (`classify()` itself stays
+/// geometry-free — it never sees this). Mirrors
+/// `tools/parallel-footway-audit.py`'s method exactly (5 m resampling, same
+/// radius/fraction thresholds) so the engine and the audit script agree.
+struct ShadowGrid {
+    cell: f64,
+    segs: HashMap<(i64, i64), Vec<usize>>,
+    all: Vec<(Pt, Pt, i8)>,
+}
+
+/// The audit script's own sample spacing (`SAMPLE_STEP_M`); not a `Params`
+/// field — the brief names only the radius, fraction and on/off switch.
+const SHADOW_SAMPLE_STEP_M: f64 = 5.0;
+
+impl ShadowGrid {
+    fn new(cell: f64) -> Self {
+        ShadowGrid { cell, segs: HashMap::new(), all: Vec::new() }
+    }
+
+    fn cell_of(&self, p: Pt) -> (i64, i64) {
+        ((p.x / self.cell).floor() as i64, (p.y / self.cell).floor() as i64)
+    }
+
+    fn add_polyline(&mut self, pts: &[Pt], level: i8, pad: f64) {
+        for w in pts.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let idx = self.all.len();
+            self.all.push((a, b, level));
+            let (x0, x1) = (a.x.min(b.x) - pad, a.x.max(b.x) + pad);
+            let (y0, y1) = (a.y.min(b.y) - pad, a.y.max(b.y) + pad);
+            let (cx0, cy0) = self.cell_of(Pt { x: x0, y: y0 });
+            let (cx1, cy1) = self.cell_of(Pt { x: x1, y: y1 });
+            for cx in cx0..=cx1 {
+                for cy in cy0..=cy1 {
+                    self.segs.entry((cx, cy)).or_default().push(idx);
+                }
+            }
+        }
+    }
+
+    /// Nearest kept-street distance to `p`, restricted to segments at the
+    /// SAME level as `level` — "a layer different from the street's" is
+    /// exempt, so a different-level segment simply never counts as near.
+    fn nearest_same_level(&self, p: Pt, level: i8) -> f64 {
+        let (cx, cy) = self.cell_of(p);
+        let mut best = f64::MAX;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                let Some(idxs) = self.segs.get(&(cx + dx, cy + dy)) else { continue };
+                for &i in idxs {
+                    let (a, b, lvl) = self.all[i];
+                    if lvl != level {
+                        continue;
+                    }
+                    let d = point_seg_dist(p, a, b);
+                    if d < best {
+                        best = d;
+                        if best <= 0.0 {
+                            return best;
+                        }
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// Fraction of `poly` (resampled every `SHADOW_SAMPLE_STEP_M`) within
+    /// `r` of a same-level kept street.
+    fn shadow_fraction(&self, poly: &[Pt], level: i8, r: f64) -> f64 {
+        let samples = resample(poly, SHADOW_SAMPLE_STEP_M);
+        if samples.is_empty() {
+            return 0.0;
+        }
+        let near = samples.iter().filter(|&&p| self.nearest_same_level(p, level) <= r).count();
+        near as f64 / samples.len() as f64
+    }
+}
+
+fn point_seg_dist(p: Pt, a: Pt, b: Pt) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    if dx == 0.0 && dy == 0.0 {
+        return p.dist(&a);
+    }
+    let t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    Pt { x: a.x + t * dx, y: a.y + t * dy }.dist(&p)
+}
+
+/// Points every `step` metres of arc length along `poly`, endpoints
+/// included — matches `tools/parallel-footway-audit.py`'s own `resample`.
+fn resample(poly: &[Pt], step: f64) -> Vec<Pt> {
+    if poly.len() < 2 {
+        return poly.to_vec();
+    }
+    let mut out = vec![poly[0]];
+    let mut acc = 0.0;
+    let mut target = step;
+    for w in poly.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let seg_len = a.dist(&b);
+        if seg_len == 0.0 {
+            continue;
+        }
+        while acc + seg_len >= target {
+            let t = (target - acc) / seg_len;
+            out.push(Pt { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+            target += step;
+        }
+        acc += seg_len;
+    }
+    let last = *poly.last().unwrap();
+    if out.last().unwrap().dist(&last) > 1e-6 {
+        out.push(last);
+    }
+    out
 }
 
 impl Net {
@@ -189,42 +311,110 @@ impl Net {
     }
 
     /// The shared builder. `ways` is called once per pass and must present the
-    /// same ways each time; it is invoked twice, because deciding where to cut
-    /// a way into edges needs the whole network's node-sharing counts first.
+    /// same ways each time. Up to three passes: F1g's street index
+    /// (pedestrian only — needs the whole network's kept-street geometry
+    /// before a footway's fate can be decided, which is why this lives here
+    /// and not in `classify()`), then the usual two (node-sharing counts,
+    /// then edges).
     fn from_ways(
         node_pos: HashMap<i64, Pt>,
         params: &Params,
         zone: UtmZone,
         mut ways: impl FnMut(&mut dyn FnMut(&RawWay)),
     ) -> (Net, BuildStats) {
-        // Pass 1: classify ways, count node usage across included ways.
+        // Pass 0 (F1g, pedestrian only): index motor-street segments by
+        // level. `classify()` stays geometry-free; this is purely an extra
+        // builder pass reading the same ways again.
+        //
+        // "Kept motor street" is a tag-class test only (`is_motor_street`,
+        // spec: "the audit script's VEH set + untyped/alley service") — NOT
+        // gated on this pedestrian build's own `classify()` decision for the
+        // street. A private gated-community street or a `foot=no` trunk road
+        // still has a physical roadway; a footway running alongside it is
+        // still that road's sidewalk whether or not THIS study chose to
+        // include the road itself. Gating on `classify()` here undercounted
+        // every city's shadow footways well outside the brief's 2% agreement
+        // band with `tools/parallel-footway-audit.py` (which has no such
+        // gate either) until this was found and fixed.
+        let shadow_active =
+            params.variant == GraphVariant::Pedestrian && params.exclude_shadow_footways;
+        let mut street_grid = ShadowGrid::new(50.0f64.max(params.shadow_footway_r_m));
+        if shadow_active {
+            ways(&mut |w: &RawWay| {
+                if w.tags.area.as_deref() == Some("yes") || !osm::is_motor_street(&w.tags) {
+                    return;
+                }
+                let pts: Vec<Pt> =
+                    w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+                street_grid.add_polyline(&pts, osm::level_of(&w.tags), params.shadow_footway_r_m);
+            });
+        }
+
+        // Pass 1: classify ways, count node usage across included ways. F1g
+        // downgrades a footway `classify()` included to
+        // `ExcludedShadowFootway` when it shadows a kept street it was never
+        // tagged as belonging to; the geometric check runs once here and the
+        // decision is reused by way id in Pass 2 (it is not free to repeat
+        // on a 20 km fetch).
         let mut usage: HashMap<i64, u32> = HashMap::new();
         let mut private_len = 0.0;
         let mut included_len = 0.0;
         let mut other_excluded = 0usize;
         let mut sidewalk_excluded_len = 0.0;
-        // Fix 6b: nodes that belonged to an excluded sidewalk/crossing, so a
-        // kept dead end left there can get the wider 15 m orphan search.
+        let mut shadow_excluded_len = 0.0;
+        let mut shadow_excluded_ways = 0usize;
+        // Fix 6b: nodes that belonged to an excluded sidewalk/crossing (fix
+        // 1) or shadow footway (F1g), so a kept dead end left there can get
+        // the wider 15 m orphan search.
         let mut sidewalk_orphan_nodes: std::collections::HashSet<i64> = std::collections::HashSet::new();
-        ways(&mut |w: &RawWay| match osm::classify(w, params) {
-            Selection::Include => {
-                for nid in &w.nodes {
-                    *usage.entry(*nid).or_insert(0) += 1;
+        let mut shadow_excluded_way_ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
+        let is_shadowed = |w: &RawWay| -> bool {
+            if !shadow_active || w.tags.highway.as_deref() != Some("footway") {
+                return false;
+            }
+            if osm::level_of(&w.tags) != 0 {
+                return false; // exempt: the footway itself is a bridge/tunnel
+            }
+            let pts: Vec<Pt> = w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+            if pts.len() < 2 {
+                return false;
+            }
+            street_grid.shadow_fraction(&pts, 0, params.shadow_footway_r_m) > params.shadow_footway_frac
+        };
+        ways(&mut |w: &RawWay| {
+            let mut sel = osm::classify(w, params);
+            if sel == Selection::Include && is_shadowed(w) {
+                sel = Selection::ExcludedShadowFootway;
+                shadow_excluded_way_ids.insert(w.id);
+            }
+            match sel {
+                Selection::Include => {
+                    for nid in &w.nodes {
+                        *usage.entry(*nid).or_insert(0) += 1;
+                    }
                 }
+                Selection::ExcludedPrivate => {
+                    let pts: Vec<Pt> =
+                        w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+                    private_len += polyline_len(&pts);
+                }
+                Selection::ExcludedSidewalk => {
+                    let pts: Vec<Pt> =
+                        w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+                    sidewalk_excluded_len += polyline_len(&pts);
+                    sidewalk_orphan_nodes.extend(w.nodes.iter().copied());
+                    other_excluded += 1;
+                }
+                Selection::ExcludedShadowFootway => {
+                    let pts: Vec<Pt> =
+                        w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+                    shadow_excluded_len += polyline_len(&pts);
+                    shadow_excluded_ways += 1;
+                    sidewalk_orphan_nodes.extend(w.nodes.iter().copied());
+                    other_excluded += 1;
+                }
+                Selection::ExcludedOther => other_excluded += 1,
             }
-            Selection::ExcludedPrivate => {
-                let pts: Vec<Pt> =
-                    w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
-                private_len += polyline_len(&pts);
-            }
-            Selection::ExcludedSidewalk => {
-                let pts: Vec<Pt> =
-                    w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
-                sidewalk_excluded_len += polyline_len(&pts);
-                sidewalk_orphan_nodes.extend(w.nodes.iter().copied());
-                other_excluded += 1;
-            }
-            Selection::ExcludedOther => other_excluded += 1,
         });
 
         // Pass 2: vertices = shared nodes (usage >= 2) or way endpoints; edges =
@@ -234,7 +424,12 @@ impl Net {
         let mut edges: Vec<Edge> = Vec::new();
         let mut orphan_verts: std::collections::HashSet<usize> = std::collections::HashSet::new();
         ways(&mut |w: &RawWay| {
-            if osm::classify(w, params) != Selection::Include {
+            let sel = if shadow_excluded_way_ids.contains(&w.id) {
+                Selection::ExcludedShadowFootway
+            } else {
+                osm::classify(w, params)
+            };
+            if sel != Selection::Include {
                 return;
             }
             let mut nodes = w.nodes.clone();
@@ -303,6 +498,8 @@ impl Net {
             components_dropped: 0,
             sidewalks_excluded_len_m: sidewalk_excluded_len,
             sidewalk_orphan_verts: orphan_verts,
+            shadow_footways_excluded_len_m: shadow_excluded_len,
+            shadow_footways_excluded_ways: shadow_excluded_ways,
             epsg: zone.epsg(),
         };
         (net, stats)
