@@ -118,6 +118,18 @@ already in hand.
   JPEG/PNG sheets, partial-region cover (P19), exact add-radii and move-pin,
   the atlas scale bar in ground metres, the profile fix, the sidecar race.
 
+### Second coder window (from 20 Sep): the walkable network, P21
+
+`local_4a18d591-3114-462f-a319-58603fd77d7e` ("Walkable network punchlist P21", Sonnet) works ONLY in the
+worktree `~/dev/ssa-walkable` on branch `walkable` (data in `~/dev/ssa-walkable-data/`), step-gated by
+`docs/pedestrian-network-2026-09-20.md`; it never merges — the architect reviews, the owner approves.
+**Last reviewed: `952fe4f` (step 0, accepted).** Its report matched the disk on every number checked
+(in-study counts, the Venice table, the Singapore copy's hash), gate green in the worktree (42 + 42 on the
+Intel slice, 67/7 three times, analyzer clean), only `core/ss-cli` + docs touched, `analyze.rs` 0 lines.
+Watch script: scratchpad `watch_walkable.py` pattern — poll the branch for the step's deliverable, the
+worktree for `analyze.rs`/pubspec changes, the transcript for forbidden commands and for the old password
+value, and exit on done / breach / 12-minute stall; run it with Bash `run_in_background` (no 30-minute cap).
+
 ## 5. Open, in rough order
 
 1. **§8 measurement on the owner's iPhone and iPad** (TestFlight 38) — legs

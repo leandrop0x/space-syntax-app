@@ -92,6 +92,17 @@ Six selection fixes, **all in the pedestrian branch only**:
    `snap_heal_r_m` 5 → 2 in this mode. Twelve metres was sized for a side
    street stopping short of a wide road; in Venice it welds a dead-end calle to
    the fondamenta across a 10 m canal — a bridge that does not exist.
+   *Measured in step 0 (§5):* going from 12 m to 3 m removes 65–80% of the
+   automatic welds and strands at most 0.7% more edges in any of the four
+   cities — so 3 m stands. **But that was measured with sidewalks still in.**
+   **6b — reconnect what fix 1 orphans.** A path that ended on a sidewalk or a
+   crossing loses its only connection when that line is excluded, 4–12 m short
+   of the street it served. The builder keeps the set of nodes that belonged to
+   an excluded sidewalk/crossing/island way; a kept dead end on one of those
+   nodes is welded by the EXISTING R5.2 code (same bearing guard, same level
+   check) with a radius of 15 m instead of 3 — a per-node radius, no new
+   geometry. Logged as `R5.2` with `detail` `sidewalk_orphan gap_m=…` so the
+   cleanup map and the log tell the two kinds of weld apart.
 
 **Squares are through spaces — owner's ruling, 20 Sep** (*"plazas and squares
 should have their paths kept - trafalgar square appears as a void but in
@@ -191,3 +202,42 @@ confirm the depthmapX match holds on this kind of network.
 region top-up (2 days). 3. App plumbing, id suffix, re-run entry, tests (1.5 days).
 4. Estimator factor, user guide ("Which network?"), punchlist, HANDOFF, PDFs
 (half a day). Then a change summary for build 40.
+
+## 5. Step 0 came back — reviewed by the architect, 20 Sep (branch `walkable`, `952fe4f`)
+
+Full tables: `docs/walkable-step0-2026-09.md` on the branch. Every number below
+was re-derived by the architect from the coder's own extracts and run outputs
+and matched exactly. Pedestrian selection **as the engine stands today**, study
+1,200 m, radii 400/800:
+
+| city | in-study segments: vehicular → walkable | welds at 12 m → 3 m (walkable) | edges stranded at 12 m → 3 m | squares: areas / relations |
+|---|---|---|---|---|
+| Venice | 13 → 4,911 (378×) | 197 → 39 | 79 → 112 | 614 / 83 |
+| Barcelona, Ciutat Vella | 953 → 7,088 (7.4×) | 417 → 148 | 125 → 162 | 483 / 136 |
+| Tokyo, Shibuya | 2,061 → 5,266 (2.6×) | 361 → 94 | 77 → 97 | 189 / 17 |
+| Singapore | 1,067 → 2,504 (2.3×) | 4,672 → 851 | 5,208 → 6,615 | 312 / 27 |
+
+Venice is 190 km of `highway=pedestrian` lines, 48 km of footways and 1,135
+flights of steps (the bridges) against 18 km a car can use — the vehicular
+study of Venice describes a car park. **Added to step 1 by this review:**
+
+- **6b above** (sidewalk orphans), and the four-city matrix re-run AFTER the
+  six fixes — segments, welds by kind, stranded edges AND stranded length.
+- `keep_largest_component()` (`graph.rs:289`) reports the LENGTH it drops
+  (`components_dropped_length_m` in the cleaning summary), as every other rule
+  already does — the coder's finding; the owner needs km, not an edge count.
+- `export.rs:284` writes `"graph_variant": "vehicular"` whatever ran — the
+  coder's finding. Take it from the params. (The vehicular byte-identity proof
+  still holds: for a vehicular run the string is unchanged.)
+- Known limit, for the guide: a sidewalk beside a road that is NOT in the
+  walkable network (a motorway, a `foot=no` trunk) is dropped with the rest,
+  although it is the only walkable line there. Count them in the matrix
+  (sidewalk km within 25 m of an excluded road); decide from the number.
+
+**Step 4's estimator cannot be one factor** — the ratio runs from 2.3× to 378×.
+When the pin's map is already on disk (a region, or a cached extract), COUNT:
+kept-way length in the fetch box ÷ the mean segment length the engine produces
+(measure it in the step-1 matrix, per network). Only with no map on disk, fall
+back to the vehicular guess × 3 and say plainly that a historic core can be far
+more. The real count is known after Load either way; the verdict must refresh then.
+
