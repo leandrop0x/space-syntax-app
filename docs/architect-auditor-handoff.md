@@ -72,8 +72,7 @@
 >
 > **Owner's rulings on the walkable network (do not re-ask):** two networks per study, not a tick; ferries, vaporetti
 > and traghetti out ("not distinctly spatial affordances"); squares are through spaces; shadow footways (F1g) and opening
-> void squares (S4) approved; islands kept when they touch the study. **Open with him:** build 39 go/no-go after its
-> change summary; when to cut a fresh Android upload key; G2 Developer ID before 1 Feb 2027; backups for the mini;
+> void squares (S4) approved; islands kept when they touch the study. **Open with him:** (build 39 go/no-go is CLOSED — the owner consolidated everything into build 40 on 20 Sep; there is no 39) when to cut a fresh Android upload key; G2 Developer ID before 1 Feb 2027; backups for the mini;
 > the licence letter; the merge of `walkable` and build 40 — only after step 4 and your final review.
 
 **For the next session that takes the architect / auditor / reviewer seat.**
@@ -279,3 +278,34 @@ memory file `ref-spacesyntaxapp-links`. Check a build with
 **Android.** Nothing shipped. The toolchain now exists on the mini; a Play
 build still needs the upload key on the building machine, and the owner means
 to make a fresh upload key before the first Play upload.
+
+## 8. Build 40 — step-by-step verification by this seat (21 September 2026)
+
+The build window is **"SS Coder"** `local_39fbfdac-4453-4c9a-87d2-aa72e34f3de6`
+(Sonnet 5, effort max), opened 21 Sep ~04:58 local. The two earlier coder
+windows are archived; the walkable coder's work ended at `e86daf3`.
+
+**Step 1 (merge, bump) — VERIFIED on disk, 05:5x.** `main` and `origin/main`
+both at `95ae2cf`; merge commit `a40fdac` brought `origin/walkable` in and
+carried this seat's six unpushed review commits with it; tree clean.
+`app/pubspec.yaml` = **1.0.0+40**. Nine `no_mangle` FFI symbols. **`analyze.rs`
+is 0 lines not only against pre-merge `main` but against `5a40d08`, the build-38
+commit itself** — the analysis code that ships in 40 is the same code that is on
+TestFlight today. `main` differs from the walkable tip only by the pubspec bump
+and this seat's own docs and `tools/architect/` — no code drift in the merge.
+Gate re-run on the MERGED tree (not the worktree): 94 engine tests natively and
+94 on the Intel slice, analyzer clean, app suite 106/7 three runs of three.
+**Vehicular byte-identity re-proved against the merged engine** using a copy of
+the 18 September pre-walkable `ss-cli` preserved in the scratchpad BEFORE the
+gate rebuilt that tree (the tree's own reference binary would otherwise have
+been overwritten — `feedback-never-overwrite-validated-artifact`): Singapore and
+Barcelona-with-relations, results/GeoJSON/DXF/summary identical, sorted cleaning
+logs identical. *A first run of that comparison reported DIFFER; the cause was
+this seat's own shell quoting, not the code — checked before reporting.*
+
+The coder's two flags, answered: the missing change summary was its own mistyped
+path (the file is on `main`, `git ls-files` confirms); and bumping the version in
+step 1 rather than "at build time" is correct — what that checklist line guards
+against is bumping BEFORE the owner approves, which is no longer the case. It
+was also right to leave historical "build 39" wording (dated log headings, a
+punchlist DONE title) alone rather than rewrite reviewed history.
