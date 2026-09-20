@@ -193,11 +193,9 @@ automatically.
       update notice's own text lives in the Mac binary and not the iOS one.
 - [ ] Click-through on a real device, both networks, at least one study per
       platform you ship
-- [ ] **Your review of this revised summary and the go-ahead to cut the
-      build.** Your earlier approval was for the walkable-network version of
-      this document; the update notice (P22), and the two fixes to it below,
-      were designed and built after that approval, so none of it has been
-      approved yet — this line stays open until you look at all of it.
+- [x] **Your review of this revised summary and the go-ahead to cut the
+      build — approved 21 September**, covering the walkable network, the
+      update notice, and both fixes to it.
 
 ## Known limits, going in with eyes open
 
