@@ -421,3 +421,60 @@ definition; expect about 1.6 / 23.0 / 30.7 / 2,730 km. A test: a footway
 beside an `access=no` road is KEPT, and beside the same road without the
 restriction is excluded.
 
+## 10. Step 1d accepted; the squares design reviewed — approved with changes (architect, 20 Sep, branch `walkable`, `894b7c1`)
+
+**Step 1d holds:** the street index is now `classify() == Include &&
+is_motor_street` (`graph.rs:350`); engine shadow lengths 1.6 / 22.5 / 30.0 /
+2,697 km against the architect's independent 1.6 / 23.0 / 30.7 / 2,730; gate
+green in the worktree (59 engine tests natively and on the Intel slice,
+analyzer clean, 67/7 three times); `analyze.rs` and `app/` 0 lines; vehicular
+output byte-identical to main's. With every rule on, in-study walkable
+segments are Venice 4,763, Barcelona 2,546, Tokyo 2,541, Singapore 1,269.
+
+**The design (`docs/walkable-step2-design-2026-09.md` on the branch) is sound
+in shape. Six changes before any code:**
+
+- **A — the id scheme is wrong arithmetic.** "−(the already-negative relation
+  id) … stays negative" — it does not: −(−R) = +R, a positive number in real
+  OSM way-id space; and a relation ring −R collides with the spokes of a
+  way-square whose id happens to be R. Disjoint spaces, all negative: relation
+  ring −(10¹² + R); spokes of way-square W −(2·10¹² + W); spokes of
+  relation-square R −(3·10¹² + R). Shared across a square's spokes (the
+  coder's question: yes, shared — "these belong to square X" is what a GIS
+  user wants to select by); a test asserts no synthetic id is positive.
+- **B — one spoke per touching line, not per ring node.** A street that runs
+  along a square's side shares several consecutive ring nodes; a spoke from
+  each is a fan of slivers into the centre, and slivers are angular noise.
+  Group entry nodes by the kept way that makes them entries and by contiguity
+  along the ring; keep ONE per group — the node nearest the target. Entries
+  within 5 m of each other along the ring are one entry.
+- **C — "interior" means inside.** A kept line between two ring nodes that
+  runs ALONG the boundary is not interior. A line is interior only if the
+  midpoint of at least one of its segments is strictly inside (≥ 0.5 m from
+  the ring).
+- **D — a spoke must stay in its square.** Sample it (quarter points); if any
+  sample is outside the ring, try the next-nearest interior node (up to
+  three), else skip and log `square_entry_unjoined`. Holes (fountains) are
+  ignored in v1.
+- **E — a better fallback than a ring node** (the brief's own rule, withdrawn):
+  when the centroid is outside, take the midpoint of the widest inside
+  interval of the horizontal line through the ring's bbox centre — strictly
+  interior by construction. A ring node only as a last resort.
+- **H — flatten relations ONCE, in the engine, not three times at fetch.** The
+  design needs ring assembly in Rust (`ss-cli`), Dart (two call sites) and
+  Python (`build_cells.py`) — three implementations of one algorithm. Instead
+  the extract format gains an OPTIONAL `relations` array, raw as Overpass
+  returns it; the app, `ss-cli fetch` and `build_cells.py` only change the
+  query and carry relations (and their member ways) through, de-duplicated by
+  id like ways; the engine's loader assembles rings in one place, with the
+  tests. No geometry code in Dart or Python. The top-up appends raw relations
+  and their members to cells the same way. (This supersedes the brief's
+  "flatten at fetch".)
+
+Also: a private square (`access=private`) follows *Include private roads* and
+an indoor one follows fix 5; every new pass is pedestrian-only, so the
+vehicular proof keeps holding; the step-2 report counts squares with ZERO
+entries and squares that share an edge with another square (area-only streets
+meeting area-only squares) — decide from the numbers whether adjacency needs a
+rule. Tests added for A–E; the rest of the design's test list stands.
+
