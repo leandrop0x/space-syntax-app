@@ -5,25 +5,34 @@
 // Rendering is custom-painted vector at every zoom.
 
 import 'dart:io';
+
 import '../paths.dart';
+
 import 'dart:math' as math;
+
 import '../atlas_pdf.dart';
 import '../atlas_options.dart';
 import '../export_share.dart';
 import '../share_anchor.dart';
-import '../pipeline.dart' show studyIdOf;
+import '../pipeline.dart' show studyIdOf, StudyParams, prepareRouting;
 import '../study_store.dart' show exportLabel, readStudyMeta;
 import '../frames.dart';
 import '../sheet.dart';
 import '../study_names.dart' show NamedLine, suggestStudyName;
 import '../rerun.dart';
+import '../move_pin.dart';
 import 'pin_screen.dart' show PinScreen;
+
 import 'dart:typed_data';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart';
+
 import 'dart:convert';
+
 import 'package:wakelock_plus/wakelock_plus.dart';
+
 import '../engine.dart' as engine;
 import '../mercator.dart' as merc;
 import '../models.dart';
@@ -51,9 +60,11 @@ const _wideBreakpoint = 700.0;
 
 class ResultsScreen extends StatefulWidget {
   final StudyResults results;
+
   /// the pin's coordinates, shown under the name: they are the
   /// reproducibility key
   final String place;
+
   /// what the analyst calls this study (P11); null or empty when unnamed
   final String? studyName;
   final List<Map<String, double>> gates;
@@ -62,7 +73,10 @@ class ResultsScreen extends StatefulWidget {
   /// everything. Null when there is nowhere to write the result back to
   /// (e.g. a read-only preview) — the sheet button does not appear then.
   final Future<StudyResults> Function(
-      RerunRequest req, void Function(int done, int total) onProgress)? onReRun;
+    RerunRequest req,
+    void Function(int done, int total) onProgress,
+  )?
+  onReRun;
 
   /// §2's Move pin: a full re-run over a new map, inheriting this study's
   /// name, radii, settings, gates and edits into a new linked study. Null
@@ -81,17 +95,18 @@ class ResultsScreen extends StatefulWidget {
   /// Study radius in metres — draws the broken white circle that marks the
   /// edge of the effective analysis area (Rmax inside the 2xRmax fetch).
   final double? studyM;
-  const ResultsScreen(
-      {super.key,
-      required this.results,
-      required this.place,
-      this.studyName,
-      this.gates = const [],
-      this.onReRun,
-      this.onMovePin,
-      this.canRoute = false,
-      this.onPrepareRoute,
-      this.studyM});
+  const ResultsScreen({
+    super.key,
+    required this.results,
+    required this.place,
+    this.studyName,
+    this.gates = const [],
+    this.onReRun,
+    this.onMovePin,
+    this.canRoute = false,
+    this.onPrepareRoute,
+    this.studyM,
+  });
 
   @override
   State<ResultsScreen> createState() => _ResultsScreenState();
@@ -109,7 +124,9 @@ class _ResultsScreenState extends State<ResultsScreen>
   SegmentResult? selected;
   final _transform = TransformationController();
   late final TileProvider _tiles = TileProvider(
-      esriWorldImagery, Directory('$appDocs/tiles'));
+    esriWorldImagery,
+    Directory('$appDocs/tiles'),
+  );
   Size _mapSize = Size.zero;
 
   String get key => '${measure}_R$radius';
@@ -137,7 +154,7 @@ class _ResultsScreenState extends State<ResultsScreen>
             keys.every((k) {
               final v = s.values[k];
               return v != null && v >= t;
-            })
+            }),
     ];
   }
 
@@ -157,6 +174,7 @@ class _ResultsScreenState extends State<ResultsScreen>
   }
 
   String recomputeProgress = '';
+
   /// null = inspect; 'route' = two-tap least-angle route; 'depth' = one-tap
   /// angular depth from a street (§8.5)
   String? pathMode;
@@ -164,7 +182,8 @@ class _ResultsScreenState extends State<ResultsScreen>
   List<Offset>? metricPts; // shortest-distance route, for comparison
   String routeInfo = '';
   (double, double)? routeFrom;
-  List<double?>? depthVals; // per-segment angular depth, aligned to res.segments
+  List<double?>?
+  depthVals; // per-segment angular depth, aligned to res.segments
   bool tracing = false;
 
   /// True once the engine holds a graph for this study, either because the run
@@ -204,7 +223,9 @@ class _ResultsScreenState extends State<ResultsScreen>
   /// another is chosen or it is tapped again.
   StudyFrame? activeFrame;
   late final AnimationController _flyCtl = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 420));
+    vsync: this,
+    duration: const Duration(milliseconds: 420),
+  );
   Animation<Matrix4>? _fly;
 
   @override
@@ -257,7 +278,9 @@ class _ResultsScreenState extends State<ResultsScreen>
     final c = fit.toCanvas(res.mercLocal(f.lat, f.lon));
     final w = f.widthM / _groundPerDisplay * fit.scale;
     final h = f.heightM / _groundPerDisplay * fit.scale;
-    final z = math.min(_mapSize.width / w, _mapSize.height / h).clamp(0.5, 40.0);
+    final z = math
+        .min(_mapSize.width / w, _mapSize.height / h)
+        .clamp(0.5, 40.0);
     return Matrix4.identity()
       ..setEntry(0, 0, z)
       ..setEntry(1, 1, z)
@@ -277,8 +300,10 @@ class _ResultsScreenState extends State<ResultsScreen>
       showNames = f.labels;
       selected = null;
     });
-    _fly = Matrix4Tween(begin: _transform.value.clone(), end: _matrixFor(f))
-        .animate(CurvedAnimation(parent: _flyCtl, curve: Curves.easeInOutCubic));
+    _fly = Matrix4Tween(
+      begin: _transform.value.clone(),
+      end: _matrixFor(f),
+    ).animate(CurvedAnimation(parent: _flyCtl, curve: Curves.easeInOutCubic));
     _flyCtl.forward(from: 0);
   }
 
@@ -286,11 +311,14 @@ class _ResultsScreenState extends State<ResultsScreen>
   /// from this study's own segments.
   String _frameNameSuggestion() {
     final fit = _NetworkPainter.fitFor(res, _mapSize);
-    final centre = fit.fromCanvas(_transform.toScene(_mapSize.center(Offset.zero)));
+    final centre = fit.fromCanvas(
+      _transform.toScene(_mapSize.center(Offset.zero)),
+    );
     final z = _transform.value.getMaxScaleOnAxis();
     final k = _groundPerDisplay;
     // a quarter of the shorter side, in ground metres
-    final r = math.min(_mapSize.width, _mapSize.height) / (fit.scale * z) * k / 4;
+    final r =
+        math.min(_mapSize.width, _mapSize.height) / (fit.scale * z) * k / 4;
     final reach = r / k * 3;
     final lines = <NamedLine>[];
     for (final seg in res.segments) {
@@ -313,7 +341,8 @@ class _ResultsScreenState extends State<ResultsScreen>
 
   Future<void> _saveFrame() async {
     final ctl = TextEditingController(
-        text: uniqueFrameName(_frameNameSuggestion(), frames));
+      text: uniqueFrameName(_frameNameSuggestion(), frames),
+    );
     FrameClip? clip;
     final rmax = widget.studyM;
     final name = await showDialog<String>(
@@ -321,51 +350,67 @@ class _ResultsScreenState extends State<ResultsScreen>
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           backgroundColor: _surface,
-          title: const Text('Save this view as a frame',
-              style: TextStyle(color: _text, fontSize: 17)),
+          title: const Text(
+            'Save this view as a frame',
+            style: TextStyle(color: _text, fontSize: 17),
+          ),
           content: SizedBox(
             width: 380,
             child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: ctl,
-                    autofocus: true,
-                    style: const TextStyle(color: _text),
-                    decoration: const InputDecoration(
-                      hintText: 'e.g. Ayala Triangle',
-                      hintStyle: TextStyle(color: _dim),
-                    ),
-                    onSubmitted: (v) => Navigator.pop(ctx, v),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: ctl,
+                  autofocus: true,
+                  style: const TextStyle(color: _text),
+                  decoration: const InputDecoration(
+                    hintText: 'e.g. Ayala Triangle',
+                    hintStyle: TextStyle(color: _dim),
                   ),
-                  const SizedBox(height: 14),
-                  const Text('Around it',
-                      style: TextStyle(fontSize: 12.5, color: _dim)),
-                  const SizedBox(height: 8),
-                  Wrap(spacing: 8, runSpacing: 8, children: [
+                  onSubmitted: (v) => Navigator.pop(ctx, v),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Around it',
+                  style: TextStyle(fontSize: 12.5, color: _dim),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
                     for (final (label, c) in const [
                       ('Nothing dimmed', null),
                       ('Dim outside the view', FrameClip.rect),
                       ('Dim outside a circle', FrameClip.circle),
                     ])
                       _chip(label, clip == c, () => setD(() => clip = c)),
-                  ]),
-                  const SizedBox(height: 12),
-                  Text(
-                      'A frame is how the study is presented. The dashed circle '
-                      'does not move: it marks where the numbers are valid'
-                      '${rmax == null ? '' : ', within ${_distance(rmax)} of the pin'}.',
-                      style: const TextStyle(fontSize: 11.5, color: _dim, height: 1.4)),
-                ]),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'A frame is how the study is presented. The dashed circle '
+                  'does not move: it marks where the numbers are valid'
+                  '${rmax == null ? '' : ', within ${_distance(rmax)} of the pin'}.',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: _dim,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel', style: TextStyle(color: _dim))),
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel', style: TextStyle(color: _dim)),
+            ),
             TextButton(
-                onPressed: () => Navigator.pop(ctx, ctl.text),
-                child: const Text('Save', style: TextStyle(color: _text))),
+              onPressed: () => Navigator.pop(ctx, ctl.text),
+              child: const Text('Save', style: TextStyle(color: _text)),
+            ),
           ],
         ),
       ),
@@ -392,46 +437,72 @@ class _ResultsScreenState extends State<ResultsScreen>
       context: context,
       backgroundColor: _surface,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const SizedBox(height: 8),
-          ListTile(
-            title: Text(f.name,
-                style: const TextStyle(color: _text, fontWeight: FontWeight.w600)),
-            subtitle: Text(
-                '${f.measure} R${f.radius} - ${_distance(f.widthM)} x ${_distance(f.heightM)}',
-                style: const TextStyle(color: _dim, fontSize: 12)),
-          ),
-          ListTile(
-            leading: const Icon(Icons.drive_file_rename_outline, color: _text),
-            title: const Text('Rename', style: TextStyle(color: _text)),
-            onTap: () => Navigator.pop(ctx, 'rename'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.crop_free, color: _text),
-            title: const Text('Replace with the current view',
-                style: TextStyle(color: _text)),
-            onTap: () => Navigator.pop(ctx, 'update'),
-          ),
-          for (final (label, c) in const [
-            ('Nothing dimmed', null),
-            ('Dim outside the view', FrameClip.rect),
-            ('Dim outside a circle', FrameClip.circle),
-          ])
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
             ListTile(
-              leading: Icon(f.clip == c ? Icons.radio_button_checked : Icons.radio_button_off,
-                  color: _text, size: 20),
-              title: Text(label, style: const TextStyle(color: _text)),
-              onTap: () => Navigator.pop(ctx, 'clip:${c?.name ?? ''}'),
+              title: Text(
+                f.name,
+                style: const TextStyle(
+                  color: _text,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                '${f.measure} R${f.radius} - ${_distance(f.widthM)} x ${_distance(f.heightM)}',
+                style: const TextStyle(color: _dim, fontSize: 12),
+              ),
             ),
-          ListTile(
-            leading: const Icon(Icons.delete_outline, color: Color(0xFFE8A28A)),
-            title: const Text('Delete', style: TextStyle(color: Color(0xFFE8A28A))),
-            onTap: () => Navigator.pop(ctx, 'delete'),
-          ),
-          const SizedBox(height: 8),
-        ]),
+            ListTile(
+              leading: const Icon(
+                Icons.drive_file_rename_outline,
+                color: _text,
+              ),
+              title: const Text('Rename', style: TextStyle(color: _text)),
+              onTap: () => Navigator.pop(ctx, 'rename'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.crop_free, color: _text),
+              title: const Text(
+                'Replace with the current view',
+                style: TextStyle(color: _text),
+              ),
+              onTap: () => Navigator.pop(ctx, 'update'),
+            ),
+            for (final (label, c) in const [
+              ('Nothing dimmed', null),
+              ('Dim outside the view', FrameClip.rect),
+              ('Dim outside a circle', FrameClip.circle),
+            ])
+              ListTile(
+                leading: Icon(
+                  f.clip == c
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  color: _text,
+                  size: 20,
+                ),
+                title: Text(label, style: const TextStyle(color: _text)),
+                onTap: () => Navigator.pop(ctx, 'clip:${c?.name ?? ''}'),
+              ),
+            ListTile(
+              leading: const Icon(
+                Icons.delete_outline,
+                color: Color(0xFFE8A28A),
+              ),
+              title: const Text(
+                'Delete',
+                style: TextStyle(color: Color(0xFFE8A28A)),
+              ),
+              onTap: () => Navigator.pop(ctx, 'delete'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
       ),
     );
     if (choice == null || !mounted) return;
@@ -441,7 +512,10 @@ class _ResultsScreenState extends State<ResultsScreen>
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: _surface,
-          title: const Text('Rename frame', style: TextStyle(color: _text, fontSize: 17)),
+          title: const Text(
+            'Rename frame',
+            style: TextStyle(color: _text, fontSize: 17),
+          ),
           content: TextField(
             controller: ctl,
             autofocus: true,
@@ -450,17 +524,23 @@ class _ResultsScreenState extends State<ResultsScreen>
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel', style: TextStyle(color: _dim))),
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel', style: TextStyle(color: _dim)),
+            ),
             TextButton(
-                onPressed: () => Navigator.pop(ctx, ctl.text),
-                child: const Text('Save', style: TextStyle(color: _text))),
+              onPressed: () => Navigator.pop(ctx, ctl.text),
+              child: const Text('Save', style: TextStyle(color: _text)),
+            ),
           ],
         ),
       );
       if (name == null || name.trim().isEmpty || name.trim() == f.name) return;
-      _replaceFrame(f,
-          f.copyWith(name: uniqueFrameName(name, frames.where((x) => x.name != f.name))));
+      _replaceFrame(
+        f,
+        f.copyWith(
+          name: uniqueFrameName(name, frames.where((x) => x.name != f.name)),
+        ),
+      );
     } else if (choice == 'update') {
       _replaceFrame(f, _viewAsFrame(f.name, f.clip));
     } else if (choice.startsWith('clip:')) {
@@ -472,15 +552,19 @@ class _ResultsScreenState extends State<ResultsScreen>
       _replaceFrame(f, f.copyWith(clip: c, clearClip: c == null));
     } else if (choice == 'delete') {
       setState(() {
-        frames = [for (final x in frames) if (x.name != f.name) x];
+        frames = [
+          for (final x in frames)
+            if (x.name != f.name) x,
+        ];
         if (activeFrame?.name == f.name) activeFrame = null;
       });
       writeFrames(_studyDir, frames);
     }
   }
 
-  static String _distance(double m) =>
-      m >= 1000 ? '${(m / 1000).toStringAsFixed(m >= 10000 ? 0 : 1)} km' : '${m.round()} m';
+  static String _distance(double m) => m >= 1000
+      ? '${(m / 1000).toStringAsFixed(m >= 10000 ? 0 : 1)} km'
+      : '${m.round()} m';
 
   /// One frame as a chip: tap to go there — again after wandering off —
   /// and × on the current one to leave it (and its dimming). Hold or
@@ -499,54 +583,68 @@ class _ResultsScreenState extends State<ResultsScreen>
           border: Border.all(color: on ? _text : _border),
           borderRadius: BorderRadius.circular(20),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (f.clip != null) ...[
-            Icon(f.clip == FrameClip.circle ? Icons.circle_outlined : Icons.crop_square,
-                size: 13, color: on ? _bg : _dim),
-            const SizedBox(width: 6),
-          ],
-          Text(f.name,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (f.clip != null) ...[
+              Icon(
+                f.clip == FrameClip.circle
+                    ? Icons.circle_outlined
+                    : Icons.crop_square,
+                size: 13,
+                color: on ? _bg : _dim,
+              ),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              f.name,
               style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: on ? _bg : const Color(0xFFB8C2CE))),
-          if (on)
-            Tooltip(
-              message: 'Leave this frame',
-              child: InkWell(
-                onTap: () => setState(() => activeFrame = null),
-                borderRadius: BorderRadius.circular(14),
-                child: const Padding(
-                  padding: EdgeInsets.all(6),
-                  child: Icon(Icons.close, size: 15, color: _bg),
-                ),
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: on ? _bg : const Color(0xFFB8C2CE),
               ),
             ),
-        ]),
+            if (on)
+              Tooltip(
+                message: 'Leave this frame',
+                child: InkWell(
+                  onTap: () => setState(() => activeFrame = null),
+                  borderRadius: BorderRadius.circular(14),
+                  child: const Padding(
+                    padding: EdgeInsets.all(6),
+                    child: Icon(Icons.close, size: 15, color: _bg),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _addFrameChip() => Tooltip(
-        message: 'Save this view as a frame',
-        child: GestureDetector(
-          onTap: _saveFrame,
-          child: Container(
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: _surface.withValues(alpha: 0.92),
-              border: Border.all(color: _border),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.bookmark_add_outlined, size: 16, color: _dim),
-              SizedBox(width: 6),
-              Text('Frame', style: TextStyle(fontSize: 13, color: _dim)),
-            ]),
-          ),
+    message: 'Save this view as a frame',
+    child: GestureDetector(
+      onTap: _saveFrame,
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: _surface.withValues(alpha: 0.92),
+          border: Border.all(color: _border),
+          borderRadius: BorderRadius.circular(20),
         ),
-      );
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.bookmark_add_outlined, size: 16, color: _dim),
+            SizedBox(width: 6),
+            Text('Frame', style: TextStyle(fontSize: 13, color: _dim)),
+          ],
+        ),
+      ),
+    ),
+  );
 
   /// §2's Re-run… sheet: what to do to an already-finished study. The
   /// top-level choice, then (for add/remove) a second sheet to pick which
@@ -557,88 +655,142 @@ class _ResultsScreenState extends State<ResultsScreen>
       context: context,
       backgroundColor: _surface,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const SizedBox(height: 8),
-          const ListTile(
-            title: Text('Re-run…', style: TextStyle(color: _text, fontWeight: FontWeight.w600)),
+        // Six possible entries (add/remove/recompute/move/run-as-variant)
+        // plus the header no longer reliably fits every window height this
+        // sheet can open at — scrolls instead of clipping a few pixels off
+        // the bottom, the same fix the phone action bar needed.
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 8),
+              const ListTile(
+                title: Text(
+                  'Re-run…',
+                  style: TextStyle(color: _text, fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (widget.onReRun != null) ...[
+                ListTile(
+                  leading: const Icon(Icons.add_circle_outline, color: _text),
+                  title: const Text(
+                    'Add radii…',
+                    style: TextStyle(color: _text),
+                  ),
+                  subtitle: const Text(
+                    'Exact — costs only the new radii',
+                    style: TextStyle(color: _dim, fontSize: 12),
+                  ),
+                  onTap: () => Navigator.pop(ctx, 'add'),
+                ),
+                ListTile(
+                  leading: const Icon(
+                    Icons.remove_circle_outline,
+                    color: _text,
+                  ),
+                  title: const Text(
+                    'Remove radii…',
+                    style: TextStyle(color: _text),
+                  ),
+                  subtitle: const Text(
+                    'No compute — just fewer columns',
+                    style: TextStyle(color: _dim, fontSize: 12),
+                  ),
+                  onTap: () => Navigator.pop(ctx, 'remove'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.refresh, color: _text),
+                  title: const Text(
+                    'Recompute all',
+                    style: TextStyle(color: _text),
+                  ),
+                  subtitle: const Text(
+                    'Whole study, current settings',
+                    style: TextStyle(color: _dim, fontSize: 12),
+                  ),
+                  onTap: () => Navigator.pop(ctx, 'recompute'),
+                ),
+              ],
+              if (widget.onMovePin != null)
+                ListTile(
+                  leading: const Icon(Icons.pin_drop_outlined, color: _text),
+                  title: const Text(
+                    'Move pin…',
+                    style: TextStyle(color: _text),
+                  ),
+                  subtitle: const Text(
+                    'A new study at a new pin — choice depends on every street '
+                    'in the map, so this is a full re-run',
+                    style: TextStyle(color: _dim, fontSize: 12),
+                  ),
+                  onTap: () => Navigator.pop(ctx, 'move'),
+                ),
+              if (widget.onReRun != null)
+                ListTile(
+                  leading: const Icon(Icons.directions_walk, color: _text),
+                  title: Text(
+                    res.isPedestrian
+                        ? 'Run as vehicular network…'
+                        : 'Run as walkable network…',
+                    style: const TextStyle(color: _text),
+                  ),
+                  subtitle: const Text(
+                    'Same pin, radii and private setting — a sibling study; this one is untouched',
+                    style: TextStyle(color: _dim, fontSize: 12),
+                  ),
+                  onTap: () => Navigator.pop(ctx, 'variant'),
+                ),
+              const SizedBox(height: 8),
+            ],
           ),
-          if (widget.onReRun != null) ...[
-            ListTile(
-              leading: const Icon(Icons.add_circle_outline, color: _text),
-              title: const Text('Add radii…', style: TextStyle(color: _text)),
-              subtitle: const Text('Exact — costs only the new radii',
-                  style: TextStyle(color: _dim, fontSize: 12)),
-              onTap: () => Navigator.pop(ctx, 'add'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.remove_circle_outline, color: _text),
-              title: const Text('Remove radii…', style: TextStyle(color: _text)),
-              subtitle: const Text('No compute — just fewer columns',
-                  style: TextStyle(color: _dim, fontSize: 12)),
-              onTap: () => Navigator.pop(ctx, 'remove'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.refresh, color: _text),
-              title: const Text('Recompute all', style: TextStyle(color: _text)),
-              subtitle: const Text('Whole study, current settings',
-                  style: TextStyle(color: _dim, fontSize: 12)),
-              onTap: () => Navigator.pop(ctx, 'recompute'),
-            ),
-          ],
-          if (widget.onMovePin != null)
-            ListTile(
-              leading: const Icon(Icons.pin_drop_outlined, color: _text),
-              title: const Text('Move pin…', style: TextStyle(color: _text)),
-              subtitle: const Text(
-                  'A new study at a new pin — choice depends on every street '
-                  'in the map, so this is a full re-run',
-                  style: TextStyle(color: _dim, fontSize: 12)),
-              onTap: () => Navigator.pop(ctx, 'move'),
-            ),
-          if (widget.onReRun != null)
-            ListTile(
-              leading: const Icon(Icons.directions_walk, color: _text),
-              title: Text(
-                  res.isPedestrian
-                      ? 'Run as vehicular network…'
-                      : 'Run as walkable network…',
-                  style: const TextStyle(color: _text)),
-              subtitle: const Text(
-                  'Same pin, radii and private setting — a sibling study; this one is untouched',
-                  style: TextStyle(color: _dim, fontSize: 12)),
-              onTap: () => Navigator.pop(ctx, 'variant'),
-            ),
-          const SizedBox(height: 8),
-        ]),
+        ),
       ),
     );
     if (choice == null || !mounted) return;
     switch (choice) {
       case 'add':
-        final existing = [for (final r in res.radii) if (r != 'n') double.parse(r)];
+        final existing = [
+          for (final r in res.radii)
+            if (r != 'n') double.parse(r),
+        ];
         final studyM = widget.studyM ?? 2000.0;
         final picked = await _pickRadii(
-            title: 'Add radii',
-            candidates: [
-              for (final r in PinScreen.allRadii)
-                if (!res.radii.contains('${r.round()}') &&
-                    radiusFitsMap(studyM, existing, r))
-                  r
-            ],
-            confirmLabel: 'Add');
-        if (picked != null && picked.isNotEmpty) await _runRerun(AddRadii(picked));
+          title: 'Add radii',
+          candidates: [
+            for (final r in PinScreen.allRadii)
+              if (!res.radii.contains('${r.round()}') &&
+                  radiusFitsMap(studyM, existing, r))
+                r,
+          ],
+          confirmLabel: 'Add',
+        );
+        if (picked != null && picked.isNotEmpty) {
+          await _runRerun(AddRadii(picked));
+        }
       case 'remove':
-        final current = [for (final r in res.radii) if (r != 'n') double.parse(r)];
+        final current = [
+          for (final r in res.radii)
+            if (r != 'n') double.parse(r),
+        ];
         if (current.length <= 1) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text('A study must keep at least one finite radius')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('A study must keep at least one finite radius'),
+            ),
+          );
           return;
         }
         final picked = await _pickRadii(
-            title: 'Remove radii', candidates: current, confirmLabel: 'Remove');
-        if (picked != null && picked.isNotEmpty) await _runRerun(RemoveRadii(picked));
+          title: 'Remove radii',
+          candidates: current,
+          confirmLabel: 'Remove',
+        );
+        if (picked != null && picked.isNotEmpty) {
+          await _runRerun(RemoveRadii(picked));
+        }
       case 'recompute':
         await _runRerun(const RecomputeAll());
       case 'move':
@@ -650,10 +802,11 @@ class _ResultsScreenState extends State<ResultsScreen>
 
   /// Item 5: same pin, radii and private setting, computed as the OTHER
   /// graph variant — a new sibling study, opened on its own screen; this
-  /// study's own `res` is never replaced. `onMovePin`/`onPrepareRoute` are
-  /// closures the caller bound to THIS study, so they are not carried over
-  /// to the sibling's screen — only its own re-run (add/remove/recompute,
-  /// and running back the other way again) is wired up there.
+  /// study's own `res` is never replaced. Step 3b: `onMovePin`/
+  /// `onPrepareRoute` on the sibling's screen are built fresh from ITS OWN
+  /// meta.json, the same way studies_screen.dart's `_openResults` builds
+  /// them for a study opened from the Library — never the closures this
+  /// screen's own widget was given, which are bound to THIS study.
   Future<void> _runAsVariant() async {
     if (widget.onReRun == null) return;
     final other = res.isPedestrian ? 'vehicular' : 'pedestrian';
@@ -665,34 +818,69 @@ class _ResultsScreenState extends State<ResultsScreen>
     try {
       final sibling = await widget.onReRun!(RunAsVariant(other), (done, total) {
         if (mounted && total > 0) {
-          setState(() => recomputeProgress =
-              '$done / $total origins - ${(100 * done / total).round()}%');
+          setState(
+            () => recomputeProgress =
+                '$done / $total origins - ${(100 * done / total).round()}%',
+          );
         }
       });
       if (!mounted) return;
       final docs = appDocs;
-      final newDir = '$docs/studies/${studyIdOf(res.pinLat, res.pinLon, other)}';
+      final newDir =
+          '$docs/studies/${studyIdOf(res.pinLat, res.pinLon, other)}';
       String? newName;
-      double? newStudyM;
+      double newStudyM = widget.studyM ?? 2000.0;
+      var radii = <double>[];
+      var includePrivate = false;
+      var excludeShadowFootways = true;
       try {
-        final m = jsonDecode(File('$newDir/meta.json').readAsStringSync())
-            as Map<String, dynamic>;
+        final m = jsonDecode(
+          File('$newDir/meta.json').readAsStringSync(),
+        ) as Map<String, dynamic>;
         newName = (m['name'] as String?)?.trim();
-        newStudyM = (m['study_m'] as num?)?.toDouble();
+        newStudyM = (m['study_m'] as num?)?.toDouble() ?? newStudyM;
+        radii = ((m['radii'] as List?) ?? const [])
+            .map((r) => (r as num).toDouble())
+            .toList();
+        includePrivate = m['include_private'] == true;
+        excludeShadowFootways = (m['exclude_shadow_footways'] as bool?) ?? true;
       } catch (_) {}
-      Navigator.of(context).push(MaterialPageRoute(
+      if (radii.isEmpty) radii = const [400.0, 800.0, 1200.0, 2000.0];
+      Navigator.of(context).push(
+        MaterialPageRoute(
           builder: (_) => ResultsScreen(
-                results: sibling,
-                place: widget.place,
-                studyName: (newName == null || newName.isEmpty) ? widget.studyName : newName,
-                gates: widget.gates,
-                studyM: newStudyM ?? widget.studyM,
-                onReRun: (req, onProgress) =>
-                    handleRerun(newDir, docs, req, onProgress: onProgress),
-              )));
+            results: sibling,
+            place: widget.place,
+            studyName: (newName == null || newName.isEmpty)
+                ? widget.studyName
+                : newName,
+            gates: widget.gates,
+            studyM: newStudyM,
+            onReRun: (req, onProgress) =>
+                handleRerun(newDir, docs, req, onProgress: onProgress),
+            // L5: routes can be traced on the sibling the same way as any
+            // other saved study — the graph is rebuilt on first use.
+            onPrepareRoute: () => prepareRouting(
+              StudyParams(
+                lat: res.pinLat,
+                lon: res.pinLon,
+                studyM: newStudyM,
+                radii: radii,
+                includePrivate: includePrivate,
+                graphVariant: other,
+                excludeShadowFootways: excludeShadowFootways,
+                docs: docs,
+              ),
+              const [],
+            ),
+            onMovePin: () => _movePinFor(newDir, res.pinLat, res.pinLon),
+          ),
+        ),
+      );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
       }
     } finally {
       WakelockPlus.disable();
@@ -700,45 +888,160 @@ class _ResultsScreenState extends State<ResultsScreen>
     }
   }
 
+  /// The same Move pin flow studies_screen.dart's and pipeline_screen.dart's
+  /// own `_movePin` implement, parametrised so it can run over the SIBLING's
+  /// own study directory rather than the study this results screen was
+  /// originally opened for.
+  Future<void> _movePinFor(String studyDir, double lat, double lon) async {
+    final latCtl = TextEditingController(text: lat.toStringAsFixed(4));
+    final lonCtl = TextEditingController(text: lon.toStringAsFixed(4));
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text(
+          'Move pin',
+          style: TextStyle(color: _text, fontSize: 17),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Where does the study move to? West and south are negative.',
+              style: TextStyle(color: _dim, fontSize: 12.5),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: latCtl,
+              style: const TextStyle(color: _text),
+              decoration: const InputDecoration(labelText: 'Latitude'),
+            ),
+            TextField(
+              controller: lonCtl,
+              style: const TextStyle(color: _text),
+              decoration: const InputDecoration(labelText: 'Longitude'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel', style: TextStyle(color: _dim)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Next', style: TextStyle(color: _text)),
+          ),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+    final newLat = double.tryParse(latCtl.text.trim());
+    final newLon = double.tryParse(lonCtl.text.trim());
+    if (newLat == null || newLon == null) return;
+
+    final plan = planMovedStudy(appDocs, studyDir, newLat, newLon);
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text(
+          'New study',
+          style: TextStyle(color: _text, fontSize: 17),
+        ),
+        content: Text(
+          plan.summary,
+          style: const TextStyle(color: _dim, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel', style: TextStyle(color: _dim)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Create', style: TextStyle(color: _text)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    applyMovedStudyPlan(plan);
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PinScreen(
+          initialLat: newLat,
+          initialLon: newLon,
+          initialRadii: plan.radii,
+          initialIncludePrivate: plan.includePrivate,
+          initialGraphVariant: plan.graphVariant,
+          initialExcludeShadowFootways: plan.excludeShadowFootways,
+          initialName: plan.suggestedName.isEmpty ? null : plan.suggestedName,
+        ),
+      ),
+    );
+  }
+
   /// Checkbox picker for add/remove radii — a plain dialog rather than a
   /// second bottom sheet, so it reads clearly as "one more decision" on top
   /// of the sheet just dismissed.
-  Future<List<double>?> _pickRadii(
-      {required String title,
-      required List<double> candidates,
-      required String confirmLabel}) {
+  Future<List<double>?> _pickRadii({
+    required String title,
+    required List<double> candidates,
+    required String confirmLabel,
+  }) {
     final picked = <double>{};
     return showDialog<List<double>>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           backgroundColor: _surface,
-          title: Text(title, style: const TextStyle(color: _text, fontSize: 17)),
+          title: Text(
+            title,
+            style: const TextStyle(color: _text, fontSize: 17),
+          ),
           content: candidates.isEmpty
               ? const Text('Nothing available.', style: TextStyle(color: _dim))
               : SizedBox(
                   width: 280,
-                  child: Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final r in candidates)
-                      FilterChip(
-                        label: Text('R${r.round()}'),
-                        selected: picked.contains(r),
-                        onSelected: (v) => setD(() => v ? picked.add(r) : picked.remove(r)),
-                        selectedColor: const Color(0xFFE23B2B),
-                        backgroundColor: _bg,
-                        labelStyle: TextStyle(
-                            color: picked.contains(r) ? _text : _dim, fontSize: 12.5),
-                        side: BorderSide(color: picked.contains(r) ? const Color(0xFFE23B2B) : _border),
-                      ),
-                  ]),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final r in candidates)
+                        FilterChip(
+                          label: Text('R${r.round()}'),
+                          selected: picked.contains(r),
+                          onSelected: (v) =>
+                              setD(() => v ? picked.add(r) : picked.remove(r)),
+                          selectedColor: const Color(0xFFE23B2B),
+                          backgroundColor: _bg,
+                          labelStyle: TextStyle(
+                            color: picked.contains(r) ? _text : _dim,
+                            fontSize: 12.5,
+                          ),
+                          side: BorderSide(
+                            color: picked.contains(r)
+                                ? const Color(0xFFE23B2B)
+                                : _border,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel', style: TextStyle(color: _dim))),
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel', style: TextStyle(color: _dim)),
+            ),
             TextButton(
-                onPressed: picked.isEmpty ? null : () => Navigator.pop(ctx, picked.toList()),
-                child: Text(confirmLabel, style: const TextStyle(color: _text))),
+              onPressed: picked.isEmpty
+                  ? null
+                  : () => Navigator.pop(ctx, picked.toList()),
+              child: Text(confirmLabel, style: const TextStyle(color: _text)),
+            ),
           ],
         ),
       ),
@@ -755,8 +1058,10 @@ class _ResultsScreenState extends State<ResultsScreen>
     try {
       final r = await widget.onReRun!(req, (done, total) {
         if (mounted && total > 0) {
-          setState(() => recomputeProgress =
-              '$done / $total origins - ${(100 * done / total).round()}%');
+          setState(
+            () => recomputeProgress =
+                '$done / $total origins - ${(100 * done / total).round()}%',
+          );
         }
       });
       setState(() {
@@ -768,7 +1073,8 @@ class _ResultsScreenState extends State<ResultsScreen>
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
       }
     } finally {
       WakelockPlus.disable();
@@ -785,13 +1091,15 @@ class _ResultsScreenState extends State<ResultsScreen>
   Widget build(BuildContext context) {
     return WindowTitle(
       title: '$_title — Results',
-      child: LayoutBuilder(builder: (context, constraints) {
-        final wide = constraints.maxWidth >= _wideBreakpoint;
-        return Scaffold(
-          backgroundColor: wide ? const Color(0xFF10141A) : _bg,
-          body: wide ? _buildWide(context) : _buildCompact(context),
-        );
-      }),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= _wideBreakpoint;
+          return Scaffold(
+            backgroundColor: wide ? const Color(0xFF10141A) : _bg,
+            body: wide ? _buildWide(context) : _buildCompact(context),
+          );
+        },
+      ),
     );
   }
 
@@ -810,105 +1118,147 @@ class _ResultsScreenState extends State<ResultsScreen>
       setState(f);
       sheetSet?.call(() {});
     }
+
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: BoxDecoration(
         color: const Color(0xFF161B22),
-        border: Border.all(color: on ? const Color(0xFF3A4552) : const Color(0xFF232A33)),
+        border: Border.all(
+          color: on ? const Color(0xFF3A4552) : const Color(0xFF232A33),
+        ),
         borderRadius: BorderRadius.circular(12),
       ),
       // min, or the phone sheet stretches this card into an empty full-height
       // page with the title buried under the status bar
       child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-        Row(children: [
-          Expanded(
-            child: Text('Foreground network',
-                style: TextStyle(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Foreground network',
+                  style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: on ? _text : _dim)),
+                    color: on ? _text : _dim,
+                  ),
+                ),
+              ),
+              SizedBox(
+                height: 26,
+                child: Switch(
+                  value: on,
+                  activeThumbColor: const Color(0xFFE23B2B),
+                  onChanged: (v) => set(() {
+                    // start near the top of the range: the interesting question is
+                    // what survives a demanding threshold, not a permissive one
+                    threshold = v ? lo + (hi - lo) * 0.75 : null;
+                  }),
+                ),
+              ),
+            ],
           ),
-          SizedBox(
-            height: 26,
-            child: Switch(
-              value: on,
-              activeThumbColor: const Color(0xFFE23B2B),
-              onChanged: (v) => set(() {
-                // start near the top of the range: the interesting question is
-                // what survives a demanding threshold, not a permissive one
-                threshold = v ? lo + (hi - lo) * 0.75 : null;
-              }),
-            ),
-          ),
-        ]),
-        if (on) ...[
-          Text('$measure at or above ${threshold!.toStringAsFixed(2)}',
+          if (on) ...[
+            Text(
+              '$measure at or above ${threshold!.toStringAsFixed(2)}',
               style: const TextStyle(
-                  fontSize: 11.5, fontFamily: 'monospace', color: _text)),
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 2,
-              activeTrackColor: const Color(0xFFE23B2B),
-              inactiveTrackColor: const Color(0xFF2A323C),
-              thumbColor: const Color(0xFFE23B2B),
-              overlayShape: SliderComponentShape.noOverlay,
+                fontSize: 11.5,
+                fontFamily: 'monospace',
+                color: _text,
+              ),
             ),
-            child: Slider(
-              value: threshold!.clamp(lo, hi),
-              min: lo,
-              max: hi,
-              onChanged: (v) => set(() => threshold = v),
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 2,
+                activeTrackColor: const Color(0xFFE23B2B),
+                inactiveTrackColor: const Color(0xFF2A323C),
+                thumbColor: const Color(0xFFE23B2B),
+                overlayShape: SliderComponentShape.noOverlay,
+              ),
+              child: Slider(
+                value: threshold!.clamp(lo, hi),
+                min: lo,
+                max: hi,
+                onChanged: (v) => set(() => threshold = v),
+              ),
             ),
-          ),
-          Row(children: [
-            Expanded(
-              child: Text(
-                  persistent
-                      ? '$kept segments clear it at every radius'
-                      : '$kept segments clear it at R$radius',
-                  style: const TextStyle(fontSize: 11, color: _dim)),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    persistent
+                        ? '$kept segments clear it at every radius'
+                        : '$kept segments clear it at R$radius',
+                    style: const TextStyle(fontSize: 11, color: _dim),
+                  ),
+                ),
+              ],
             ),
-          ]),
-          const SizedBox(height: 6),
-          Row(children: [
-            _chip('Every radius', persistent, () => set(() => persistent = true)),
-            const SizedBox(width: 6),
-            _chip('This radius', !persistent, () => set(() => persistent = false)),
-          ]),
-          const SizedBox(height: 6),
-          Text(
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                _chip(
+                  'Every radius',
+                  persistent,
+                  () => set(() => persistent = true),
+                ),
+                const SizedBox(width: 6),
+                _chip(
+                  'This radius',
+                  !persistent,
+                  () => set(() => persistent = false),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
               persistent
                   ? 'Streets that stay important at every scale - the structure that does not depend on where you draw the boundary.'
                   : 'Streets important at this radius only.',
-              style: const TextStyle(fontSize: 10.5, color: _dim, height: 1.35)),
+              style: const TextStyle(fontSize: 10.5, color: _dim, height: 1.35),
+            ),
+          ],
         ],
-      ]),
+      ),
     );
   }
 
   Widget _map() {
     final classes = res.quantileClasses(key);
     final mask = _thresholdMask();
-    return LayoutBuilder(builder: (context, c) {
-      _mapSize = Size(c.maxWidth, c.maxHeight);
-      return GestureDetector(
-        onTapUp: (d) => _handleTap(d.localPosition),
-        child: InteractiveViewer(
-          transformationController: _transform,
-          maxScale: 40,
-          minScale: 0.5,
-          child: CustomPaint(
-            size: _mapSize,
-            painter: _NetworkPainter(res, classes, selected, showNames,
-                _transform, _tiles, satOpacity, routePts, depthVals, metricPts,
-                mask, widget.studyM, activeFrame?.clip == null ? null : activeFrame),
+    return LayoutBuilder(
+      builder: (context, c) {
+        _mapSize = Size(c.maxWidth, c.maxHeight);
+        return GestureDetector(
+          onTapUp: (d) => _handleTap(d.localPosition),
+          child: InteractiveViewer(
+            transformationController: _transform,
+            maxScale: 40,
+            minScale: 0.5,
+            child: CustomPaint(
+              size: _mapSize,
+              painter: _NetworkPainter(
+                res,
+                classes,
+                selected,
+                showNames,
+                _transform,
+                _tiles,
+                satOpacity,
+                routePts,
+                depthVals,
+                metricPts,
+                mask,
+                widget.studyM,
+                activeFrame?.clip == null ? null : activeFrame,
+              ),
+            ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 
   /// tapped point -> lat/lon (display projection; spec §2)
@@ -923,8 +1273,9 @@ class _ResultsScreenState extends State<ResultsScreen>
     if (pathMode == 'depth') {
       setState(() => tracing = true);
       try {
-        final out = await engine.route(jsonEncode(
-            {'from_lat': lat, 'from_lon': lon, 'depth_only': true}));
+        final out = await engine.route(
+          jsonEncode({'from_lat': lat, 'from_lon': lon, 'depth_only': true}),
+        );
         final v = jsonDecode(out) as Map<String, dynamic>;
         if (v['error'] != null) throw Exception(v['error']);
         setState(() {
@@ -932,7 +1283,8 @@ class _ResultsScreenState extends State<ResultsScreen>
               .map((e) => e == null ? null : (e as num).toDouble())
               .toList();
           routePts = null;
-          routeInfo = 'angular depth from the tapped street - '
+          routeInfo =
+              'angular depth from the tapped street - '
               'blue is nearby in turning, red is far';
         });
       } catch (e) {
@@ -954,18 +1306,21 @@ class _ResultsScreenState extends State<ResultsScreen>
     final from = routeFrom!;
     setState(() => tracing = true);
     try {
-      final out = await engine.route(jsonEncode({
-        'from_lat': from.$1,
-        'from_lon': from.$2,
-        'to_lat': lat,
-        'to_lon': lon,
-      }));
+      final out = await engine.route(
+        jsonEncode({
+          'from_lat': from.$1,
+          'from_lon': from.$2,
+          'to_lat': lat,
+          'to_lon': lon,
+        }),
+      );
       final v = jsonDecode(out) as Map<String, dynamic>;
       if (v['error'] != null) throw Exception(v['error']);
       final pts = <Offset>[];
       for (final c in (v['coords'] as List)) {
-        pts.add(res.mercLocal(
-            (c[1] as num).toDouble(), (c[0] as num).toDouble()));
+        pts.add(
+          res.mercLocal((c[1] as num).toDouble(), (c[0] as num).toDouble()),
+        );
       }
       final turns = (v['turns'] as num).toDouble();
       final len = (v['length_m'] as num).toDouble();
@@ -976,11 +1331,12 @@ class _ResultsScreenState extends State<ResultsScreen>
       if (m != null) {
         mPts = [
           for (final c in (m['coords'] as List))
-            res.mercLocal((c[1] as num).toDouble(), (c[0] as num).toDouble())
+            res.mercLocal((c[1] as num).toDouble(), (c[0] as num).toDouble()),
         ];
         final mLen = (m['length_m'] as num).toDouble();
         final mTurns = (m['turns'] as num).toDouble();
-        mInfo = '\nshortest distance (grey): ${(mLen / 1000).toStringAsFixed(2)} km'
+        mInfo =
+            '\nshortest distance (grey): ${(mLen / 1000).toStringAsFixed(2)} km'
             ' but ${mTurns.toStringAsFixed(1)} turns';
       }
       setState(() {
@@ -988,7 +1344,8 @@ class _ResultsScreenState extends State<ResultsScreen>
         metricPts = mPts;
         depthVals = null;
         routeFrom = null;
-        routeInfo = 'simplest route: ${turns.toStringAsFixed(1)} turns'
+        routeInfo =
+            'simplest route: ${turns.toStringAsFixed(1)} turns'
             ' (${(v['degrees'] as num).round()} deg) - '
             '${(len / 1000).toStringAsFixed(2)} km - ${v['steps']} segments$mInfo';
       });
@@ -1051,84 +1408,106 @@ class _ResultsScreenState extends State<ResultsScreen>
     // that sit "above the bar" have to clear both
     const barH = 62.0;
     final barTotal = barH + MediaQuery.of(context).padding.bottom;
-    return Stack(children: [
-      Positioned.fill(child: _map()),
-      SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Row(children: [
-              const BackHome(),
-              const SizedBox(width: 8),
-              // five measures beside two buttons is wider than a small phone:
-              // the toggle shrinks to fit rather than overflow
-              Expanded(
-                child: Center(
-                  child: FittedBox(fit: BoxFit.scaleDown, child: _segmented()),
+    return Stack(
+      children: [
+        Positioned.fill(child: _map()),
+        SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Row(
+                  children: [
+                    const BackHome(),
+                    const SizedBox(width: 8),
+                    // five measures beside two buttons is wider than a small phone:
+                    // the toggle shrinks to fit rather than overflow
+                    Expanded(
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: _segmented(),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ]),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              children: [
-                for (final r in res.radii)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: _chip('R$r', r == radius, () => setState(() => radius = r)),
-                  ),
-              ],
-            ),
-          ),
-          // frames, when the study has any; a new one is saved from Export
-          if (frames.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 40,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                children: [
-                  for (final f in frames)
-                    Padding(
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 40,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  children: [
+                    for (final r in res.radii)
+                      Padding(
                         padding: const EdgeInsets.only(right: 8),
-                        child: _frameChip(f)),
-                ],
+                        child: _chip(
+                          'R$r',
+                          r == radius,
+                          () => setState(() => radius = r),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ],
-        ]),
-      ),
-      Positioned(
+              // frames, when the study has any; a new one is saved from Export
+              if (frames.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 40,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    children: [
+                      for (final f in frames)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: _frameChip(f),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        Positioned(
           left: 16,
           bottom: selected == null ? barTotal + 12 : 200,
-          child: _legend()),
-      Positioned(
+          child: _legend(),
+        ),
+        Positioned(
           right: 12,
           bottom: selected == null ? barTotal + 12 : 200,
-          child: _satSlider(width: 110)),
-      Positioned(
+          child: _satSlider(width: 110),
+        ),
+        Positioned(
           right: 12,
           bottom: selected == null ? barTotal + 76 : 256,
-          child: _attribution()),
-      if (selected != null)
-        Positioned(
-            left: 0, right: 0, bottom: barTotal, child: _detailSheet(selected!)),
-      if (pathMode != null && routeInfo.isNotEmpty)
-        Positioned(
+          child: _attribution(),
+        ),
+        if (selected != null)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: barTotal,
+            child: _detailSheet(selected!),
+          ),
+        if (pathMode != null && routeInfo.isNotEmpty)
+          Positioned(
             left: 0,
             right: 0,
             bottom: selected == null ? barTotal + 8 : 250,
-            child: _pathBanner()),
-      // last, so nothing can cover it: the actions stay reachable even with a
-      // street selected and its detail sheet open
-      Positioned(left: 0, right: 0, bottom: 0, child: _actionBar()),
-      if (recomputing) _recomputeOverlay(),
-    ]);
+            child: _pathBanner(),
+          ),
+        // last, so nothing can cover it: the actions stay reachable even with a
+        // street selected and its detail sheet open
+        Positioned(left: 0, right: 0, bottom: 0, child: _actionBar()),
+        if (recomputing) _recomputeOverlay(),
+      ],
+    );
   }
 
   // ---------- wide: docked sidebar (mockup 05) ----------
@@ -1137,111 +1516,188 @@ class _ResultsScreenState extends State<ResultsScreen>
     final w = MediaQuery.of(context).size.width;
     final sidebarW = math.min(380.0, math.max(300.0, w * 0.32));
     return SafeArea(
-      child: Row(children: [
-        SizedBox(
-          width: sidebarW,
-          child: Container(
-            decoration: const BoxDecoration(
-                border: Border(right: BorderSide(color: _border))),
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                const BackHome(),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Flexible(
-                          child: Text(
-                              (widget.studyName?.trim() ?? '').isEmpty
-                                  ? 'Study results'
-                                  : widget.studyName!.trim(),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+      child: Row(
+        children: [
+          SizedBox(
+            width: sidebarW,
+            child: Container(
+              decoration: const BoxDecoration(
+                border: Border(right: BorderSide(color: _border)),
+              ),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const BackHome(),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            LayoutBuilder(
+                              builder: (context, constraints) => Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 6,
+                                children: [
+                                  ConstrainedBox(
+                                    // Wrap gives each child its own
+                                    // intrinsic width rather than sharing
+                                    // space the way Flexible/Expanded do —
+                                    // bounding it here is what keeps a long
+                                    // name truncating instead of overflowing
+                                    // whatever room the badge leaves.
+                                    constraints: BoxConstraints(
+                                      maxWidth: res.isPedestrian
+                                          ? math.max(0, constraints.maxWidth - 76)
+                                          : constraints.maxWidth,
+                                    ),
+                                    child: Text(
+                                      (widget.studyName?.trim() ?? '').isEmpty
+                                          ? 'Study results'
+                                          : widget.studyName!.trim(),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w600,
+                                        color: _text,
+                                      ),
+                                    ),
+                                  ),
+                                  if (res.isPedestrian) _walkableBadge(),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              widget.place,
                               style: const TextStyle(
-                                  fontSize: 17, fontWeight: FontWeight.w600, color: _text))),
-                      if (res.isPedestrian) ...[
-                        const SizedBox(width: 6),
-                        _walkableBadge(),
+                                fontSize: 12,
+                                fontFamily: 'monospace',
+                                color: _dim,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      _circleButton(
+                        showNames ? Icons.label : Icons.label_off,
+                        () => setState(() => showNames = !showNames),
+                      ),
+                      if (widget.onReRun != null ||
+                          widget.onMovePin != null) ...[
+                        const SizedBox(width: 8),
+                        _circleButton(Icons.history, _showRerunSheet),
                       ],
-                    ]),
-                    Text(widget.place,
-                        style: const TextStyle(
-                            fontSize: 12, fontFamily: 'monospace', color: _dim)),
-                  ]),
-                ),
-                _circleButton(showNames ? Icons.label : Icons.label_off,
-                    () => setState(() => showNames = !showNames)),
-                if (widget.onReRun != null || widget.onMovePin != null) ...[
-                  const SizedBox(width: 8),
-                  _circleButton(Icons.history, _showRerunSheet),
-                ],
-                const SizedBox(width: 8),
-                _shareButton(),
-              ]),
-              const SizedBox(height: 16),
-              SizedBox(width: double.infinity, child: Center(child: _segmented())),
-              const SizedBox(height: 16),
-              const Text('Radius', style: TextStyle(fontSize: 13, color: _dim)),
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final r in res.radii)
-                  _chip('R$r', r == radius, () => setState(() => radius = r)),
-              ]),
-              const SizedBox(height: 16),
-              const Text('Frames', style: TextStyle(fontSize: 13, color: _dim)),
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final f in frames) _frameChip(f),
-                _addFrameChip(),
-              ]),
-              if (activeFrame?.clip != null && widget.studyM != null) ...[
-                const SizedBox(height: 6),
-                Text('Values valid within ${_distance(widget.studyM!)} of the pin',
-                    style: const TextStyle(fontSize: 11, color: _dim)),
-              ],
-              const SizedBox(height: 16),
-              Row(children: [
-                Expanded(
-                  child: Container(
-                    height: 6,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(3),
-                      gradient: const LinearGradient(colors: _ramp),
+                      const SizedBox(width: 8),
+                      _shareButton(),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: Center(child: _segmented()),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Radius',
+                    style: TextStyle(fontSize: 13, color: _dim),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final r in res.radii)
+                        _chip(
+                          'R$r',
+                          r == radius,
+                          () => setState(() => radius = r),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Frames',
+                    style: TextStyle(fontSize: 13, color: _dim),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final f in frames) _frameChip(f),
+                      _addFrameChip(),
+                    ],
+                  ),
+                  if (activeFrame?.clip != null && widget.studyM != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Values valid within ${_distance(widget.studyM!)} of the pin',
+                      style: const TextStyle(fontSize: 11, color: _dim),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          height: 6,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(3),
+                            gradient: const LinearGradient(colors: _ramp),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const Text(
+                        'LOW - HIGH',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontFamily: 'monospace',
+                          color: _dim,
+                          letterSpacing: 1,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _satSlider(width: 170),
+                  const SizedBox(height: 12),
+                  _foregroundFilter(),
+                  const SizedBox(height: 12),
+                  if (selected != null) _detailCard(selected!),
+                  const Spacer(),
+                  Text(
+                    '${res.inStudyCount} segments in study area\n${gates.length} gates - '
+                    '${res.isPedestrian ? 'walkable' : 'vehicular'} graph - tulip 1024',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontFamily: 'monospace',
+                      color: _dim,
+                      height: 1.5,
                     ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                const Text('LOW - HIGH',
-                    style: TextStyle(
-                        fontSize: 9.5, fontFamily: 'monospace', color: _dim, letterSpacing: 1)),
-              ]),
-              const SizedBox(height: 10),
-              _satSlider(width: 170),
-              const SizedBox(height: 12),
-              _foregroundFilter(),
-              const SizedBox(height: 12),
-              if (selected != null) _detailCard(selected!),
-              const Spacer(),
-              Text(
-                '${res.inStudyCount} segments in study area\n${gates.length} gates - '
-                '${res.isPedestrian ? 'walkable' : 'vehicular'} graph - tulip 1024',
-                style: const TextStyle(
-                    fontSize: 11.5, fontFamily: 'monospace', color: _dim, height: 1.5),
+                ],
               ),
-            ]),
+            ),
           ),
-        ),
-        Expanded(
-          child: ClipRect(
-            child: Stack(children: [
-              Positioned.fill(child: Container(color: _bg, child: _map())),
-              Positioned(right: 10, bottom: 8, child: _attribution()),
-              if (recomputing) _recomputeOverlay(),
-            ]),
+          Expanded(
+            child: ClipRect(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Container(color: _bg, child: _map()),
+                  ),
+                  Positioned(right: 10, bottom: 8, child: _attribution()),
+                  if (recomputing) _recomputeOverlay(),
+                ],
+              ),
+            ),
           ),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 
@@ -1253,126 +1709,175 @@ class _ResultsScreenState extends State<ResultsScreen>
   /// reach for at the end of a session and the only one that produces something
   /// you keep, so it should not be the smallest, furthest target on screen.
   Widget _actionBar() => Container(
-        decoration: const BoxDecoration(
-          color: Color(0xF2141A20),
-          border: Border(top: BorderSide(color: _border)),
+    decoration: const BoxDecoration(
+      color: Color(0xF2141A20),
+      border: Border(top: BorderSide(color: _border)),
+    ),
+    child: SafeArea(
+      top: false,
+      child: SizedBox(
+        height: 62,
+        child: Row(
+          children: [
+            // label/filter/route/depth/re-run together (every optional
+            // button on, the case a "Run as…" sibling's own screen and any
+            // study opened from the Library with routing both reach) no
+            // longer reliably fits a narrow phone beside Export — scrolls
+            // instead of overflowing, the same fix the Regions card needed.
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 11),
+                    _circleButton(
+                      showNames ? Icons.label : Icons.label_off,
+                      () => setState(() => showNames = !showNames),
+                      active: showNames,
+                    ),
+                    const SizedBox(width: 7),
+                    _circleButton(
+                      threshold == null
+                          ? Icons.filter_alt_outlined
+                          : Icons.filter_alt,
+                      _showFilterSheet,
+                      onLongPress: _toggleForeground,
+                      active: threshold != null,
+                    ),
+                    if (routeReady || widget.onPrepareRoute != null) ...[
+                      const SizedBox(width: 7),
+                      _pathButton('route', Icons.alt_route),
+                      const SizedBox(width: 7),
+                      _pathButton('depth', Icons.blur_on),
+                    ],
+                    if (widget.onReRun != null || widget.onMovePin != null) ...[
+                      const SizedBox(width: 7),
+                      _circleButton(Icons.history, _showRerunSheet),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            _exportButton(),
+            const SizedBox(width: 11),
+          ],
         ),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 62,
-            child: Row(children: [
-              const SizedBox(width: 11),
-              _circleButton(showNames ? Icons.label : Icons.label_off,
-                  () => setState(() => showNames = !showNames),
-                  active: showNames),
-              const SizedBox(width: 7),
-              _circleButton(
-                  threshold == null ? Icons.filter_alt_outlined : Icons.filter_alt,
-                  _showFilterSheet,
-                  onLongPress: _toggleForeground,
-                  active: threshold != null),
-              if (routeReady || widget.onPrepareRoute != null) ...[
-                const SizedBox(width: 7),
-                _pathButton('route', Icons.alt_route),
-                const SizedBox(width: 7),
-                _pathButton('depth', Icons.blur_on),
-              ],
-              if (widget.onReRun != null || widget.onMovePin != null) ...[
-                const SizedBox(width: 7),
-                _circleButton(Icons.history, _showRerunSheet),
-              ],
-              const Spacer(),
-              _exportButton(),
-              const SizedBox(width: 11),
-            ]),
-          ),
-        ),
-      );
+      ),
+    ),
+  );
 
   Widget _exportButton() => InkWell(
-        onTap: _sharing ? null : _showShareMenu,
+    onTap: _sharing ? null : _showShareMenu,
+    borderRadius: BorderRadius.circular(21),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: _sharing ? _surface : _text,
+        border: Border.all(color: _sharing ? _border : _text),
         borderRadius: BorderRadius.circular(21),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: _sharing ? _surface : _text,
-            border: Border.all(color: _sharing ? _border : _text),
-            borderRadius: BorderRadius.circular(21),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            _sharing ? Icons.hourglass_top : Icons.ios_share,
+            size: 16,
+            color: _sharing ? _dim : _bg,
           ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(_sharing ? Icons.hourglass_top : Icons.ios_share,
-                size: 16, color: _sharing ? _dim : _bg),
-            const SizedBox(width: 6),
-            Text(_sharing ? 'Working' : 'Export',
-                style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: _sharing ? _dim : _bg)),
-          ]),
-        ),
-      );
+          const SizedBox(width: 6),
+          Text(
+            _sharing ? 'Working' : 'Export',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: _sharing ? _dim : _bg,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _shareButton() => _circleButton(
-      _sharing ? Icons.hourglass_top : Icons.ios_share,
-      _sharing ? () {} : _showShareMenu);
+    _sharing ? Icons.hourglass_top : Icons.ios_share,
+    _sharing ? () {} : _showShareMenu,
+  );
 
   void _showShareMenu() {
     showModalBottomSheet(
       context: context,
       backgroundColor: _surface,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (sheetCtx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const SizedBox(height: 10),
-          ListTile(
-            leading: const Icon(Icons.folder_zip_outlined, color: _text),
-            title: const Text('Study bundle (zip)',
-                style: TextStyle(color: _text, fontSize: 15)),
-            subtitle: const Text('CSV, GeoJSON, cleaning log, manifest',
-                style: TextStyle(color: _dim, fontSize: 12)),
-            onTap: () {
-              Navigator.pop(sheetCtx);
-              _shareBundle();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.bookmark_add_outlined, color: _text),
-            title: const Text('Save this view as a frame',
-                style: TextStyle(color: _text, fontSize: 15)),
-            subtitle: const Text('A named view to come back to, and to export',
-                style: TextStyle(color: _dim, fontSize: 12)),
-            onTap: () {
-              Navigator.pop(sheetCtx);
-              _saveFrame();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.image_outlined, color: _text),
-            title: const Text('Picture of a frame (JPEG or PNG)',
-                style: TextStyle(color: _text, fontSize: 15)),
-            subtitle: const Text('A page of the atlas for exactly this area',
-                style: TextStyle(color: _dim, fontSize: 12)),
-            onTap: () {
-              Navigator.pop(sheetCtx);
-              _exportPicture();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.picture_as_pdf_outlined, color: _text),
-            title: const Text('Atlas PDF',
-                style: TextStyle(color: _text, fontSize: 15)),
-            subtitle: const Text(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            ListTile(
+              leading: const Icon(Icons.folder_zip_outlined, color: _text),
+              title: const Text(
+                'Study bundle (zip)',
+                style: TextStyle(color: _text, fontSize: 15),
+              ),
+              subtitle: const Text(
+                'CSV, GeoJSON, cleaning log, manifest',
+                style: TextStyle(color: _dim, fontSize: 12),
+              ),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                _shareBundle();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.bookmark_add_outlined, color: _text),
+              title: const Text(
+                'Save this view as a frame',
+                style: TextStyle(color: _text, fontSize: 15),
+              ),
+              subtitle: const Text(
+                'A named view to come back to, and to export',
+                style: TextStyle(color: _dim, fontSize: 12),
+              ),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                _saveFrame();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.image_outlined, color: _text),
+              title: const Text(
+                'Picture of a frame (JPEG or PNG)',
+                style: TextStyle(color: _text, fontSize: 15),
+              ),
+              subtitle: const Text(
+                'A page of the atlas for exactly this area',
+                style: TextStyle(color: _dim, fontSize: 12),
+              ),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                _exportPicture();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.picture_as_pdf_outlined, color: _text),
+              title: const Text(
+                'Atlas PDF',
+                style: TextStyle(color: _text, fontSize: 15),
+              ),
+              subtitle: const Text(
                 'A4 landscape - choose the measures and radii to print',
-                style: TextStyle(color: _dim, fontSize: 12)),
-            onTap: () {
-              Navigator.pop(sheetCtx);
-              _shareAtlas();
-            },
-          ),
-          const SizedBox(height: 10),
-        ]),
+                style: TextStyle(color: _dim, fontSize: 12),
+              ),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                _shareAtlas();
+              },
+            ),
+            const SizedBox(height: 10),
+          ],
+        ),
       ),
     );
   }
@@ -1382,14 +1887,18 @@ class _ResultsScreenState extends State<ResultsScreen>
     try {
       final docs = appDocs;
       final id = studyIdOf(res.pinLat, res.pinLon, res.graphVariant);
-      await shareExportBundle(docs, exportLabel(widget.studyName, id),
-          origin: shareAnchor(context),
-          studyDir: '$docs/studies/$id',
-          title: _title,
-          deliver: _deliver);
+      await shareExportBundle(
+        docs,
+        exportLabel(widget.studyName, id),
+        origin: shareAnchor(context),
+        studyDir: '$docs/studies/$id',
+        title: _title,
+        deliver: _deliver,
+      );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
       }
     } finally {
       if (mounted) setState(() => _sharing = false);
@@ -1403,7 +1912,11 @@ class _ResultsScreenState extends State<ResultsScreen>
   /// analyst cannot reasonably find, and a share sheet is not how anyone
   /// expects to get a 200 MB PDF off a desktop.
   Future<void> _deliver(
-      String path, String suggested, String subject, String mime) async {
+    String path,
+    String suggested,
+    String subject,
+    String mime,
+  ) async {
     if (Platform.isMacOS || Platform.isLinux || Platform.isWindows) {
       final ext = switch (mime) {
         'application/pdf' => 'pdf',
@@ -1420,10 +1933,12 @@ class _ResultsScreenState extends State<ResultsScreen>
       if (loc == null) return; // cancelled — not an error
       await File(path).copy(loc.path);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          duration: const Duration(seconds: 6),
-          content: Text('Saved to ${loc.path}'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 6),
+            content: Text('Saved to ${loc.path}'),
+          ),
+        );
       }
       return;
     }
@@ -1449,63 +1964,105 @@ class _ResultsScreenState extends State<ResultsScreen>
         return StatefulBuilder(
           builder: (ctx, setD) => AlertDialog(
             backgroundColor: _surface,
-            title: const Text('Picture of a frame',
-                style: TextStyle(color: _text, fontSize: 17)),
+            title: const Text(
+              'Picture of a frame',
+              style: TextStyle(color: _text, fontSize: 17),
+            ),
             content: SizedBox(
               width: 420,
               child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Which', style: TextStyle(fontSize: 12.5, color: _dim)),
-                    const SizedBox(height: 8),
-                    Wrap(spacing: 8, runSpacing: 8, children: [
-                      _chip(here.name, which == here.name, () => setD(() => which = here.name)),
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Which',
+                    style: TextStyle(fontSize: 12.5, color: _dim),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _chip(
+                        here.name,
+                        which == here.name,
+                        () => setD(() => which = here.name),
+                      ),
                       for (final f in frames)
-                        _chip(f.name, which == f.name, () => setD(() => which = f.name)),
+                        _chip(
+                          f.name,
+                          which == f.name,
+                          () => setD(() => which = f.name),
+                        ),
                       if (frames.length > 1)
-                        _chip('All ${frames.length} frames', which == '*',
-                            () => setD(() => which = '*')),
-                    ]),
-                    const SizedBox(height: 14),
-                    const Text('Format', style: TextStyle(fontSize: 12.5, color: _dim)),
-                    const SizedBox(height: 8),
-                    Wrap(spacing: 8, children: [
-                      _chip('JPEG', format == SheetFormat.jpeg,
-                          () => setD(() => format = SheetFormat.jpeg)),
-                      _chip('PNG', format == SheetFormat.png,
-                          () => setD(() => format = SheetFormat.png)),
-                    ]),
-                    const SizedBox(height: 14),
-                    const Text('Width', style: TextStyle(fontSize: 12.5, color: _dim)),
-                    const SizedBox(height: 8),
-                    Wrap(spacing: 8, children: [
+                        _chip(
+                          'All ${frames.length} frames',
+                          which == '*',
+                          () => setD(() => which = '*'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Format',
+                    style: TextStyle(fontSize: 12.5, color: _dim),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      _chip(
+                        'JPEG',
+                        format == SheetFormat.jpeg,
+                        () => setD(() => format = SheetFormat.jpeg),
+                      ),
+                      _chip(
+                        'PNG',
+                        format == SheetFormat.png,
+                        () => setD(() => format = SheetFormat.png),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Width',
+                    style: TextStyle(fontSize: 12.5, color: _dim),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
                       for (final w in sheetWidths)
                         _chip('$w px', width == w, () => setD(() => width = w)),
-                    ]),
-                    const SizedBox(height: 12),
-                    const Text(
-                        'Laid out as a page of the atlas - title, legend, scale bar, '
-                        'north arrow, attribution - with the measure, radius and '
-                        'filter each frame was saved with.',
-                        style: TextStyle(fontSize: 11.5, color: _dim, height: 1.4)),
-                  ]),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Laid out as a page of the atlas - title, legend, scale bar, '
+                    'north arrow, attribution - with the measure, radius and '
+                    'filter each frame was saved with.',
+                    style: TextStyle(fontSize: 11.5, color: _dim, height: 1.4),
+                  ),
+                ],
+              ),
             ),
             actions: [
               TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Cancel', style: TextStyle(color: _dim))),
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel', style: TextStyle(color: _dim)),
+              ),
               TextButton(
-                  onPressed: () => Navigator.pop(ctx, (
-                        which == '*'
-                            ? frames
-                            : which == here.name
-                                ? [here]
-                                : frames.where((f) => f.name == which).toList(),
-                        format,
-                        width,
-                      )),
-                  child: const Text('Export', style: TextStyle(color: _text))),
+                onPressed: () => Navigator.pop(ctx, (
+                  which == '*'
+                      ? frames
+                      : which == here.name
+                      ? [here]
+                      : frames.where((f) => f.name == which).toList(),
+                  format,
+                  width,
+                )),
+                child: const Text('Export', style: TextStyle(color: _text)),
+              ),
             ],
           ),
         );
@@ -1539,7 +2096,14 @@ class _ResultsScreenState extends State<ResultsScreen>
         );
         final tiles = await loadSheetTiles(spec, data, width, '$appDocs/tiles');
         try {
-          final bytes = await renderSheet(spec, data, tiles, width, format, names: names);
+          final bytes = await renderSheet(
+            spec,
+            data,
+            tiles,
+            width,
+            format,
+            names: names,
+          );
           final path = '${outDir.path}/${spec.fileName(width, format)}';
           File(path).writeAsBytesSync(bytes);
           written.add(path);
@@ -1552,8 +2116,12 @@ class _ResultsScreenState extends State<ResultsScreen>
       if (!mounted || written.isEmpty) return;
       final mime = format == SheetFormat.png ? 'image/png' : 'image/jpeg';
       if (written.length == 1) {
-        await _deliver(written.single, written.single.split('/').last,
-            'Space syntax - ${targets.single.name}', mime);
+        await _deliver(
+          written.single,
+          written.single.split('/').last,
+          'Space syntax - ${targets.single.name}',
+          mime,
+        );
       } else if (Platform.isMacOS || Platform.isLinux || Platform.isWindows) {
         // every frame into one folder the analyst picks
         final dir = await getDirectoryPath(confirmButtonText: 'Save here');
@@ -1562,17 +2130,24 @@ class _ResultsScreenState extends State<ResultsScreen>
           await File(p).copy('$dir/${p.split('/').last}');
         }
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
               duration: const Duration(seconds: 6),
-              content: Text('${written.length} pictures saved to $dir')));
+              content: Text('${written.length} pictures saved to $dir'),
+            ),
+          );
         }
       } else {
-        await Share.shareXFiles([for (final p in written) XFile(p, mimeType: mime)],
-            subject: 'Space syntax frames', sharePositionOrigin: shareAnchor(context));
+        await Share.shareXFiles(
+          [for (final p in written) XFile(p, mimeType: mime)],
+          subject: 'Space syntax frames',
+          sharePositionOrigin: shareAnchor(context),
+        );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
       }
     } finally {
       if (mounted) setState(() => _sharing = false);
@@ -1584,8 +2159,11 @@ class _ResultsScreenState extends State<ResultsScreen>
     // radius is a PDF the builder cannot assemble - it holds the whole
     // document in memory - so the analyst sees the page count and the size
     // first, and prints the pages they actually want.
-    final choice = await chooseAtlas(context,
-        radii: res.radii, segments: res.segments.length);
+    final choice = await chooseAtlas(
+      context,
+      radii: res.radii,
+      segments: res.segments.length,
+    );
     if (choice == null || !mounted) return;
     setState(() => _sharing = true);
     final docsPath = appDocs;
@@ -1602,8 +2180,9 @@ class _ResultsScreenState extends State<ResultsScreen>
       String? name;
       int? epsg;
       try {
-        final m = jsonDecode(File('$docs/studies/$id/meta.json').readAsStringSync())
-            as Map<String, dynamic>;
+        final m = jsonDecode(
+          File('$docs/studies/$id/meta.json').readAsStringSync(),
+        ) as Map<String, dynamic>;
         name = (m['name'] as String?)?.trim();
         epsg = (m['epsg'] as num?)?.toInt();
       } catch (_) {}
@@ -1664,25 +2243,33 @@ class _ResultsScreenState extends State<ResultsScreen>
         satOpacity: satOpacity,
       );
       if (!mounted) return;
-      await _deliver(out, 'atlas_${exportLabel(name ?? widget.studyName, id)}.pdf',
-          'Space syntax atlas $_title', 'application/pdf');
+      await _deliver(
+        out,
+        'atlas_${exportLabel(name ?? widget.studyName, id)}.pdf',
+        'Space syntax atlas $_title',
+        'application/pdf',
+      );
     } catch (e) {
       if (mounted) {
         // The atlas is written before it is shared, so if only the share failed
         // the file is still there. Say where, rather than leaving the analyst
         // with an exception and nothing to show for the wait.
         final built = File('$docsPath/atlas_$studyId.pdf').existsSync();
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          duration: const Duration(seconds: 8),
-          content: Text(built
-              ? (Platform.isIOS
-                  ? 'Could not open the share sheet, but the atlas was built: '
-                      'Files > On My iPhone/iPad > SpaceSyntaxApp > '
-                      'atlas_$studyId.pdf'
-                  : 'Could not save, but the atlas was built at '
-                      '$docsPath/atlas_$studyId.pdf')
-              : '$e'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 8),
+            content: Text(
+              built
+                  ? (Platform.isIOS
+                        ? 'Could not open the share sheet, but the atlas was built: '
+                              'Files > On My iPhone/iPad > SpaceSyntaxApp > '
+                              'atlas_$studyId.pdf'
+                        : 'Could not save, but the atlas was built at '
+                              '$docsPath/atlas_$studyId.pdf')
+                  : '$e',
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _sharing = false);
@@ -1709,70 +2296,93 @@ class _ResultsScreenState extends State<ResultsScreen>
           routeInfo = on
               ? ''
               : (mode == 'route'
-                  ? 'Route - tap the street you are travelling FROM'
-                  : 'Depth - tap a street to see how far every other street is in turning');
+                    ? 'Route - tap the street you are travelling FROM'
+                    : 'Depth - tap a street to see how far every other street is in turning');
         });
       },
       child: Container(
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: on ? const Color(0xFF7BE38B) : _surface.withValues(alpha: 0.92),
+          color: on
+              ? const Color(0xFF7BE38B)
+              : _surface.withValues(alpha: 0.92),
           border: Border.all(color: on ? const Color(0xFF7BE38B) : _border),
           borderRadius: BorderRadius.circular(22),
         ),
         child: preparingRoute && !on
             ? const Padding(
                 padding: EdgeInsets.all(13),
-                child: CircularProgressIndicator(strokeWidth: 2, color: _dim))
+                child: CircularProgressIndicator(strokeWidth: 2, color: _dim),
+              )
             : Icon(icon, size: 18, color: on ? _bg : const Color(0xFFB8C2CE)),
       ),
     );
   }
 
   Widget _pathBanner() => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: const Color(0xF2161B22),
-            border: Border.all(color: const Color(0xFF7BE38B)),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(children: [
-            if (tracing) ...[
-              const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: _text)),
-              const SizedBox(width: 10),
-            ],
-            Expanded(
-              child: Text(routeInfo,
-                  style: const TextStyle(fontSize: 12.5, color: _text)),
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xF2161B22),
+        border: Border.all(color: const Color(0xFF7BE38B)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          if (tracing) ...[
+            const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2, color: _text),
             ),
-          ]),
-        ),
-      );
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: Text(
+              routeInfo,
+              style: const TextStyle(fontSize: 12.5, color: _text),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _recomputeOverlay() => Positioned.fill(
-        child: Container(
-          color: const Color(0xB30C1015),
-          child: Center(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5, color: _text)),
-              const SizedBox(height: 14),
-              const Text('Re-running…', style: TextStyle(fontSize: 13.5, color: _dim)),
-              if (recomputeProgress.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(recomputeProgress,
-                    style: const TextStyle(
-                        fontSize: 12.5, fontFamily: 'monospace', color: _text)),
-              ],
-            ]),
-          ),
+    child: Container(
+      color: const Color(0xB30C1015),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(strokeWidth: 2.5, color: _text),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Re-running…',
+              style: TextStyle(fontSize: 13.5, color: _dim),
+            ),
+            if (recomputeProgress.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                recomputeProgress,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontFamily: 'monospace',
+                  color: _text,
+                ),
+              ),
+            ],
+          ],
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _detailCard(SegmentResult s) {
     final pct = res.percentile(s, key);
@@ -1784,69 +2394,119 @@ class _ResultsScreenState extends State<ResultsScreen>
         border: Border.all(color: _border),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-            child: Text(s.name ?? '(unnamed ${s.highway})',
-                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: _text)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  s.name ?? '(unnamed ${s.highway})',
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                    color: _text,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE8A28A),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  '${pct.toStringAsFixed(0)}th pct',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontFamily: 'monospace',
+                    color: _bg,
+                  ),
+                ),
+              ),
+            ],
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-            decoration: BoxDecoration(
-                color: const Color(0xFFE8A28A), borderRadius: BorderRadius.circular(6)),
-            child: Text('${pct.toStringAsFixed(0)}th pct',
-                style: const TextStyle(fontSize: 10.5, fontFamily: 'monospace', color: _bg)),
+          const SizedBox(height: 6),
+          Text(
+            '$key ${(s.values[key] ?? 0).toStringAsFixed(3)} - ${s.lengthM.toStringAsFixed(0)} m',
+            style: const TextStyle(
+              fontSize: 12,
+              fontFamily: 'monospace',
+              color: Color(0xFF9AA5B2),
+            ),
           ),
-        ]),
-        const SizedBox(height: 6),
-        Text('$key ${(s.values[key] ?? 0).toStringAsFixed(3)} - ${s.lengthM.toStringAsFixed(0)} m',
-            style: const TextStyle(fontSize: 12, fontFamily: 'monospace', color: Color(0xFF9AA5B2))),
-        const SizedBox(height: 10),
-        Wrap(spacing: 14, runSpacing: 6, children: [
-          for (final r in res.radii)
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('R$r', style: const TextStyle(fontSize: 9.5, fontFamily: 'monospace', color: _dim)),
-              Text((s.values['${measure}_R$r'] ?? 0).toStringAsFixed(3),
-                  style: const TextStyle(fontSize: 12.5, fontFamily: 'monospace', color: _text)),
-            ]),
-        ]),
-      ]),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 14,
+            runSpacing: 6,
+            children: [
+              for (final r in res.radii)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'R$r',
+                      style: const TextStyle(
+                        fontSize: 9.5,
+                        fontFamily: 'monospace',
+                        color: _dim,
+                      ),
+                    ),
+                    Text(
+                      (s.values['${measure}_R$r'] ?? 0).toStringAsFixed(3),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontFamily: 'monospace',
+                        color: _text,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
   // ---------- shared widgets ----------
 
-  Widget _circleButton(IconData icon, VoidCallback onTap,
-          {bool active = false, VoidCallback? onLongPress}) =>
-      InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: _surface.withValues(alpha: 0.92),
-            border: Border.all(color: active ? const Color(0xFFE23B2B) : _border),
-            borderRadius: BorderRadius.circular(22),
-          ),
-          child: Icon(icon,
-              size: 18,
-              color: active ? const Color(0xFFE23B2B) : const Color(0xFFB8C2CE)),
-        ),
-      );
+  Widget _circleButton(
+    IconData icon,
+    VoidCallback onTap, {
+    bool active = false,
+    VoidCallback? onLongPress,
+  }) => InkWell(
+    onTap: onTap,
+    onLongPress: onLongPress,
+    child: Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(
+        color: _surface.withValues(alpha: 0.92),
+        border: Border.all(color: active ? const Color(0xFFE23B2B) : _border),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Icon(
+        icon,
+        size: 18,
+        color: active ? const Color(0xFFE23B2B) : const Color(0xFFB8C2CE),
+      ),
+    ),
+  );
 
   /// Owner call 2026-08-28 (second pass): tap opens the panel — the slider
   /// and the every-radius/this-radius choice are the feature, and hiding
   /// them behind a long-press buried it. Long-press is the quick switch,
   /// toggling the filter at the default demanding threshold.
   void _toggleForeground() => setState(() {
-        if (threshold != null) {
-          threshold = null;
-        } else {
-          final (lo, hi) = _measureRange();
-          threshold = lo + (hi - lo) * 0.75;
-        }
-      });
+    if (threshold != null) {
+      threshold = null;
+    } else {
+      final (lo, hi) = _measureRange();
+      threshold = lo + (hi - lo) * 0.75;
+    }
+  });
 
   /// Phone layout has no sidebar, so the tuning panel gets a sheet of its own.
   void _showFilterSheet() {
@@ -1865,111 +2525,137 @@ class _ResultsScreenState extends State<ResultsScreen>
   }
 
   Widget _segmented() => Container(
-        height: 44,
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: _surface.withValues(alpha: 0.92),
-          border: Border.all(color: _border),
-          borderRadius: BorderRadius.circular(22),
-        ),
-        // NC / TD / CH are the raw layers (P2): the same analysis, before
-        // normalisation — and they exist for the whole fetched network, so
-        // the buffer is inspectable instead of cropped away.
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          for (final m in ['NACH', 'NAIN', 'CH', 'TD', 'NC'])
-            GestureDetector(
-              onTap: () => setState(() => measure = m),
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                    horizontal: m.length > 2 ? 13 : 10),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: m == measure ? _text : Colors.transparent,
-                  borderRadius: BorderRadius.circular(19),
+    height: 44,
+    padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(
+      color: _surface.withValues(alpha: 0.92),
+      border: Border.all(color: _border),
+      borderRadius: BorderRadius.circular(22),
+    ),
+    // NC / TD / CH are the raw layers (P2): the same analysis, before
+    // normalisation — and they exist for the whole fetched network, so
+    // the buffer is inspectable instead of cropped away.
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final m in ['NACH', 'NAIN', 'CH', 'TD', 'NC'])
+          GestureDetector(
+            onTap: () => setState(() => measure = m),
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: m.length > 2 ? 13 : 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: m == measure ? _text : Colors.transparent,
+                borderRadius: BorderRadius.circular(19),
+              ),
+              child: Text(
+                m,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: m == measure ? _bg : _dim,
                 ),
-                child: Text(m,
-                    style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: m == measure ? _bg : _dim)),
               ),
             ),
-        ]),
-      );
+          ),
+      ],
+    ),
+  );
 
   Widget _chip(String label, bool sel, VoidCallback onTap) => GestureDetector(
-        onTap: onTap,
-        child: Container(
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: sel ? _text : _surface.withValues(alpha: 0.92),
-            border: Border.all(color: sel ? _text : _border),
-            borderRadius: BorderRadius.circular(20),
+    onTap: onTap,
+    child: Container(
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: sel ? _text : _surface.withValues(alpha: 0.92),
+        border: Border.all(color: sel ? _text : _border),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontFamily: 'monospace',
+            fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+            color: sel ? _bg : const Color(0xFFB8C2CE),
           ),
-          child: Center(
-              widthFactor: 1,
-              child: Text(label,
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontFamily: 'monospace',
-                      fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-                      color: sel ? _bg : const Color(0xFFB8C2CE)))),
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _satSlider({double width = 150}) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: _surface.withValues(alpha: 0.9),
-          border: Border.all(color: _border),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Tooltip(
-            message: 'Satellite strength - also used by the printed atlas.\n'
-                'Set it where the darkest streets are still readable.',
-            child: Icon(Icons.satellite_alt,
-                size: 15, color: satOpacity > 0.05 ? _text : _dim),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: _surface.withValues(alpha: 0.9),
+      border: Border.all(color: _border),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Tooltip(
+          message:
+              'Satellite strength - also used by the printed atlas.\n'
+              'Set it where the darkest streets are still readable.',
+          child: Icon(
+            Icons.satellite_alt,
+            size: 15,
+            color: satOpacity > 0.05 ? _text : _dim,
           ),
-          SizedBox(
-            width: width,
-            child: SliderTheme(
-              data: SliderThemeData(
-                trackHeight: 2.5,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-                activeTrackColor: _text,
-                inactiveTrackColor: _border,
-                thumbColor: _text,
-              ),
-              child: Slider(
-                value: satOpacity,
-                onChanged: (v) => setState(() => satOpacity = v),
-              ),
+        ),
+        SizedBox(
+          width: width,
+          child: SliderTheme(
+            data: SliderThemeData(
+              trackHeight: 2.5,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+              activeTrackColor: _text,
+              inactiveTrackColor: _border,
+              thumbColor: _text,
+            ),
+            child: Slider(
+              value: satOpacity,
+              onChanged: (v) => setState(() => satOpacity = v),
             ),
           ),
-          // The number matters because this value prints: an analyst who found
-          // a setting that works for a city should be able to repeat it.
-          SizedBox(
-            width: 26,
-            child: Text('${(satOpacity * 100).round()}',
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                    fontSize: 10.5,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    color: satOpacity > 0.05 ? _text : _dim)),
+        ),
+        // The number matters because this value prints: an analyst who found
+        // a setting that works for a city should be able to repeat it.
+        SizedBox(
+          width: 26,
+          child: Text(
+            '${(satOpacity * 100).round()}',
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: satOpacity > 0.05 ? _text : _dim,
+            ),
           ),
-        ]),
-      );
+        ),
+      ],
+    ),
+  );
 
-  Widget _attribution() => Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        if (satOpacity > 0.05)
-          Text(esriWorldImagery.attribution,
-              style: const TextStyle(fontSize: 8.5, color: _dim)),
-        const Text('Map data (c) OpenStreetMap contributors ODbL',
-            style: TextStyle(fontSize: 8.5, color: _dim)),
-      ]);
+  Widget _attribution() => Column(
+    crossAxisAlignment: CrossAxisAlignment.end,
+    children: [
+      if (satOpacity > 0.05)
+        Text(
+          esriWorldImagery.attribution,
+          style: const TextStyle(fontSize: 8.5, color: _dim),
+        ),
+      const Text(
+        'Map data (c) OpenStreetMap contributors ODbL',
+        style: TextStyle(fontSize: 8.5, color: _dim),
+      ),
+    ],
+  );
 
   void _showCleaningSheet() {
     final c = res.cleaning;
@@ -1978,61 +2664,103 @@ class _ResultsScreenState extends State<ResultsScreen>
       context: context,
       backgroundColor: _surface,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (_) => Padding(
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 36),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Network cleanup',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: _text)),
-          const SizedBox(height: 4),
-          const Text('Automatic - fully logged in the exported bundle',
-              style: TextStyle(fontSize: 12.5, color: _dim)),
-          const SizedBox(height: 14),
-          for (final row in [
-            ('T-junctions repaired', n('junctions_induced')),
-            ('Duplicate lines removed', n('duplicates_removed')),
-            ('Roundabouts simplified', n('roundabouts_collapsed')),
-            if (((c['twin_pairs_merged'] ?? 0) as num) > 0)
-              ('Twinned carriageways merged', '${n('twin_pairs_merged')} pairs'),
-            ('Duplicate slip roads removed', n('slip_roads_removed')),
-            ('Broken ends healed', n('endpoints_healed')),
-            ('Dangling ends trimmed', n('stubs_trimmed')),
-            ('Junction clusters consolidated', n('junction_clusters_consolidated')),
-            ('Internal edges absorbed', n('internal_edges_dropped')),
-            ('Gates applied (yours)', n('gates_applied')),
-            ('Private network excluded',
-                '${(((c['private_excluded_share'] ?? 0) as num) * 100).toStringAsFixed(1)}%'),
-            // Item 7: the exclusion itself has no per-way position to mark on
-            // the map (ss-core only totals it, in CleaningSummary), so it
-            // shows here rather than as a cleanup-map mark.
-            if (res.isPedestrian && ((c['shadow_footways_excluded_ways'] ?? 0) as num) > 0)
-              ('Footways excluded as sidewalk (shadowing a street)',
-                  '${n('shadow_footways_excluded_ways')} ways, '
-                  '${(((c['shadow_footways_excluded_len_m'] ?? 0) as num) / 1000).toStringAsFixed(1)} km'),
-          ])
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(children: [
-                Expanded(child: Text(row.$1, style: const TextStyle(fontSize: 14, color: _text))),
-                Text(row.$2,
-                    style: const TextStyle(
-                        fontSize: 13.5, fontFamily: 'monospace', color: Color(0xFFB8C2CE))),
-              ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Network cleanup',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: _text,
+              ),
             ),
-          if (((c['components_kept'] ?? 1) as num) > 1) ...[
             const SizedBox(height: 4),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Text(
+            const Text(
+              'Automatic - fully logged in the exported bundle',
+              style: TextStyle(fontSize: 12.5, color: _dim),
+            ),
+            const SizedBox(height: 14),
+            for (final row in [
+              ('T-junctions repaired', n('junctions_induced')),
+              ('Duplicate lines removed', n('duplicates_removed')),
+              ('Roundabouts simplified', n('roundabouts_collapsed')),
+              if (((c['twin_pairs_merged'] ?? 0) as num) > 0)
+                (
+                  'Twinned carriageways merged',
+                  '${n('twin_pairs_merged')} pairs',
+                ),
+              ('Duplicate slip roads removed', n('slip_roads_removed')),
+              ('Broken ends healed', n('endpoints_healed')),
+              ('Dangling ends trimmed', n('stubs_trimmed')),
+              (
+                'Junction clusters consolidated',
+                n('junction_clusters_consolidated'),
+              ),
+              ('Internal edges absorbed', n('internal_edges_dropped')),
+              ('Gates applied (yours)', n('gates_applied')),
+              (
+                'Private network excluded',
+                '${(((c['private_excluded_share'] ?? 0) as num) * 100).toStringAsFixed(1)}%',
+              ),
+              // Item 7: the exclusion itself has no per-way position to mark on
+              // the map (ss-core only totals it, in CleaningSummary), so it
+              // shows here rather than as a cleanup-map mark.
+              if (res.isPedestrian &&
+                  ((c['shadow_footways_excluded_ways'] ?? 0) as num) > 0)
+                (
+                  'Footways excluded as sidewalk (shadowing a street)',
+                  '${n('shadow_footways_excluded_ways')} ways, '
+                      '${(((c['shadow_footways_excluded_len_m'] ?? 0) as num) / 1000).toStringAsFixed(1)} km',
+                ),
+            ])
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        row.$1,
+                        style: const TextStyle(fontSize: 14, color: _text),
+                      ),
+                    ),
+                    Text(
+                      row.$2,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontFamily: 'monospace',
+                        color: Color(0xFFB8C2CE),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (((c['components_kept'] ?? 1) as num) > 1) ...[
+              const SizedBox(height: 4),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Text(
                   '${c['components_kept']} separate walkable areas — each piece a walker '
                   'never leaves the others to cross between',
-                  style: const TextStyle(fontSize: 13, color: Color(0xFF3FB566))),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: Color(0xFF3FB566),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            const Text(
+              'Bundle exported to Files > SpaceSyntaxApp > export_latest on every run.',
+              style: TextStyle(fontSize: 11.5, color: _dim),
             ),
           ],
-          const SizedBox(height: 8),
-          const Text('Bundle exported to Files > SpaceSyntaxApp > export_latest on every run.',
-              style: TextStyle(fontSize: 11.5, color: _dim)),
-        ]),
+        ),
       ),
     );
   }
@@ -2040,30 +2768,44 @@ class _ResultsScreenState extends State<ResultsScreen>
   /// Item 4: a walkable study never looks like today's vehicular one — this
   /// mark travels with the study's name wherever it is shown.
   Widget _walkableBadge() => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: const Color(0xFF3FB566).withValues(alpha: 0.15),
-          border: Border.all(color: const Color(0xFF3FB566).withValues(alpha: 0.6)),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: const Text('WALKABLE',
-            style: TextStyle(
-                fontSize: 9, letterSpacing: 1.1, color: Color(0xFF3FB566), fontFamily: 'monospace')),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    decoration: BoxDecoration(
+      color: const Color(0xFF3FB566).withValues(alpha: 0.15),
+      border: Border.all(color: const Color(0xFF3FB566).withValues(alpha: 0.6)),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: const Text(
+      'WALKABLE',
+      style: TextStyle(
+        fontSize: 9,
+        letterSpacing: 1.1,
+        color: Color(0xFF3FB566),
+        fontFamily: 'monospace',
+      ),
+    ),
+  );
 
   Widget _legend() => GestureDetector(
-      onTap: _showCleaningSheet,
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: _surface.withValues(alpha: 0.9),
-          border: Border.all(color: _border),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('$measure - R$radius',
-              style: const TextStyle(
-                  fontSize: 10.5, fontFamily: 'monospace', color: _dim, letterSpacing: 1)),
+    onTap: _showCleaningSheet,
+    child: Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: _surface.withValues(alpha: 0.9),
+        border: Border.all(color: _border),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$measure - R$radius',
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontFamily: 'monospace',
+              color: _dim,
+              letterSpacing: 1,
+            ),
+          ),
           const SizedBox(height: 6),
           Container(
             width: 120,
@@ -2074,37 +2816,50 @@ class _ResultsScreenState extends State<ResultsScreen>
             ),
           ),
           const SizedBox(height: 4),
-          const Text('cleanup report',
-              style: TextStyle(fontSize: 8.5, color: _dim, letterSpacing: 0.5)),
+          const Text(
+            'cleanup report',
+            style: TextStyle(fontSize: 8.5, color: _dim, letterSpacing: 0.5),
+          ),
           if (res.isPedestrian) ...[
             const SizedBox(height: 4),
-            const Text('walkable network - squares, footways and paths kept',
-                style: TextStyle(fontSize: 8.5, color: Color(0xFF3FB566))),
+            const Text(
+              'walkable network - squares, footways and paths kept',
+              style: TextStyle(fontSize: 8.5, color: Color(0xFF3FB566)),
+            ),
           ],
           if (activeFrame?.clip != null && widget.studyM != null) ...[
             const SizedBox(height: 4),
-            Text('values valid within ${_distance(widget.studyM!)} of the pin',
-                style: const TextStyle(fontSize: 8.5, color: _dim)),
+            Text(
+              'values valid within ${_distance(widget.studyM!)} of the pin',
+              style: const TextStyle(fontSize: 8.5, color: _dim),
+            ),
           ],
           // A sampled study must never look like an exact one, so this sits
           // on the legend, permanently, wherever choice is shown (P5 item 8).
           if (res.choiceSampled != null) ...[
             const SizedBox(height: 5),
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.functions, size: 11, color: Color(0xFFE8A28A)),
-              const SizedBox(width: 4),
-              Text(
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.functions, size: 11, color: Color(0xFFE8A28A)),
+                const SizedBox(width: 4),
+                Text(
                   'CHOICE SAMPLED '
                   '${(((res.choiceSampled!['fraction'] as num?)?.toDouble() ?? 0) * 100).round()}%',
                   style: const TextStyle(
-                      fontSize: 8.5,
-                      letterSpacing: 0.8,
-                      fontFamily: 'monospace',
-                      color: Color(0xFFE8A28A))),
-            ]),
+                    fontSize: 8.5,
+                    letterSpacing: 0.8,
+                    fontFamily: 'monospace',
+                    color: Color(0xFFE8A28A),
+                  ),
+                ),
+              ],
+            ),
           ],
-        ]),
-      ));
+        ],
+      ),
+    ),
+  );
 
   Widget _detailSheet(SegmentResult s) {
     final pct = res.percentile(s, key);
@@ -2115,47 +2870,90 @@ class _ResultsScreenState extends State<ResultsScreen>
         border: Border(top: BorderSide(color: _border)),
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-            child: Text(s.name ?? '(unnamed ${s.highway})',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: _text)),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-                color: const Color(0xFFE8A28A), borderRadius: BorderRadius.circular(6)),
-            child: Text('${pct.toStringAsFixed(0)}th pct',
-                style: const TextStyle(fontSize: 11, fontFamily: 'monospace', color: _bg)),
-          ),
-          const SizedBox(width: 8),
-          GestureDetector(
-              onTap: () => setState(() => selected = null),
-              child: const Icon(Icons.close, size: 18, color: _dim)),
-        ]),
-        const SizedBox(height: 6),
-        Text(
-          '$key ${(s.values[key] ?? 0).toStringAsFixed(3)} - ${s.lengthM.toStringAsFixed(0)} m - '
-          '${res.isPedestrian ? 'walkable' : 'vehicular'} graph',
-          style: const TextStyle(fontSize: 13, fontFamily: 'monospace', color: Color(0xFF9AA5B2)),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 44,
-          child: ListView(scrollDirection: Axis.horizontal, children: [
-            for (final r in res.radii)
-              Padding(
-                padding: const EdgeInsets.only(right: 14),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('R$r',
-                      style: const TextStyle(fontSize: 10, fontFamily: 'monospace', color: _dim)),
-                  Text((s.values['${measure}_R$r'] ?? 0).toStringAsFixed(3),
-                      style: const TextStyle(fontSize: 13, fontFamily: 'monospace', color: _text)),
-                ]),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  s.name ?? '(unnamed ${s.highway})',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: _text,
+                  ),
+                ),
               ),
-          ]),
-        ),
-      ]),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE8A28A),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  '${pct.toStringAsFixed(0)}th pct',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                    color: _bg,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () => setState(() => selected = null),
+                child: const Icon(Icons.close, size: 18, color: _dim),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '$key ${(s.values[key] ?? 0).toStringAsFixed(3)} - ${s.lengthM.toStringAsFixed(0)} m - '
+            '${res.isPedestrian ? 'walkable' : 'vehicular'} graph',
+            style: const TextStyle(
+              fontSize: 13,
+              fontFamily: 'monospace',
+              color: Color(0xFF9AA5B2),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 44,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final r in res.radii)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'R$r',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontFamily: 'monospace',
+                            color: _dim,
+                          ),
+                        ),
+                        Text(
+                          (s.values['${measure}_R$r'] ?? 0).toStringAsFixed(3),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontFamily: 'monospace',
+                            color: _text,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -2166,7 +2964,11 @@ class _Fit {
   final Rect bounds;
   _Fit(this.scale, this.origin, this.bounds);
   Offset toCanvas(Offset local) =>
-      Offset((local.dx - bounds.left) * scale, (bounds.bottom - local.dy) * scale) + origin;
+      Offset(
+        (local.dx - bounds.left) * scale,
+        (bounds.bottom - local.dy) * scale,
+      ) +
+      origin;
   Offset fromCanvas(Offset canvas) {
     final c = canvas - origin;
     return Offset(bounds.left + c.dx / scale, bounds.bottom - c.dy / scale);
@@ -2189,11 +2991,21 @@ class _NetworkPainter extends CustomPainter {
   /// a frame with a clip: everything outside it is dimmed, never removed
   final StudyFrame? clipFrame;
   // repaints on pinch (constant screen widths) and on tile arrival
-  _NetworkPainter(this.res, this.classes, this.selected, this.showNames, this.transform,
-      this.tiles, this.satOpacity,
-      [this.routePts, this.depthVals, this.metricPts, this.highlight, this.studyM,
-      this.clipFrame])
-      : super(repaint: Listenable.merge([transform, tiles]));
+  _NetworkPainter(
+    this.res,
+    this.classes,
+    this.selected,
+    this.showNames,
+    this.transform,
+    this.tiles,
+    this.satOpacity, [
+    this.routePts,
+    this.depthVals,
+    this.metricPts,
+    this.highlight,
+    this.studyM,
+    this.clipFrame,
+  ]) : super(repaint: Listenable.merge([transform, tiles]));
 
   /// The frame's clip in scene space.
   Path? _clipPath(_Fit fit) {
@@ -2204,9 +3016,12 @@ class _NetworkPainter extends CustomPainter {
     final centre = fit.toCanvas(res.mercLocal(f.lat, f.lon));
     final w = f.widthM / k * fit.scale, h = f.heightM / k * fit.scale;
     return switch (c) {
-      FrameClip.rect => Path()..addRect(Rect.fromCenter(center: centre, width: w, height: h)),
-      FrameClip.circle => Path()
-        ..addOval(Rect.fromCircle(center: centre, radius: math.min(w, h) / 2)),
+      FrameClip.rect =>
+        Path()..addRect(Rect.fromCenter(center: centre, width: w, height: h)),
+      FrameClip.circle =>
+        Path()..addOval(
+          Rect.fromCircle(center: centre, radius: math.min(w, h) / 2),
+        ),
     };
   }
 
@@ -2233,7 +3048,9 @@ class _NetworkPainter extends CustomPainter {
       var d = 0.0;
       while (d < metric.length) {
         canvas.drawPath(
-            metric.extractPath(d, math.min(d + dash, metric.length)), paint);
+          metric.extractPath(d, math.min(d + dash, metric.length)),
+          paint,
+        );
         d += dash + gap;
       }
     }
@@ -2254,7 +3071,8 @@ class _NetworkPainter extends CustomPainter {
     final inv = Matrix4.inverted(transform.value);
     final sceneRect = MatrixUtils.transformRect(inv, Offset.zero & size);
     final mPerScreenPx = 1.0 / (fit.scale * viewerScale);
-    var zi = (math.log(2 * merc.mercHalf / 256.0 / mPerScreenPx) / math.ln2).round();
+    var zi = (math.log(2 * merc.mercHalf / 256.0 / mPerScreenPx) / math.ln2)
+        .round();
     zi = zi.clamp(3, tiles.source.maxZoom);
     final t = 2 * merc.mercHalf / (1 << zi); // tile size in mercator metres
     // scene corners -> local -> absolute mercator
@@ -2278,12 +3096,15 @@ class _NetworkPainter extends CustomPainter {
         final mx0 = tx * t - merc.mercHalf;
         final myTop = merc.mercHalf - ty * t;
         final a = fit.toCanvas(Offset(mx0 - res.pinMx, myTop - res.pinMy));
-        final b = fit.toCanvas(Offset(mx0 + t - res.pinMx, myTop - t - res.pinMy));
+        final b = fit.toCanvas(
+          Offset(mx0 + t - res.pinMx, myTop - t - res.pinMy),
+        );
         canvas.drawImageRect(
-            img,
-            Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
-            Rect.fromPoints(a, b),
-            paint);
+          img,
+          Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+          Rect.fromPoints(a, b),
+          paint,
+        );
       }
     }
   }
@@ -2301,7 +3122,9 @@ class _NetworkPainter extends CustomPainter {
     // (§8.5): 0 turns = blue, deepest = red, unreachable = dim.
     if (depthVals != null && depthVals!.length == res.segments.length) {
       final finite = depthVals!.whereType<double>().toList()..sort();
-      final maxD = finite.isEmpty ? 1.0 : finite[(finite.length * 0.98).floor().clamp(0, finite.length - 1)];
+      final maxD = finite.isEmpty
+          ? 1.0
+          : finite[(finite.length * 0.98).floor().clamp(0, finite.length - 1)];
       for (var i = 0; i < res.segments.length; i++) {
         final s = res.segments[i];
         final d = depthVals![i];
@@ -2312,8 +3135,8 @@ class _NetworkPainter extends CustomPainter {
           ..color = d == null
               ? const Color(0xFF2A323C)
               : _ramp[((d / (maxD == 0 ? 1 : maxD)) * (_ramp.length - 1))
-                  .clamp(0, _ramp.length - 1)
-                  .round()];
+                    .clamp(0, _ramp.length - 1)
+                    .round()];
         final path = Path();
         for (var j = 0; j < s.pts.length; j++) {
           final p = fit.toCanvas(s.pts[j]);
@@ -2326,56 +3149,58 @@ class _NetworkPainter extends CustomPainter {
         canvas.drawPath(path, paint);
       }
     } else {
-    for (var klass = 0; klass < _ramp.length; klass++) {
-      final paint = Paint()
-        ..color = _ramp[klass]
-        ..strokeWidth = (0.9 + klass * 0.32) / z
-        ..strokeCap = StrokeCap.round
-        ..style = PaintingStyle.stroke;
-      // With the filter on, everything below the threshold stays visible but
-      // recedes: you need the discarded network as context to see the shape of
-      // what survived, so this dims rather than hides.
-      final dim = Paint()
-        ..color = const Color(0xFF39424E).withValues(alpha: 0.5)
-        ..strokeWidth = 0.7 / z
-        ..strokeCap = StrokeCap.round
-        ..style = PaintingStyle.stroke;
-      // The buffer (analysed but outside the study circle) is drawn in the
-      // same spectrum, faded and thinner — it was computed, so it can be
-      // inspected, and how its values decay toward the fetch boundary is
-      // exactly what edge effects look like (P2). The class breaks still
-      // come from in-study segments only, so colours mean the same thing on
-      // both sides of the broken circle.
-      final buffer = Paint()
-        ..color = _ramp[klass].withValues(alpha: 0.4)
-        ..strokeWidth = (0.9 + klass * 0.32) * 0.7 / z
-        ..strokeCap = StrokeCap.round
-        ..style = PaintingStyle.stroke;
-      final filterOn = highlight != null;
-      for (var i = 0; i < res.segments.length; i++) {
-        final s = res.segments[i];
-        final passes = s.inStudy && (highlight?[i] ?? true);
-        // buffer keeps its spectrum class unless the foreground filter is on,
-        // in which case it recedes with everything else below the threshold
-        final colouredBuffer = !s.inStudy && !filterOn;
-        if (passes || colouredBuffer) {
-          if (classes[i] != klass) continue;
-        } else if (klass != 0) {
-          continue;
-        }
-        final path = Path();
-        for (var j = 0; j < s.pts.length; j++) {
-          final p = fit.toCanvas(s.pts[j]);
-          if (j == 0) {
-            path.moveTo(p.dx, p.dy);
-          } else {
-            path.lineTo(p.dx, p.dy);
+      for (var klass = 0; klass < _ramp.length; klass++) {
+        final paint = Paint()
+          ..color = _ramp[klass]
+          ..strokeWidth = (0.9 + klass * 0.32) / z
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke;
+        // With the filter on, everything below the threshold stays visible but
+        // recedes: you need the discarded network as context to see the shape of
+        // what survived, so this dims rather than hides.
+        final dim = Paint()
+          ..color = const Color(0xFF39424E).withValues(alpha: 0.5)
+          ..strokeWidth = 0.7 / z
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke;
+        // The buffer (analysed but outside the study circle) is drawn in the
+        // same spectrum, faded and thinner — it was computed, so it can be
+        // inspected, and how its values decay toward the fetch boundary is
+        // exactly what edge effects look like (P2). The class breaks still
+        // come from in-study segments only, so colours mean the same thing on
+        // both sides of the broken circle.
+        final buffer = Paint()
+          ..color = _ramp[klass].withValues(alpha: 0.4)
+          ..strokeWidth = (0.9 + klass * 0.32) * 0.7 / z
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke;
+        final filterOn = highlight != null;
+        for (var i = 0; i < res.segments.length; i++) {
+          final s = res.segments[i];
+          final passes = s.inStudy && (highlight?[i] ?? true);
+          // buffer keeps its spectrum class unless the foreground filter is on,
+          // in which case it recedes with everything else below the threshold
+          final colouredBuffer = !s.inStudy && !filterOn;
+          if (passes || colouredBuffer) {
+            if (classes[i] != klass) continue;
+          } else if (klass != 0) {
+            continue;
           }
+          final path = Path();
+          for (var j = 0; j < s.pts.length; j++) {
+            final p = fit.toCanvas(s.pts[j]);
+            if (j == 0) {
+              path.moveTo(p.dx, p.dy);
+            } else {
+              path.lineTo(p.dx, p.dy);
+            }
+          }
+          canvas.drawPath(
+            path,
+            passes ? paint : (colouredBuffer ? buffer : dim),
+          );
         }
-        canvas.drawPath(path,
-            passes ? paint : (colouredBuffer ? buffer : dim));
       }
-    }
     }
     final clip = _clipPath(fit);
     if (clip == null) _paintStudyCircle(canvas, fit, z);
@@ -2440,12 +3265,21 @@ class _NetworkPainter extends CustomPainter {
     {
       final p = fit.toCanvas(Offset.zero); // local (0,0) is the pin
       final r = 5.0 / z;
-      canvas.drawCircle(p + Offset(0, -3.2 * r), r * 1.5,
-          Paint()..color = const Color(0xFFFFFFFF));
-      canvas.drawCircle(p + Offset(0, -3.2 * r), r * 1.1,
-          Paint()..color = const Color(0xFF0C1015));
-      canvas.drawCircle(p + Offset(0, -3.2 * r), r * 0.38,
-          Paint()..color = const Color(0xFFFFFFFF));
+      canvas.drawCircle(
+        p + Offset(0, -3.2 * r),
+        r * 1.5,
+        Paint()..color = const Color(0xFFFFFFFF),
+      );
+      canvas.drawCircle(
+        p + Offset(0, -3.2 * r),
+        r * 1.1,
+        Paint()..color = const Color(0xFF0C1015),
+      );
+      canvas.drawCircle(
+        p + Offset(0, -3.2 * r),
+        r * 0.38,
+        Paint()..color = const Color(0xFFFFFFFF),
+      );
       final stem = Path()
         ..moveTo(p.dx, p.dy)
         ..lineTo(p.dx - r * 0.8, p.dy - 2.6 * r)
@@ -2453,28 +3287,34 @@ class _NetworkPainter extends CustomPainter {
         ..close();
       canvas.drawPath(stem, Paint()..color = const Color(0xFFFFFFFF));
       canvas.drawPath(
-          stem,
-          Paint()
-            ..color = const Color(0xFF0C1015)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2 / z);
+        stem,
+        Paint()
+          ..color = const Color(0xFF0C1015)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2 / z,
+      );
     }
     for (final g in res.gates) {
       final p = fit.toCanvas(g.pt);
       final r = 7 / z;
       canvas.drawCircle(p, r, Paint()..color = _bg);
       canvas.drawCircle(
-          p,
-          r,
-          Paint()
-            ..color = g.applied ? const Color(0xFFE8A28A) : _dim
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.5 / z);
+        p,
+        r,
+        Paint()
+          ..color = g.applied ? const Color(0xFFE8A28A) : _dim
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5 / z,
+      );
       final bar = Paint()
         ..color = g.applied ? const Color(0xFFE8A28A) : _dim
         ..strokeWidth = 2.5 / z
         ..strokeCap = StrokeCap.round;
-      canvas.drawLine(p + Offset(-4 / z, 4 / z), p + Offset(4 / z, -4 / z), bar);
+      canvas.drawLine(
+        p + Offset(-4 / z, 4 / z),
+        p + Offset(4 / z, -4 / z),
+        bar,
+      );
     }
     if (showNames) {
       final seen = <String>{};
@@ -2484,9 +3324,13 @@ class _NetworkPainter extends CustomPainter {
         final mid = fit.toCanvas(s.pts[s.pts.length ~/ 2]);
         final tp = TextPainter(
           text: TextSpan(
-              text: s.name,
-              style: TextStyle(
-                  fontSize: 9 / z, color: const Color(0xFFB8C2CE), fontFamily: 'monospace')),
+            text: s.name,
+            style: TextStyle(
+              fontSize: 9 / z,
+              color: const Color(0xFFB8C2CE),
+              fontFamily: 'monospace',
+            ),
+          ),
           textDirection: TextDirection.ltr,
         )..layout();
         tp.paint(canvas, mid + Offset(3 / z, 3 / z));
@@ -2497,18 +3341,22 @@ class _NetworkPainter extends CustomPainter {
       // after, undimmed — it says where the numbers are valid, and a frame
       // is only presentation.
       final inv = Matrix4.inverted(transform.value);
-      final visible = MatrixUtils.transformRect(inv, Offset.zero & size).inflate(4 / z);
+      final visible = MatrixUtils.transformRect(
+        inv,
+        Offset.zero & size,
+      ).inflate(4 / z);
       final veil = Path()
         ..fillType = PathFillType.evenOdd
         ..addRect(visible)
         ..addPath(clip, Offset.zero);
       canvas.drawPath(veil, Paint()..color = const Color(0xB30C1015));
       canvas.drawPath(
-          clip,
-          Paint()
-            ..color = const Color(0x99FFFFFF)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.0 / z);
+        clip,
+        Paint()
+          ..color = const Color(0x99FFFFFF)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0 / z,
+      );
       _paintStudyCircle(canvas, fit, z);
     }
   }

@@ -21,6 +21,25 @@ import 'pipeline.dart';
 
 const _channel = MethodChannel('dev.leandrop0x.foreground/cloud');
 
+/// Step 3b: a walkable pin gets its own iCloud key space. Both native sides
+/// (`AppDelegate.swift`, `MainFlutterWindow.swift`) already pass through only
+/// keys starting `study:` or `studyw:`; this is the Dart side of that split
+/// — a build ≤39 never asks for `studyw:` keys at all, so it never sees a
+/// variant it cannot run (see docs/walkable-step3-2026-09.md's cloud_sync
+/// finding for why the old `study:`-only scheme let a synced walkable pin
+/// confuse an old device into starting a vehicular run over it).
+String _cloudKeyPrefix(String graphVariant) =>
+    graphVariant == 'pedestrian' ? 'studyw:' : 'study:';
+
+/// The id half of a `study:<id>` / `studyw:<id>` key, or null for anything
+/// else — a key an older or newer scheme wrote that this build does not
+/// recognise is skipped, not guessed at.
+String? _idFromCloudKey(String key) {
+  if (key.startsWith('studyw:')) return key.substring('studyw:'.length);
+  if (key.startsWith('study:')) return key.substring('study:'.length);
+  return null;
+}
+
 /// One study as it travels: the pin, its settings, its name, its corrections.
 class CloudStudy {
   final String id;
@@ -106,7 +125,8 @@ class CloudSync {
       final raw = await _channel.invokeMapMethod<String, String>('get');
       if (raw == null) return out;
       raw.forEach((k, v) {
-        final id = k.substring('study:'.length);
+        final id = _idFromCloudKey(k);
+        if (id == null) return;
         try {
           final s = CloudStudy.fromJson(
               id, jsonDecode(v) as Map<String, dynamic>);
@@ -120,7 +140,7 @@ class CloudSync {
   static Future<void> push(CloudStudy s) async {
     try {
       await _channel.invokeMethod('put', {
-        'key': 'study:${s.id}',
+        'key': '${_cloudKeyPrefix(s.graphVariant)}${s.id}',
         'value': jsonEncode(s.toJson()),
       });
     } catch (_) {

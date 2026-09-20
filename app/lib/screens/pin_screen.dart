@@ -27,6 +27,20 @@ Future<String?> _suggestFromCells(List<String> paths, double lat, double lon) =>
         ? Future.value(null)
         : Isolate.run(() => suggestStudyName(namedLinesFromCells(paths, lat, lon)));
 
+/// Top-level for the same reason: a closure written inline in a State
+/// method's Timer callback shares that method's context, so `Isolate.run`
+/// tries to send the State's own Timer field along with it (unsendable) —
+/// a real failure, caught by navigation_test.dart's fake-async harness.
+Future<PreLoadEstimate> _estimateFromDisk(String docs, double lat, double lon, double fetchR,
+        bool isPedestrian, bool includePrivate) =>
+    Isolate.run(() => estimateSegmentsForStudy(
+        docs: docs,
+        lat: lat,
+        lon: lon,
+        fetchR: fetchR,
+        isPedestrian: isPedestrian,
+        includePrivate: includePrivate));
+
 const _bg = Color(0xFF10141A);
 const _surface = Color(0xFF161B22);
 const _border = Color(0xFF232A33);
@@ -93,6 +107,19 @@ class _PinScreenState extends State<PinScreen> {
   Timer? _suggestDebounce;
   int _suggestSeq = 0;
 
+  /// Step 4-1: the real segment count from whatever map is already on disk
+  /// (device_budget.dart's estimateSegmentsForStudy) — null until the
+  /// debounce fires, or when no map covers this pin yet, in which case
+  /// `_estimate` below falls back to the density guess. Reading a region's
+  /// cells or the cached extract is real file I/O, so this runs off the UI
+  /// thread on the same debounce/sequence pattern as `_scheduleSuggestion`,
+  /// never from build().
+  int? _diskSegments;
+  String? _estimateCaveat;
+  Timer? _estimateDebounce;
+  int _estimateSeq = 0;
+  (double, double, String, bool)? _lastEstimateKey;
+
   @override
   void initState() {
     super.initState();
@@ -139,7 +166,40 @@ class _PinScreenState extends State<PinScreen> {
   @override
   void dispose() {
     _suggestDebounce?.cancel();
+    _estimateDebounce?.cancel();
     super.dispose();
+  }
+
+  /// Cheap key comparison, called once per build; only schedules the real
+  /// (file-I/O) refresh when the pin, variant or private setting actually
+  /// changed since the last one — so this is safe to call unconditionally
+  /// from build() without re-reading a region's cells every frame.
+  void _maybeScheduleEstimateRefresh() {
+    final key = (_pin.value.$1, _pin.value.$2, graphVariant, includePrivate);
+    if (key == _lastEstimateKey) return;
+    _lastEstimateKey = key;
+    _scheduleEstimateRefresh();
+  }
+
+  /// Step 4-1: count kept-way length from the map already on disk, once the
+  /// pin settles — same debounce idea as `_scheduleSuggestion`, kept
+  /// separate because a stale name suggestion and a stale size estimate
+  /// fail differently and there is no reason to couple their timers.
+  void _scheduleEstimateRefresh() {
+    _estimateDebounce?.cancel();
+    _estimateDebounce = Timer(const Duration(milliseconds: 450), () async {
+      final (lat, lon) = _pin.value;
+      final fr = fetchR;
+      final ped = isPedestrian;
+      final priv = includePrivate;
+      final seq = ++_estimateSeq;
+      final est = await _estimateFromDisk(appDocs, lat, lon, fr, ped, priv);
+      if (!mounted || seq != _estimateSeq) return;
+      setState(() {
+        _diskSegments = est.fromMap ? est.segments : null;
+        _estimateCaveat = est.caveat;
+      });
+    });
   }
 
   /// Re-suggest a name once the pin settles. Only local data is read: the
@@ -186,10 +246,23 @@ class _PinScreenState extends State<PinScreen> {
   bool running = false;
   String status = '';
   DeviceBudget? _budget;
+
+  /// Step 4-1: the real count when a map is already on disk (_diskSegments,
+  /// filled in by the debounce above); otherwise the same density guess as
+  /// before, tripled for a walkable study — squares, footways and paths
+  /// roughly triple the vehicular figure across the run matrix's four
+  /// cities (device_budget.dart's estimateSegmentsForStudy has the figures).
+  int get _segmentsEstimate {
+    final disk = _diskSegments;
+    if (disk != null) return disk;
+    final guess = estimateSegmentsForRadius(fetchR);
+    return isPedestrian ? guess * 3 : guess;
+  }
+
   SizeEstimate? get _estimate {
     if (radii.isEmpty) return null;
     return assessStudy(
-      segments: estimateSegmentsForRadius(fetchR),
+      segments: _segmentsEstimate,
       radii: radii.length + 1, // + Rn
       budget: _budget ??
           const DeviceBudget(
@@ -203,7 +276,7 @@ class _PinScreenState extends State<PinScreen> {
     final b = _budget ??
         const DeviceBudget(
             availableBytes: 0, physicalBytes: 0, processors: 4, lowPower: false);
-    final segs = estimateSegmentsForRadius(fetchR);
+    final segs = _segmentsEstimate;
     final per = radiiPerPassFor(segs, radii.length + 1, b);
     return (per, workerCapFor(segs, per, b));
   }
@@ -426,6 +499,7 @@ class _PinScreenState extends State<PinScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _maybeScheduleEstimateRefresh();
     return WindowTitle(
       title: 'New study',
       child: LayoutBuilder(builder: (context, c) {
@@ -822,6 +896,11 @@ class _PinScreenState extends State<PinScreen> {
               ]),
             );
           }),
+          if (_diskSegments == null && _estimateCaveat != null) ...[
+            const SizedBox(height: 6),
+            Text(_estimateCaveat!,
+                style: const TextStyle(fontSize: 11, color: _dim, height: 1.35)),
+          ],
         ],
         const SizedBox(height: 12),
         if (running) ...[

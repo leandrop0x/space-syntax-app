@@ -67,7 +67,9 @@ class MainFlutterWindow: NSWindow {
         store.synchronize()
         var out: [String: String] = [:]
         for (k, v) in store.dictionaryRepresentation {
-          if k.hasPrefix("study:"), let s = v as? String { out[k] = s }
+          // Step 3b: a walkable pin's own key space (`studyw:`) — build ≤39
+          // never asks for these, so it never sees a variant it cannot run.
+          if (k.hasPrefix("study:") || k.hasPrefix("studyw:")), let s = v as? String { out[k] = s }
         }
         result(out)
 

@@ -9,10 +9,14 @@
 // we compare that against a peak-memory estimate built from the parts that
 // actually scale, and refuse — or warn about — studies that cannot fit.
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
+
+import 'acquire.dart' show sharedExtractFits;
+import 'regions.dart' show regionCellsForBox;
 
 const _channel = MethodChannel('dev.leandrop0x.foreground/device');
 
@@ -290,4 +294,210 @@ int estimateSegmentsForRadius(double fetchRadiusM) {
   const refRadius = 4000.0, refLinks = 38476.0;
   final scale = (fetchRadiusM / refRadius) * (fetchRadiusM / refRadius);
   return (refLinks * scale).round();
+}
+
+// ---------------------------------------------------------------------------
+// Step 4-1: a size estimate from the real map, when one is already on disk.
+//
+// estimateSegmentsForRadius above is a density guess — Metro Manila's own
+// density, applied everywhere, which is exactly wrong for a sparse suburb or
+// a dense historic core. When a downloaded region or the cached extract
+// already covers the fetch box, there is no need to guess: the raw ways are
+// right there, so this sums the length of the ones the engine would KEEP
+// (a simplified mirror of ss-core's osm.rs classify() — the highway-tag
+// whitelist and the private-road check, not the area/indoor/sidewalk-subtype/
+// shadow-footway refinements, which move a small fraction of the total
+// length and are not worth duplicating in Dart for a planning figure) and
+// divides by the mean length a final segment comes out to, calibrated from
+// the run matrix below.
+
+/// ss-core osm.rs's INCLUDE (vehicular).
+const _includeVehicular = {
+  'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential',
+  'living_street', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link',
+  'tertiary_link',
+};
+
+/// ss-core osm.rs's INCLUDE_PED (pedestrian) — trunk/trunk_link and cycleway
+/// are deliberately absent here too, same reason as the Rust source: each
+/// has its own conditional below rather than a flat list membership.
+const _includePedestrian = {
+  'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street',
+  'primary_link', 'secondary_link', 'tertiary_link', 'pedestrian', 'footway', 'path',
+  'steps', 'track', 'service',
+};
+
+const _sidewalkLike = {'sidewalk', 'crossing', 'traffic_island', 'access_aisle', 'link'};
+
+bool _isPrivateVehicular(Map<String, dynamic> tags) {
+  final mv = tags['motor_vehicle'];
+  if (mv == 'private' || mv == 'no') return true;
+  if (mv != null) return false;
+  return tags['access'] == 'private' || tags['access'] == 'no';
+}
+
+bool _isPrivatePedestrian(Map<String, dynamic> tags) {
+  final foot = tags['foot'];
+  if (foot == 'yes' || foot == 'designated' || foot == 'permissive') return false;
+  return tags['access'] == 'private' || tags['access'] == 'no';
+}
+
+/// Would ss-core's classify() keep this way? See the file header for what
+/// is deliberately left out.
+bool _keptWay(Map<String, dynamic> tags, {required bool pedestrian, required bool includePrivate}) {
+  final hw = tags['highway'] as String?;
+  if (hw == null) return false;
+  if (tags['area'] == 'yes') return false; // a square: not a line length
+  if (pedestrian && (tags['indoor'] == 'yes' || hw == 'corridor')) return false;
+  final bool includedClass;
+  if (hw == 'service') {
+    final svc = tags['service'];
+    includedClass = svc == null || svc == 'alley';
+  } else if (pedestrian) {
+    if (hw == 'trunk' || hw == 'trunk_link') {
+      includedClass = tags['foot'] != 'no' && tags['motorroad'] != 'yes';
+    } else if (hw == 'cycleway') {
+      includedClass =
+          tags['foot'] == 'yes' || tags['foot'] == 'designated' || tags['foot'] == 'permissive';
+    } else {
+      includedClass = _includePedestrian.contains(hw);
+    }
+  } else {
+    includedClass = _includeVehicular.contains(hw);
+  }
+  if (!includedClass) return false;
+  if (pedestrian && (tags['foot'] == 'no' || tags['foot'] == 'private')) return false;
+  if (pedestrian && hw == 'footway' && _sidewalkLike.contains(tags['footway'])) return false;
+  final private = pedestrian ? _isPrivatePedestrian(tags) : _isPrivateVehicular(tags);
+  if (private && !includePrivate) return false;
+  return true;
+}
+
+double _haversineM(double lat1, double lon1, double lat2, double lon2) {
+  const r = 6371000.0;
+  final p1 = lat1 * math.pi / 180.0, p2 = lat2 * math.pi / 180.0;
+  final dphi = (lat2 - lat1) * math.pi / 180.0;
+  final dlmb = (lon2 - lon1) * math.pi / 180.0;
+  final a = math.sin(dphi / 2) * math.sin(dphi / 2) +
+      math.cos(p1) * math.cos(p2) * math.sin(dlmb / 2) * math.sin(dlmb / 2);
+  return 2 * r * math.asin(math.sqrt(a));
+}
+
+/// Total length, in metres, of the kept ways among [ways] ({id, tags,
+/// nodes} maps, the shape every raw-extract source in this app already
+/// uses — region cells, the cached extract, an Overpass fetch).
+double keptWayLengthMeters(
+  Map<int, List<double>> nodePos,
+  List<dynamic> ways, {
+  required bool pedestrian,
+  required bool includePrivate,
+}) {
+  var total = 0.0;
+  for (final wRaw in ways) {
+    final w = wRaw as Map<String, dynamic>;
+    final tags = ((w['tags'] as Map?) ?? const {}).cast<String, dynamic>();
+    if (!_keptWay(tags, pedestrian: pedestrian, includePrivate: includePrivate)) continue;
+    double? plat, plon;
+    for (final idRaw in (w['nodes'] as List)) {
+      final p = nodePos[(idRaw as num).toInt()];
+      if (p == null) {
+        plat = null;
+        plon = null;
+        continue;
+      }
+      if (plat != null && plon != null) {
+        total += _haversineM(plat, plon, p[0], p[1]);
+      }
+      plat = p[0];
+      plon = p[1];
+    }
+  }
+  return total;
+}
+
+/// Metres of kept way per FINAL segment the engine produces — the run
+/// matrix's own figures (ss-cli, study-m 1200, radii 400/800, 20 Sep 2026),
+/// weighted by each city's own segment count:
+///   vehicular:  singapore 78.0 m, barcelona 84.6 m, tokyo 47.2 m, venice
+///               107.2 m -> weighted mean 73.8 m/segment
+///   pedestrian: singapore 119.5 m, barcelona 61.4 m, tokyo 53.1 m, venice
+///               39.0 m -> weighted mean 104.8 m/segment
+/// The spread across cities (39-120 m) is real — a network shaped very
+/// differently from these four can still be well off, the same caveat
+/// every other planning figure in this file already carries.
+const _meanSegmentLenVehicularM = 74.0;
+const _meanSegmentLenPedestrianM = 105.0;
+
+/// The result of [estimateSegmentsForStudy]: either a real count from a map
+/// already on disk, or the density guess (with [caveat] set when it is a
+/// walkable study — squares, footways and paths triple the vehicular
+/// figure across the run matrix's four cities, and that multiplier is
+/// itself only a planning figure).
+class PreLoadEstimate {
+  final int segments;
+  final bool fromMap;
+  final String? caveat;
+  const PreLoadEstimate(this.segments, {required this.fromMap, this.caveat});
+}
+
+/// Step 4-1: COUNT when the map is already on disk (a downloaded region
+/// covering the whole fetch box, or the cached extract for this exact pin);
+/// otherwise fall back to the density guess, tripled for a walkable study.
+/// Reads whichever map source it finds, so this does real (synchronous)
+/// file I/O — callers on a build-frequently path (the pin screen) should
+/// run it off the UI thread and debounce it, the same way the pin screen
+/// already debounces its name suggestion (see pin_screen.dart's own
+/// _scheduleSuggestion), not call it directly from build().
+PreLoadEstimate estimateSegmentsForStudy({
+  required String docs,
+  required double lat,
+  required double lon,
+  required double fetchR,
+  required bool isPedestrian,
+  required bool includePrivate,
+}) {
+  Map<int, List<double>>? nodePos;
+  List<dynamic>? ways;
+
+  final have = regionCellsForBox(docs, lat, lon, fetchR);
+  if (have.used > 0 && have.missing.isEmpty) {
+    nodePos = {
+      for (final e in have.nodes.entries)
+        e.key: [(e.value['lat'] as num).toDouble(), (e.value['lon'] as num).toDouble()],
+    };
+    ways = have.ways.values.toList();
+  } else if (sharedExtractFits(docs, lat, lon, fetchR)) {
+    try {
+      final v =
+          jsonDecode(File('$docs/extract.json').readAsStringSync()) as Map<String, dynamic>;
+      nodePos = {
+        for (final n in (v['nodes'] as List))
+          ((n as Map)['id'] as num).toInt(): [
+            (n['lat'] as num).toDouble(),
+            (n['lon'] as num).toDouble(),
+          ],
+      };
+      ways = v['ways'] as List;
+    } catch (_) {
+      nodePos = null;
+      ways = null;
+    }
+  }
+
+  if (nodePos != null && ways != null) {
+    final keptM =
+        keptWayLengthMeters(nodePos, ways, pedestrian: isPedestrian, includePrivate: includePrivate);
+    final meanLen = isPedestrian ? _meanSegmentLenPedestrianM : _meanSegmentLenVehicularM;
+    return PreLoadEstimate((keptM / meanLen).round(), fromMap: true);
+  }
+
+  final guess = estimateSegmentsForRadius(fetchR);
+  if (isPedestrian) {
+    return PreLoadEstimate(guess * 3,
+        fromMap: false,
+        caveat: 'A guess from typical street density, tripled for a walkable network - a '
+            'historic core with many footways, paths and squares can hold far more than '
+            'that.');
+  }
+  return PreLoadEstimate(guess, fromMap: false);
 }
