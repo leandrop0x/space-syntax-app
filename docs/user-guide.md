@@ -96,6 +96,58 @@ If you proceed, the milestone saves below make a large run survivable.
 
 ---
 
+## 2a. Which network?
+
+Beside **Include gated / private roads** is a second choice: **Streets for
+vehicles** or **Everything walkable**.
+
+**Streets for vehicles** is today's network — the one every study before this
+made and the one every older study on your device still holds. It is
+carriageways only: footways, paths, squares and steps are left out, the same
+as it has always been.
+
+**Everything walkable** analyses the network a pedestrian actually uses:
+
+- **Squares and plazas** are kept as open walking space, not just the streets
+  that frame them — a plaza you can cross on foot behaves like one in the
+  numbers too. Where OpenStreetMap drew a path into the square, the app joins
+  it to the square's own edge; where the square has no drawn entrance, it
+  tries to open one from what is nearby. Some squares still cannot be opened —
+  a construction site with genuinely no way in, mapping gaps at the edge of
+  the download. Those are never silently dropped: the cleaning report names
+  each one and says why, and you can join it by hand with the **Link** or
+  **Extend** tools (§6) the same as any other gap.
+- **Footways and sidewalks.** An untagged footway that runs alongside a kept
+  street for most of its length is treated as that street's own sidewalk, not
+  an independent path — walking on the sidewalk and walking on the road are
+  the same trip, and counting both would double it. This is on by default;
+  the switch under **Everything walkable** turns it off if you want every
+  drawn line kept as its own path regardless. A footway explicitly labelled a
+  sidewalk or a crossing in OpenStreetMap's own tags is excluded the same way,
+  labelled or not. Both kinds are counted in the cleaning report (as
+  kilometres, not marked on the map — the map mark would need to know exactly
+  which street a sidewalk belongs to, which is a later refinement).
+- **Islands** are kept when they are large enough to be a real place (at least
+  500 m of street) and some street on them comes within reach of the study
+  area — Giudecca and San Giorgio Maggiore stay in a Venice study as their own
+  pieces, the way a pedestrian actually experiences them: real, but not
+  reachable on foot from the mainland. A stray fragment far outside the study,
+  or too short to be more than a mapping artefact, is dropped, and the
+  cleaning report says how much.
+- **Ferries and indoor routes are out.** A ferry has no street to walk, and an
+  indoor route (a station concourse, a mall corridor) is a different kind of
+  space this app is not modelling yet.
+- **Private ways** follow the same switch as the vehicular network — off by
+  default, on if you asked for gated and private roads to be included.
+
+**Older studies, and studies on other devices.** A study made before this
+feature reads as, and stays, a vehicular study — nothing about it changes
+underfoot. A walkable pin syncs to another device only once that device is
+running this build or later; an older device simply never sees it, rather
+than opening it wrong.
+
+---
+
 ## 3. Working anywhere, and on more than one device
 
 **Map regions.** Under **Regions** (the globe on Studies, or ⌘R on a Mac), pick anywhere in the world, choose an area
