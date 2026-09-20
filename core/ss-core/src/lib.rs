@@ -198,19 +198,21 @@ fn run_study_on(
 ) -> StudyResult {
     let mut net = net;
     let keep = keep_roundabout_points(&cfg.edits, zone);
-    let (mut log, mut summary) = clean::clean_with(&mut net, &cfg.params, &keep);
+    let (mut log, mut summary) =
+        clean::clean_with(&mut net, &cfg.params, &keep, &build.sidewalk_orphan_verts);
     // structural corrections (links/unlinks) can rescue stranded fragments,
     // so they run before the largest-component filter; gates run after it so
     // the areas they cut off stay visible as unreachable network
     edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
         edits::EditPhase::Structural, cfg.params.extend_max_m);
-    clean::finalize_topology(&mut net, &mut summary);
+    clean::finalize_topology(&mut net, &cfg.params, &mut summary);
     edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
         edits::EditPhase::Gates, cfg.params.extend_max_m);
     let applied_gates = apply_gates(&mut net, &cfg.gates, zone, &mut log, &mut summary);
     let total = build.included_len_m + build.private_excluded_len_m;
     summary.private_excluded_share =
         if total > 0.0 { build.private_excluded_len_m / total } else { 0.0 };
+    summary.sidewalks_excluded_len_m = build.sidewalks_excluded_len_m;
     // Rig only: adopt depthmapX's segment definition so a validation run
     // compares identical networks rather than two different models of one.
     if cfg.params.oracle_straight {
@@ -821,5 +823,241 @@ mod tests {
         // all three reach each other
         let r = res.analysis.per_radius.last().unwrap();
         assert!(r.node_count.iter().all(|&nc| nc == 3.0), "nc {:?}", r.node_count);
+    }
+
+    /// Fix 6b: a real path that only ever reached the street through a
+    /// sidewalk loses its connection when fix 1 excludes that sidewalk as a
+    /// duplicate. The dead end this leaves is welded at 15 m — wider than
+    /// the pedestrian mode's normal 3 m — because it is reconnecting what
+    /// fix 1 orphaned, not bridging a fresh OSM gap. A plain independent
+    /// dead end at the same distance, with no excluded sidewalk behind it,
+    /// must NOT get the wider radius.
+    #[test]
+    fn fix6b_sidewalk_orphan_reconnection() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        // the street, along y = 0
+        let a = add_node(-100.0, 0.0, &mut nodes);
+        let b = add_node(100.0, 0.0, &mut nodes);
+        // a real path, aimed at the street, ending 8 m short (beyond the 3 m
+        // pedestrian default, within the 15 m orphan radius) — its near end
+        // (p) used to also be a sidewalk endpoint
+        let p = add_node(0.0, 8.0, &mut nodes);
+        let f = add_node(0.0, 30.0, &mut nodes);
+        // the sidewalk fix 1 excludes: p (shared with Path) to q (near the street)
+        let q = add_node(0.0, 1.0, &mut nodes);
+        // a second, unrelated path at the same 8 m distance, no sidewalk
+        // behind it: must NOT get the wider radius
+        let p2 = add_node(40.0, 8.0, &mut nodes);
+        let f2 = add_node(40.0, 30.0, &mut nodes);
+        let ways = vec![
+            RawWay { id: 1, nodes: vec![a, b], tags: tags(&[("highway", "residential"), ("name", "Main")]) },
+            RawWay { id: 2, nodes: vec![p, f], tags: tags(&[("highway", "path"), ("name", "Path")]) },
+            RawWay { id: 3, nodes: vec![q, p], tags: tags(&[("highway", "footway"), ("footway", "sidewalk")]) },
+            RawWay { id: 4, nodes: vec![p2, f2], tags: tags(&[("highway", "path"), ("name", "Lone")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 500.0,
+            nodes, ways,
+        };
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
+            // V1's 500 m piece threshold is not the rule under test here —
+            // this whole fixture is a couple hundred metres end to end.
+            params: Params {
+                min_piece_len_m: 50.0,
+                ..Params::for_variant(model::GraphVariant::Pedestrian)
+            },
+        };
+        let res = run_study(&ex, &cfg);
+        assert_eq!(res.summary.sidewalk_orphans_welded, 1, "log: {:?}", res.log);
+        assert_eq!(res.summary.junctions_induced, 1,
+            "Lone must NOT weld at 8 m under the 3 m pedestrian default: {:?}", res.log);
+        assert!(res.summary.sidewalks_excluded_len_m > 0.0, "the sidewalk's km must be reported");
+        let names: std::collections::HashSet<_> = res.segs.iter().filter_map(|s| s.name.clone()).collect();
+        assert!(names.contains("Path"), "Path must survive, welded back onto Main: {names:?}");
+        assert!(!names.contains("Lone"), "Lone stays a stranded crumb (12 m, well under 500 m): {names:?}");
+        let orphan_weld = res.log.iter().find(|r| r.detail.starts_with("sidewalk_orphan"));
+        assert!(orphan_weld.is_some(), "the weld must be logged as a sidewalk_orphan: {:?}", res.log);
+    }
+
+    /// A small 3x3 street grid (2x2 blocks, 100 m spacing): 12 edges before
+    /// `merge_degree2`, ~1,200 m total — comfortably over V1's 500 m line.
+    /// `id_base` keeps two pieces' node/way ids from colliding when combined.
+    fn grid_piece(id_base: i64, ox: f64, oy: f64, prefix: &str, lat0: f64, lon0: f64) -> (Vec<RawNode>, Vec<RawWay>) {
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut nodes = Vec::new();
+        let mut next_id = id_base;
+        let mut add = |dx: f64, dy: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            next_id += 1;
+            let (lat, lon) = ll(ox + dx, oy + dy);
+            nodes.push(RawNode { id: next_id, lat, lon });
+            next_id
+        };
+        let mut grid = [[0i64; 3]; 3];
+        for (gy, row) in grid.iter_mut().enumerate() {
+            for (gx, cell) in row.iter_mut().enumerate() {
+                *cell = add(gx as f64 * 100.0, gy as f64 * 100.0, &mut nodes);
+            }
+        }
+        let mut ways = Vec::new();
+        let mut wid = id_base + 1000;
+        for gy in 0..3 {
+            wid += 1;
+            let name = format!("{prefix}-h{gy}");
+            ways.push(RawWay {
+                id: wid,
+                nodes: (0..3).map(|gx| grid[gy][gx]).collect(),
+                tags: tags(&[("highway", "residential"), ("name", name.as_str())]),
+            });
+        }
+        for gx in 0..3 {
+            wid += 1;
+            let name = format!("{prefix}-v{gx}");
+            ways.push(RawWay {
+                id: wid,
+                nodes: (0..3).map(|gy| grid[gy][gx]).collect(),
+                tags: tags(&[("highway", "residential"), ("name", name.as_str())]),
+            });
+        }
+        (nodes, ways)
+    }
+
+    /// V1: the engine used to delete a quarter of Venice by keeping only the
+    /// largest piece. In the pedestrian variant it must keep EVERY piece at
+    /// or above 500 m (Main and Island, unrelated grids far apart) and drop
+    /// only the crumb (40 m) — reporting pieces kept, dropped, and the km
+    /// actually dropped (not just a piece count — the coder's other finding).
+    #[test]
+    fn v1_islands_kept_by_length() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let (mut nodes, mut ways) = grid_piece(0, 0.0, 0.0, "Main", lat0, lon0);
+        let (isl_nodes, isl_ways) = grid_piece(1_000, 5_000.0, 0.0, "Island", lat0, lon0);
+        nodes.extend(isl_nodes);
+        ways.extend(isl_ways);
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let (c1lat, c1lon) = ll(10_000.0, 0.0);
+        let (c2lat, c2lon) = ll(10_000.0, 40.0);
+        nodes.push(RawNode { id: 9_001, lat: c1lat, lon: c1lon });
+        nodes.push(RawNode { id: 9_002, lat: c2lat, lon: c2lon });
+        ways.push(RawWay {
+            id: 9_101,
+            nodes: vec![9_001, 9_002],
+            tags: tags(&[("highway", "residential"), ("name", "Crumb")]),
+        });
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 20_000.0,
+            nodes, ways,
+        };
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 20_000.0,
+            radii: vec![400.0], include_rn: false, gates: vec![], edits: vec![],
+            params: Params::for_variant(model::GraphVariant::Pedestrian),
+        };
+        let res = run_study(&ex, &cfg);
+        assert_eq!(res.summary.components_kept, 2, "Main and Island both survive: {:?}", res.log);
+        assert_eq!(res.summary.components_dropped, 1, "only the crumb is a piece dropped");
+        assert!(
+            (res.summary.components_dropped_length_m - 40.0).abs() < 0.5,
+            "dropped length must be the crumb's ~40 m, got {}",
+            res.summary.components_dropped_length_m
+        );
+        let names: std::collections::HashSet<_> = res.segs.iter().filter_map(|s| s.name.clone()).collect();
+        assert!(names.iter().any(|n| n.starts_with("Main")), "Main must survive: {names:?}");
+        assert!(names.iter().any(|n| n.starts_with("Island")), "Island must survive: {names:?}");
+        assert!(!names.contains("Crumb"), "the crumb must be dropped: {names:?}");
+    }
+
+    /// V1's other half of the proof: two disjoint pieces analysed TOGETHER
+    /// must give each piece EXACTLY the numbers it gets analysed ALONE,
+    /// bitwise, on every measure — depthmapX treats a disconnected segment
+    /// map the same way, and `analyze.rs` is not touched to make this true
+    /// (a traversal already only ever reaches its own piece).
+    #[test]
+    fn v1_disjoint_pieces_bitwise_identical() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let (a_nodes, a_ways) = grid_piece(0, 0.0, 0.0, "A", lat0, lon0);
+        let (b_nodes, b_ways) = grid_piece(1_000, 5_000.0, 0.0, "B", lat0, lon0);
+        let combined = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 6_000.0,
+            nodes: a_nodes.iter().cloned().chain(b_nodes.iter().cloned()).collect(),
+            ways: a_ways.iter().cloned().chain(b_ways.iter().cloned()).collect(),
+        };
+        let solo_a = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 600.0, nodes: a_nodes, ways: a_ways,
+        };
+        let solo_b = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 600.0, nodes: b_nodes, ways: b_ways,
+        };
+        let mk_cfg = |study_radius_m: f64| StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m,
+            radii: vec![300.0], include_rn: false, gates: vec![], edits: vec![],
+            params: Params::for_variant(model::GraphVariant::Pedestrian),
+        };
+        let res_combined = run_study(&combined, &mk_cfg(6_000.0));
+        let res_a = run_study(&solo_a, &mk_cfg(300.0));
+        let res_b = run_study(&solo_b, &mk_cfg(300.0));
+
+        assert_eq!(res_combined.summary.components_kept, 2, "both pieces survive: {:?}", res_combined.log);
+        assert_eq!(res_combined.segs.len(), res_a.segs.len() + res_b.segs.len());
+
+        // Identify each piece within the combined run geometrically (B sits
+        // 5,000 m away in x) rather than by name/way id, which merge_degree2
+        // may fuse at a grid's corners — the same fusion happens identically
+        // in each piece's own solo run, so a name-based match is not needed.
+        fn piece_values(
+            segs: &[segment::Segment],
+            rr: &analyze::RadiusResult,
+            keep: impl Fn(&segment::Segment) -> bool,
+        ) -> Vec<(String, u64, u64, u64, u64)> {
+            let mut v: Vec<_> = segs
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| keep(s))
+                .map(|(i, s)| {
+                    (
+                        s.name.clone().unwrap_or_default(),
+                        s.len.to_bits(),
+                        rr.node_count[i].to_bits(),
+                        rr.total_depth[i].to_bits(),
+                        rr.choice[i].to_bits(),
+                    )
+                })
+                .collect();
+            v.sort();
+            v
+        }
+        let rr_combined = &res_combined.analysis.per_radius[0];
+        let rr_a = &res_a.analysis.per_radius[0];
+        let rr_b = &res_b.analysis.per_radius[0];
+        // Segment x is projected UTM easting (~10^5-10^6 m, not the 0/5,000 m
+        // test-local offset), so the split point is the reference pin's own
+        // projected x plus half the 5,000 m separation between the pieces.
+        let base_x = res_combined.zone.project(lat0, lon0).x;
+        let split_x = base_x + 2_500.0;
+        let combined_a = piece_values(&res_combined.segs, rr_combined, |s| s.poly[0].x < split_x);
+        let combined_b = piece_values(&res_combined.segs, rr_combined, |s| s.poly[0].x >= split_x);
+        let solo_a_vals = piece_values(&res_a.segs, rr_a, |_| true);
+        let solo_b_vals = piece_values(&res_b.segs, rr_b, |_| true);
+        assert!(!solo_a_vals.is_empty() && !solo_b_vals.is_empty());
+        assert_eq!(combined_a, solo_a_vals, "piece A must be bitwise identical whether or not B exists");
+        assert_eq!(combined_b, solo_b_vals, "piece B must be bitwise identical whether or not A exists");
     }
 }

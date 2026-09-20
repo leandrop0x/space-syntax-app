@@ -29,6 +29,14 @@ pub struct Tags {
     pub oneway: Option<String>,
     pub service: Option<String>,
     pub tunnel: Option<String>,
+    /// Pedestrian fix 1: the footway subtype (sidewalk/crossing/...) that
+    /// tells a duplicated centreline apart from an independent path.
+    pub footway: Option<String>,
+    /// Pedestrian fix 5: station/mall interiors excluded in v1.
+    pub indoor: Option<String>,
+    /// Pedestrian fix 2: a trunk road built to motorway standard, walkers
+    /// legally excluded regardless of `foot`.
+    pub motorroad: Option<String>,
 }
 
 impl Tags {
@@ -47,6 +55,9 @@ impl Tags {
             "oneway" => self.oneway.as_ref(),
             "service" => self.service.as_ref(),
             "tunnel" => self.tunnel.as_ref(),
+            "footway" => self.footway.as_ref(),
+            "indoor" => self.indoor.as_ref(),
+            "motorroad" => self.motorroad.as_ref(),
             _ => None,
         }
     }
@@ -70,6 +81,9 @@ impl Tags {
             "oneway" => self.oneway = Some(v),
             "service" => self.service = Some(v),
             "tunnel" => self.tunnel = Some(v),
+            "footway" => self.footway = Some(v),
+            "indoor" => self.indoor = Some(v),
+            "motorroad" => self.motorroad = Some(v),
             // everything else is deliberately dropped: see the type's note
             _ => {}
         }
@@ -198,6 +212,17 @@ pub enum GraphVariant {
     Pedestrian,
 }
 
+impl GraphVariant {
+    /// The label every export writes — one source, so a manifest can never
+    /// again say "vehicular" for a run it did not run (export.rs:284 finding).
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            GraphVariant::Vehicular => "vehicular",
+            GraphVariant::Pedestrian => "pedestrian",
+        }
+    }
+}
+
 /// Engine parameters — spec Table 2. Never hardcode these elsewhere (spec §0.1).
 #[derive(Clone, Debug, Serialize)]
 pub struct Params {
@@ -235,6 +260,11 @@ pub struct Params {
     pub node_consolidate_r_m: f64,
     pub rn_cap_m: f64,
     pub include_private_roads: bool,
+    /// V1 (pedestrian only): a connected piece below this total length is a
+    /// crumb and is dropped; at or above it, it survives and is analysed
+    /// within itself (Giudecca, Murano — a quarter of Venice). Vehicular
+    /// R5.4 ignores this and keeps only the single largest piece, unchanged.
+    pub min_piece_len_m: f64,
     /// ORACLE RIG ONLY. Replace every segment's polyline with the straight line
     /// between its endpoints before analysis.
     ///
@@ -273,10 +303,30 @@ impl Default for Params {
             node_consolidate_r_m: 12.0,
             rn_cap_m: 20_000.0,
             include_private_roads: false,
+            min_piece_len_m: 500.0,
             oracle_straight: false,
             tulip_bins: 1024,
             ruleset_version: "1.0-draft".to_string(),
         }
+    }
+}
+
+impl Params {
+    /// Fix 6: pedestrian cleaning radii are sized for lanes, not roads — 12 m
+    /// was tuned for a side street stopping short of a wide road; in Venice
+    /// it welds a dead-end calle across a canal that has no bridge. Any
+    /// caller selecting a variant should build `Params` through here so the
+    /// per-variant defaults apply once, in one place; an explicit override
+    /// (a CLI flag, a matrix run) is applied by the caller afterward and
+    /// simply overwrites the field, same as it always could.
+    pub fn for_variant(variant: GraphVariant) -> Params {
+        let mut p = Params::default();
+        p.variant = variant;
+        if variant == GraphVariant::Pedestrian {
+            p.induce_junction_r_m = 3.0;
+            p.snap_heal_r_m = 2.0;
+        }
+        p
     }
 }
 
@@ -304,7 +354,32 @@ pub struct CleaningSummary {
     pub slip_roads_removed: usize,
     pub stubs_trimmed: usize,
     pub junction_clusters_consolidated: usize,
+    /// R5.4 / V1: pieces dropped — a PIECE count (connected components), not
+    /// an edge count. (Step-0 correction, 20 Sep: `graph.rs` returns
+    /// `ncomp - 1`; the first step-0 report misread this as edges.)
     pub components_dropped: usize,
+    /// Pieces that survived: 1 for vehicular's keep-largest; can be > 1 in
+    /// the pedestrian variant, where V1 keeps every piece at or above
+    /// `min_piece_len_m` (Giudecca, Murano, San Giorgio are separate pieces
+    /// a walker never leaves the island to cross between).
+    #[serde(default)]
+    pub components_kept: usize,
+    /// The coder's step-0 finding: every other cleaning rule logs the length
+    /// it changes: this one only ever counted pieces. Km, not a piece count,
+    /// is what the owner needs to judge whether 500 m is the right line.
+    #[serde(default)]
+    pub components_dropped_length_m: f64,
+    /// Fix 1 (pedestrian only): km of `footway`=sidewalk/crossing/
+    /// traffic_island/access_aisle/link excluded as a duplicate of the
+    /// centreline already in the network.
+    #[serde(default)]
+    pub sidewalks_excluded_len_m: f64,
+    /// Fix 6b subset of `junctions_induced`: a dead end left on a node that
+    /// belonged to an excluded sidewalk/crossing, welded at 15 m instead of
+    /// the mode's normal induce radius — reconnecting what fix 1 orphaned,
+    /// not a fresh gap.
+    #[serde(default)]
+    pub sidewalk_orphans_welded: usize,
     pub private_excluded_share: f64,
     pub gates_applied: usize,
     /// R-LINK: manual connections added by the analyst.
@@ -437,4 +512,31 @@ where
     (&mut de)
         .deserialize_map(ExtractVisitor { on_node: &mut on_node, on_way: &mut on_way })
         .map_err(|e| format!("extract parse: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fix 6: pedestrian's cleaning radii are sized for lanes, not roads —
+    /// 12 m/5 m (vehicular, unchanged) becomes 3 m/2 m the moment a caller
+    /// asks for the pedestrian variant, in one place, so ss-cli, ss-ffi and
+    /// any future caller agree without each having to remember it.
+    #[test]
+    fn fix6_pedestrian_defaults_are_tighter() {
+        let veh = Params::for_variant(GraphVariant::Vehicular);
+        assert_eq!(veh.induce_junction_r_m, 12.0);
+        assert_eq!(veh.snap_heal_r_m, 5.0);
+        let ped = Params::for_variant(GraphVariant::Pedestrian);
+        assert_eq!(ped.induce_junction_r_m, 3.0);
+        assert_eq!(ped.snap_heal_r_m, 2.0);
+        // every other field stays at Params::default()
+        assert_eq!(ped.buffer_factor, Params::default().buffer_factor);
+    }
+
+    #[test]
+    fn graph_variant_as_str_round_trips_the_manifest_label() {
+        assert_eq!(GraphVariant::Vehicular.as_str(), "vehicular");
+        assert_eq!(GraphVariant::Pedestrian.as_str(), "pedestrian");
+    }
 }

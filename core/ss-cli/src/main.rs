@@ -134,6 +134,16 @@ fn main() {
                 .map(|p| serde_json::from_str(&std::fs::read_to_string(p).expect("read gates file"))
                     .expect("gates json: [{\"lat\":..,\"lon\":..}]"))
                 .unwrap_or_default();
+            // --variant selects vehicular (default, today's network) or
+            // pedestrian (spec v1.1 + the walkable-network fixes). Params::
+            // for_variant applies fix 6's pedestrian-only radii here, once,
+            // so every flag below still overrides it same as always.
+            let variant = arg(&args, "variant").unwrap_or_else(|| "vehicular".into());
+            let variant = match variant.as_str() {
+                "vehicular" => GraphVariant::Vehicular,
+                "pedestrian" => GraphVariant::Pedestrian,
+                other => panic!("--variant must be 'vehicular' or 'pedestrian', got '{other}'"),
+            };
             let mut cfg = StudyConfig {
                 pin_lat: lat,
                 pin_lon: lon,
@@ -145,7 +155,7 @@ fn main() {
                     .map(|p| serde_json::from_str(&std::fs::read_to_string(p).expect("read edits file"))
                         .expect("edits json"))
                     .unwrap_or_default(),
-                params: Default::default(),
+                params: ss_core::model::Params::for_variant(variant),
             };
             // --straight: analyse chords, matching the geometry the oracle rig
             // hands depthmapX. Validation only; never how the app runs.
@@ -156,16 +166,6 @@ fn main() {
             if args.contains_key("include-private") {
                 cfg.params.include_private_roads = true;
             }
-            // Step 0 measurement only (docs/pedestrian-network-2026-09-20.md):
-            // run the engine's existing GraphVariant::Pedestrian selection as
-            // it stands today, so the audit reports what the six fixes still
-            // have to change. Not exposed anywhere but this CLI flag.
-            let variant = arg(&args, "variant").unwrap_or_else(|| "vehicular".into());
-            cfg.params.variant = match variant.as_str() {
-                "vehicular" => GraphVariant::Vehicular,
-                "pedestrian" => GraphVariant::Pedestrian,
-                other => panic!("--variant must be 'vehicular' or 'pedestrian', got '{other}'"),
-            };
             // Calibration overrides (spec §0.1: params are the only knobs).
             // Setting a threshold to 0 disables its rule.
             if args.contains_key("merge-twins") {
@@ -248,8 +248,9 @@ fn main() {
                 res.summary.private_excluded_share * 100.0
             );
 
-            export::write_csv(&outdir.join(format!("results_{variant}.csv")), &res.segs, &res.analysis, &res.in_study, &variant).unwrap();
-            export::write_geojson(&outdir.join(format!("results_{variant}.geojson")), &res.segs, &res.analysis, &res.in_study, res.zone, &variant).unwrap();
+            let variant_str = variant.as_str();
+            export::write_csv(&outdir.join(format!("results_{variant_str}.csv")), &res.segs, &res.analysis, &res.in_study, variant_str).unwrap();
+            export::write_geojson(&outdir.join(format!("results_{variant_str}.geojson")), &res.segs, &res.analysis, &res.in_study, res.zone, variant_str).unwrap();
             export::write_summary(&outdir.join("summary_stats.csv"), &res.analysis, &res.in_study).unwrap();
             export::write_cleaning_log(&outdir.join("cleaning_log.csv"), &res.log).unwrap();
             // Segment map as DXF for the depthmapX oracle rig (spec 12.1).

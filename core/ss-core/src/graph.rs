@@ -43,6 +43,16 @@ pub struct BuildStats {
     pub private_excluded_len_m: f64,
     pub other_excluded_ways: usize,
     pub components_dropped: usize,
+    /// Fix 1 (pedestrian only): km of sidewalk/crossing duplicate excluded.
+    pub sidewalks_excluded_len_m: f64,
+    /// Fix 6b: vertex indices whose underlying OSM node belonged to a way
+    /// excluded as a sidewalk/crossing duplicate (fix 1). A kept dead end
+    /// found here gets a wider weld search (15 m) because fix 1 just took
+    /// away the only line it used to connect through. Always empty for the
+    /// vehicular variant, which never excludes anything this way. Carried on
+    /// `BuildStats` rather than `Net` itself so `analyze.rs`'s own `Net`
+    /// fixture (spec: 0 lines touched, ever) never has to know it exists.
+    pub sidewalk_orphan_verts: std::collections::HashSet<usize>,
     pub epsg: u32,
 }
 
@@ -181,6 +191,10 @@ impl Net {
         let mut private_len = 0.0;
         let mut included_len = 0.0;
         let mut other_excluded = 0usize;
+        let mut sidewalk_excluded_len = 0.0;
+        // Fix 6b: nodes that belonged to an excluded sidewalk/crossing, so a
+        // kept dead end left there can get the wider 15 m orphan search.
+        let mut sidewalk_orphan_nodes: std::collections::HashSet<i64> = std::collections::HashSet::new();
         ways(&mut |w: &RawWay| match osm::classify(w, params) {
             Selection::Include => {
                 for nid in &w.nodes {
@@ -192,6 +206,13 @@ impl Net {
                     w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
                 private_len += polyline_len(&pts);
             }
+            Selection::ExcludedSidewalk => {
+                let pts: Vec<Pt> =
+                    w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+                sidewalk_excluded_len += polyline_len(&pts);
+                sidewalk_orphan_nodes.extend(w.nodes.iter().copied());
+                other_excluded += 1;
+            }
             Selection::ExcludedOther => other_excluded += 1,
         });
 
@@ -200,6 +221,7 @@ impl Net {
         let mut vert_of: HashMap<i64, usize> = HashMap::new();
         let mut verts: Vec<Pt> = Vec::new();
         let mut edges: Vec<Edge> = Vec::new();
+        let mut orphan_verts: std::collections::HashSet<usize> = std::collections::HashSet::new();
         ways(&mut |w: &RawWay| {
             if osm::classify(w, params) != Selection::Include {
                 return;
@@ -225,10 +247,14 @@ impl Net {
                     span.iter().filter_map(|id| node_pos.get(id).copied()).collect();
                 if poly.len() >= 2 {
                     let mut vid = |nid: i64, p: Pt| -> usize {
-                        *vert_of.entry(nid).or_insert_with(|| {
+                        let idx = *vert_of.entry(nid).or_insert_with(|| {
                             verts.push(p);
                             verts.len() - 1
-                        })
+                        });
+                        if sidewalk_orphan_nodes.contains(&nid) {
+                            orphan_verts.insert(idx);
+                        }
+                        idx
                     };
                     let a = vid(span[0], poly[0]);
                     let b = vid(*span.last().unwrap(), *poly.last().unwrap());
@@ -258,12 +284,14 @@ impl Net {
         net.rebuild_adj();
         // Smaller components are NOT dropped here: endpoint healing (R6.4c)
         // must get its chance to weld digitisation gaps first. clean() ends
-        // with keep_largest_component, so analysis still sees one component.
+        // with finalize_topology, so analysis sees the pieces the variant keeps.
         let stats = BuildStats {
             included_len_m: included_len,
             private_excluded_len_m: private_len,
             other_excluded_ways: other_excluded,
             components_dropped: 0,
+            sidewalks_excluded_len_m: sidewalk_excluded_len,
+            sidewalk_orphan_verts: orphan_verts,
             epsg: zone.epsg(),
         };
         (net, stats)
@@ -285,8 +313,10 @@ impl Net {
         self.adj[v].len()
     }
 
-    /// R5.4: keep only the largest connected component. Returns dropped count.
-    pub fn keep_largest_component(&mut self) -> usize {
+    /// Union-find over alive edges: `comp[v] == usize::MAX` for a vertex with
+    /// no alive edge (never a piece of its own). Shared by both component
+    /// rules below so vehicular and pedestrian agree on what a "piece" is.
+    fn connected_components(&self) -> (Vec<usize>, usize) {
         let n = self.verts.len();
         let mut comp = vec![usize::MAX; n];
         let mut ncomp = 0usize;
@@ -307,21 +337,63 @@ impl Net {
             }
             ncomp += 1;
         }
+        (comp, ncomp)
+    }
+
+    /// R5.4 (vehicular): keep only the largest connected piece, by edge
+    /// count — unchanged from before V1. Returns (pieces dropped, km dropped).
+    pub fn keep_largest_component(&mut self) -> (usize, f64) {
+        let (comp, ncomp) = self.connected_components();
         if ncomp <= 1 {
-            return 0;
+            return (0, 0.0);
         }
         let mut sizes = vec![0usize; ncomp];
         for e in self.edges.iter().filter(|e| e.alive) {
             sizes[comp[e.a]] += 1;
         }
         let best = sizes.iter().enumerate().max_by_key(|(_, s)| **s).map(|(i, _)| i).unwrap();
+        let mut dropped_len = 0.0;
         for e in self.edges.iter_mut() {
             if e.alive && comp[e.a] != best {
+                dropped_len += e.len();
                 e.alive = false;
             }
         }
         self.rebuild_adj();
-        ncomp - 1
+        (ncomp - 1, dropped_len)
+    }
+
+    /// V1 (pedestrian): keep EVERY piece with at least `min_len_m` of line —
+    /// only the crumbs are dropped. Giudecca, Murano and San Giorgio are
+    /// separate pieces a walker never crosses between; each is then analysed
+    /// within itself, exactly as depthmapX treats a disconnected segment map
+    /// (`analyze.rs` is untouched — a traversal already reaches only its own
+    /// piece). Returns (pieces kept, pieces dropped, km dropped).
+    pub fn keep_pieces_by_length(&mut self, min_len_m: f64) -> (usize, usize, f64) {
+        let (comp, ncomp) = self.connected_components();
+        if ncomp == 0 {
+            return (0, 0, 0.0);
+        }
+        let mut lens = vec![0.0f64; ncomp];
+        for e in self.edges.iter().filter(|e| e.alive) {
+            lens[comp[e.a]] += e.len();
+        }
+        let (mut kept, mut dropped, mut dropped_len) = (0usize, 0usize, 0.0);
+        for &l in &lens {
+            if l >= min_len_m {
+                kept += 1;
+            } else {
+                dropped += 1;
+                dropped_len += l;
+            }
+        }
+        for e in self.edges.iter_mut() {
+            if e.alive && lens[comp[e.a]] < min_len_m {
+                e.alive = false;
+            }
+        }
+        self.rebuild_adj();
+        (kept, dropped, dropped_len)
     }
 
     /// Contract vertices per `map` (old -> new representative). Representatives'

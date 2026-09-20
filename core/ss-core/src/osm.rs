@@ -8,18 +8,29 @@ const INCLUDE: &[&str] = &[
     "tertiary_link",
 ];
 
-/// Pedestrian network (spec v1.1): walkable streets + dedicated foot
-/// infrastructure; no motorways, trunk only with explicit foot access.
+/// Pedestrian network (spec v1.1, §2 fixes 1-5): walkable streets + dedicated
+/// foot infrastructure. `trunk`/`trunk_link` and `cycleway` are NOT listed
+/// here — each has its own conditional rule below (fixes 2, 3). Sidewalk-like
+/// `footway` subtypes are filtered back out after this list matches (fix 1).
 const INCLUDE_PED: &[&str] = &[
     "primary", "secondary", "tertiary", "unclassified", "residential", "living_street",
     "primary_link", "secondary_link", "tertiary_link", "pedestrian", "footway", "path",
     "steps", "track", "service",
 ];
 
+/// Fix 1: a `footway` with one of these subtypes duplicates a centreline
+/// already in the network (a drawn sidewalk or a crossing, not an
+/// independent path) and splits one street's through-movement three ways.
+const SIDEWALK_LIKE: &[&str] = &["sidewalk", "crossing", "traffic_island", "access_aisle", "link"];
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Selection {
     Include,
     ExcludedPrivate,
+    /// Fix 1 (pedestrian only): a sidewalk/crossing duplicate, tracked
+    /// separately so its length can be reported and its nodes remembered
+    /// for fix 6b's orphan reconnection.
+    ExcludedSidewalk,
     ExcludedOther,
 }
 
@@ -27,8 +38,9 @@ fn tag<'a>(tags: &'a Tags, k: &str) -> Option<&'a str> {
     tags.get(k).map(|s| s.as_str())
 }
 
-/// Spec R4.1: access/motor_vehicle in {private, no} excludes, unless a more
-/// specific allowing tag overrides (motor_vehicle=yes overrides access=private).
+/// Spec R4.1 (vehicular): access/motor_vehicle in {private, no} excludes,
+/// unless a more specific allowing tag overrides (motor_vehicle=yes
+/// overrides access=private).
 fn is_private(tags: &Tags) -> bool {
     let mv = tag(tags, "motor_vehicle");
     match mv {
@@ -39,18 +51,44 @@ fn is_private(tags: &Tags) -> bool {
     matches!(tag(tags, "access"), Some("private") | Some("no"))
 }
 
+/// Fix 4 (pedestrian only): "private" is decided by `foot`, then `access` —
+/// never `motor_vehicle`, which describes a different mode entirely. A way
+/// with `foot` in {yes, designated, permissive} is public to a walker even
+/// under `access=private` (a private road with a public footpath).
+fn is_private_ped(tags: &Tags) -> bool {
+    if matches!(tag(tags, "foot"), Some("yes") | Some("designated") | Some("permissive")) {
+        return false;
+    }
+    matches!(tag(tags, "access"), Some("private") | Some("no"))
+}
+
 pub fn classify(way: &RawWay, params: &Params) -> Selection {
     let Some(hw) = tag(&way.tags, "highway") else { return Selection::ExcludedOther };
     if tag(&way.tags, "area") == Some("yes") {
         return Selection::ExcludedOther;
     }
     let ped = params.variant == GraphVariant::Pedestrian;
+    // Fix 5: station and mall interiors stay out in v1, regardless of the
+    // highway tag a mapper hung the indoor route on.
+    if ped && (tag(&way.tags, "indoor") == Some("yes") || hw == "corridor") {
+        return Selection::ExcludedOther;
+    }
     let included_class = if hw == "service" {
         // §4: service only when untyped or alley
         matches!(tag(&way.tags, "service"), None | Some("alley"))
     } else if ped {
-        INCLUDE_PED.contains(&hw)
-            || (hw == "trunk" || hw == "trunk_link") && tag(&way.tags, "foot") == Some("yes")
+        if hw == "trunk" || hw == "trunk_link" {
+            // Fix 2: trunk roads in unless walking is forbidden or the road
+            // is built to motorway standard. Today's foot=yes-only rule
+            // would delete Aoyama-dori, EDSA and 276 km of Singapore.
+            tag(&way.tags, "foot") != Some("no") && tag(&way.tags, "motorroad") != Some("yes")
+        } else if hw == "cycleway" {
+            // Fix 3: a shared path is walkable when tagged for it; an
+            // untagged cycleway stays out (national defaults differ).
+            matches!(tag(&way.tags, "foot"), Some("yes") | Some("designated") | Some("permissive"))
+        } else {
+            INCLUDE_PED.contains(&hw)
+        }
     } else {
         INCLUDE.contains(&hw)
     };
@@ -60,7 +98,18 @@ pub fn classify(way: &RawWay, params: &Params) -> Selection {
     if ped && matches!(tag(&way.tags, "foot"), Some("no") | Some("private")) {
         return Selection::ExcludedOther;
     }
-    if is_private(&way.tags) && !params.include_private_roads {
+    // Fix 1: a sidewalk or crossing drawn as its own line, once its highway
+    // class already cleared the checks above (so this only ever fires for
+    // `footway`, the one class the subtype lives on).
+    if ped && hw == "footway" {
+        if let Some(sub) = tag(&way.tags, "footway") {
+            if SIDEWALK_LIKE.contains(&sub) {
+                return Selection::ExcludedSidewalk;
+            }
+        }
+    }
+    let private = if ped { is_private_ped(&way.tags) } else { is_private(&way.tags) };
+    if private && !params.include_private_roads {
         return Selection::ExcludedPrivate;
     }
     Selection::Include
@@ -140,6 +189,136 @@ mod tests {
         assert_eq!(
             classify(&way(&[("highway", "residential"), ("access", "private")]), &p2),
             Selection::Include
+        );
+    }
+
+    fn ped() -> Params {
+        Params::for_variant(GraphVariant::Pedestrian)
+    }
+
+    /// Fix 1: sidewalks and crossings drawn as their own line duplicate a
+    /// centreline already in the network; an independent footway with no
+    /// subtype (or a real path/steps/pedestrian street) is unaffected.
+    #[test]
+    fn fix1_sidewalks_and_crossings_excluded() {
+        let p = ped();
+        for sub in ["sidewalk", "crossing", "traffic_island", "access_aisle", "link"] {
+            assert_eq!(
+                classify(&way(&[("highway", "footway"), ("footway", sub)]), &p),
+                Selection::ExcludedSidewalk,
+                "footway={sub} must be excluded as a duplicate"
+            );
+        }
+        assert_eq!(classify(&way(&[("highway", "footway")]), &p), Selection::Include);
+        assert_eq!(
+            classify(&way(&[("highway", "footway"), ("footway", "yes")]), &p),
+            Selection::Include,
+            "an unrecognised subtype is not assumed to be a duplicate"
+        );
+        assert_eq!(classify(&way(&[("highway", "path")]), &p), Selection::Include);
+        // vehicular ignores the footway subtype entirely (it never selects footways)
+        assert_eq!(
+            classify(&way(&[("highway", "footway"), ("footway", "sidewalk")]), &Params::default()),
+            Selection::ExcludedOther
+        );
+    }
+
+    /// Fix 2: trunk roads are in unless walking is forbidden or the road is
+    /// built to motorway standard — today's foot=yes-only rule would delete
+    /// Aoyama-dori, EDSA and 276 km of Singapore. Motorways stay out always.
+    #[test]
+    fn fix2_trunk_in_unless_foot_no_or_motorroad() {
+        let p = ped();
+        assert_eq!(classify(&way(&[("highway", "trunk")]), &p), Selection::Include,
+            "untagged foot must not be excluded");
+        assert_eq!(
+            classify(&way(&[("highway", "trunk"), ("foot", "yes")]), &p),
+            Selection::Include
+        );
+        assert_eq!(
+            classify(&way(&[("highway", "trunk"), ("foot", "no")]), &p),
+            Selection::ExcludedOther
+        );
+        assert_eq!(
+            classify(&way(&[("highway", "trunk"), ("motorroad", "yes")]), &p),
+            Selection::ExcludedOther
+        );
+        assert_eq!(classify(&way(&[("highway", "trunk_link")]), &p), Selection::Include);
+        assert_eq!(classify(&way(&[("highway", "motorway")]), &p), Selection::ExcludedOther);
+        assert_eq!(classify(&way(&[("highway", "motorway_link")]), &p), Selection::ExcludedOther);
+        // vehicular keeps today's behaviour: trunk always in, foot irrelevant
+        assert_eq!(
+            classify(&way(&[("highway", "trunk"), ("foot", "no")]), &Params::default()),
+            Selection::Include
+        );
+    }
+
+    /// Fix 3: a shared cycleway is walkable only when tagged for it; an
+    /// untagged cycleway stays out (national defaults for foot access differ).
+    #[test]
+    fn fix3_cycleway_in_when_tagged_for_foot() {
+        let p = ped();
+        for foot in ["yes", "designated", "permissive"] {
+            assert_eq!(
+                classify(&way(&[("highway", "cycleway"), ("foot", foot)]), &p),
+                Selection::Include,
+                "foot={foot} must be walkable"
+            );
+        }
+        assert_eq!(classify(&way(&[("highway", "cycleway")]), &p), Selection::ExcludedOther);
+        assert_eq!(
+            classify(&way(&[("highway", "cycleway"), ("foot", "no")]), &p),
+            Selection::ExcludedOther
+        );
+        // vehicular never selects cycleways regardless of foot
+        assert_eq!(
+            classify(&way(&[("highway", "cycleway"), ("foot", "yes")]), &Params::default()),
+            Selection::ExcludedOther
+        );
+    }
+
+    /// Fix 4: "private" is decided by `foot`, then `access` — never
+    /// `motor_vehicle` — in pedestrian mode; a private road with a public
+    /// footpath is public to a walker.
+    #[test]
+    fn fix4_private_decided_by_foot_not_motor_vehicle() {
+        let p = ped();
+        assert_eq!(
+            classify(&way(&[("highway", "residential"), ("motor_vehicle", "no")]), &p),
+            Selection::Include,
+            "motor_vehicle=no must not exclude a walker"
+        );
+        assert_eq!(
+            classify(&way(&[("highway", "residential"), ("access", "private"), ("foot", "yes")]), &p),
+            Selection::Include,
+            "foot=yes is public even under access=private"
+        );
+        assert_eq!(
+            classify(&way(&[("highway", "residential"), ("access", "private")]), &p),
+            Selection::ExcludedPrivate
+        );
+        let mut p2 = ped();
+        p2.include_private_roads = true;
+        assert_eq!(
+            classify(&way(&[("highway", "residential"), ("access", "private")]), &p2),
+            Selection::Include
+        );
+    }
+
+    /// Fix 5: station and mall interiors stay out in v1, whatever highway
+    /// tag the indoor route was drawn with.
+    #[test]
+    fn fix5_indoor_and_corridor_excluded() {
+        let p = ped();
+        assert_eq!(
+            classify(&way(&[("highway", "footway"), ("indoor", "yes")]), &p),
+            Selection::ExcludedOther
+        );
+        assert_eq!(classify(&way(&[("highway", "corridor")]), &p), Selection::ExcludedOther);
+        assert_eq!(
+            classify(&way(&[("highway", "footway")]), &p),
+            Selection::Include,
+            "outdoor footway unaffected"
         );
     }
 }

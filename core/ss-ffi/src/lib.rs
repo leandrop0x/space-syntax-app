@@ -111,12 +111,16 @@ fn guarded(f: impl FnOnce() -> Result<String, String>) -> String {
 }
 
 fn parse_cfg(cfg_v: &serde_json::Value) -> Result<StudyConfig, String> {
-    let mut params = ss_core::model::Params::default();
+    // Fix 6: pedestrian's own induce/heal radii come from here, not a
+    // separately-remembered override, so every caller gets them for free.
+    let variant = if cfg_v["graph_variant"].as_str() == Some("pedestrian") {
+        GraphVariant::Pedestrian
+    } else {
+        GraphVariant::Vehicular
+    };
+    let mut params = ss_core::model::Params::for_variant(variant);
     if let Some(b) = cfg_v["include_private_roads"].as_bool() {
         params.include_private_roads = b;
-    }
-    if cfg_v["graph_variant"].as_str() == Some("pedestrian") {
-        params.variant = GraphVariant::Pedestrian;
     }
     // Default off (issue #9); a future settings toggle / corridor merge can
     // re-enable per study.
@@ -257,7 +261,8 @@ fn stage_clean() -> Result<String, String> {
     let s = guard.as_mut().ok_or("no session: run load first")?;
     let net = s.net.as_mut().ok_or("no network in session")?;
     let keep = ss_core::keep_roundabout_points(&s.cfg.edits, s.zone);
-    let (log, mut summary) = ss_core::clean::clean_with(net, &s.cfg.params, &keep);
+    let (log, mut summary) =
+        ss_core::clean::clean_with(net, &s.cfg.params, &keep, &s.build.sidewalk_orphan_verts);
     summary.private_excluded_share = s.summary.private_excluded_share;
     s.log = log;
     // analyst corrections, then gates, then close the topology - a manual
@@ -270,7 +275,7 @@ fn stage_clean() -> Result<String, String> {
     // which edges were alive before, so the ones that vanish here can be
     // shown rather than silently excluded.
     let alive_before: Vec<bool> = net.edges.iter().map(|e| e.alive).collect();
-    ss_core::clean::finalize_topology(net, &mut summary);
+    ss_core::clean::finalize_topology(net, &s.cfg.params, &mut summary);
     let orphan_lines: Vec<serde_json::Value> = net
         .edges
         .iter()
