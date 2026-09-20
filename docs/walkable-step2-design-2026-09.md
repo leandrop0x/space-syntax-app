@@ -1,13 +1,33 @@
 # Walkable network — step 2 design: squares (S1–S3, V2, V3), 20 September 2026
 
-Punchlist P21. Design only, per the owner's instruction — **no code in this
-document or this stop**. Covers `docs/pedestrian-network-2026-09-20.md` §2's
-S1–S3 and §6's V2/V3: keeping every drawn path across a square (S1, already
+Punchlist P21. Covers `docs/pedestrian-network-2026-09-20.md` §2's S1–S3
+and §6's V2/V3: keeping every drawn path across a square (S1, already
 done — nothing to design), joining a square's unserved entrances (S2),
 downloading squares stored as relations (S3), and the two Venice-specific
-consequences of S2/S3 (V2, V3). Written so the next stop can implement
-directly from it; every open modelling choice is called out rather than
-silently decided here.
+consequences of S2/S3 (V2, V3).
+
+**Revision, architect review (`docs/pedestrian-network-2026-09-20.md`
+§10): approved with six changes, folded into this document and now
+implemented as revised** —
+**A** (the id scheme's arithmetic was wrong: `−(−R) = +R`, a positive,
+real OSM id — disjoint negative spaces instead, §4.4);
+**B** (one spoke per touching LINE, not per ring node — group by way and
+5 m ring-contiguity, §3.3);
+**C** ("interior" means a segment MIDPOINT strictly inside, ≥0.5 m from
+the ring — a line running along the boundary is not interior, §3.1);
+**D** (a spoke must stay inside its own square — quarter-point sampling,
+retry the next-nearest interior node up to three times, else log
+`square_entry_unjoined`, §3.3);
+**E** (a better degenerate-centroid fallback: the midpoint of the widest
+interior interval of a horizontal scanline through the ring's bbox
+centre, strictly inside by construction — a ring node only as the very
+last resort, §3.2); and
+**H** (relation flattening moves ONCE into the engine's own extract
+loader — the extract format gains a raw, unassembled `relations` array;
+`ss-cli`, `overpass.dart` and `build_cells.py` only change the query and
+carry relations + member ways through unmodified, no ring-assembly code
+outside Rust, §4). This supersedes this document's original "flatten at
+fetch" text in §4.
 
 ---
 
@@ -52,31 +72,38 @@ physically does. S1 is a consequence of S2 existing, not a rule of its own
 
 For one pedestrian area (ring nodes `R = [r0, r1, …, rn-1, r0]`):
 
-- **Entry**: a ring node `ri` that is also a node of some kept line OUTSIDE
-  the polygon — "outside" meaning the line is not itself part of this ring
-  (a square's own boundary way never counts as its own entry-server) and is
-  a normal `Selection::Include` edge, per the existing pedestrian selection.
-  An entry is a point where a real street or path physically touches the
-  square's edge, whether or not it continues INTO the square.
-- **Interior line**: a kept line with either (a) a node strictly inside the
-  polygon (point-in-polygon, §3.2), or (b) both its endpoints on two
-  *different* ring nodes, running between them (a mapped through-path like
-  Trafalgar Square's 49 crossing footways — S1's case, now visible to S2
-  because the ring exists). A line touching only ONE ring node and going
-  nowhere else near the polygon is not interior on its own; it is exactly
-  what makes that node an entry.
-- **Served entry**: an entry `ri` where some interior line ALSO touches
-  `ri` (shares that node, or the interior line's own path passes through
-  it). Left alone — nothing to add, S1 already carries it.
-- **Unserved entry**: an entry with no interior line touching it. Gets
-  exactly one synthetic segment (§3.3).
+- **Candidate entry node**: a ring node `ri` that is also a node of some
+  kept line OUTSIDE the polygon (not the ring's own boundary way) — a
+  normal `Selection::Include` edge, per the existing pedestrian selection.
+- **Interior line (change C):** a kept line with at least one of its OWN
+  SEGMENTS whose MIDPOINT is strictly inside the polygon — point-in-polygon
+  (§3.2) AND at least 0.5 m from the ring (a point on the boundary, or a
+  hair's breadth inside it from floating-point noise, does not count). A
+  line that runs BETWEEN two ring nodes but stays ON the boundary the whole
+  way (rare, but the brief's own correction: "a line that runs along the
+  boundary is not interior") fails this test correctly, because none of its
+  segment midpoints are ever far enough from the ring. A mapped through-path
+  that actually cuts across the square (Trafalgar Square's 49 crossing
+  footways) passes it easily — its own middle is nowhere near the edge.
+- **Entry group (change B):** candidate entry nodes are grouped by (a) which
+  kept way makes them a candidate, together with (b) contiguity along the
+  ring — two candidates within 5 m of each other measured along the ring
+  (not straight-line distance) are one group, whether or not they come from
+  literally the same way (a street that changes name or gets split at a
+  node as it runs along a square's side must not produce a fan of separate
+  spokes). One spoke is ever drawn per group, not per node — a street
+  running along a square's edge shares several consecutive ring nodes, and
+  a spoke from each would be a fan of angular slivers into the centre.
+- **Served group**: a group where some interior line touches ANY node in
+  the group. Left alone — S1 already carries it.
+- **Unserved group**: a group with no interior line touching any of its
+  nodes. Produces exactly one synthetic segment (§3.3), from the group's
+  member NEAREST the target (interior-line node or interior point) — not
+  an arbitrary or first-seen member.
 
-An entry that is not touched by ANY line at all — a ring node that exists
-purely as polygon geometry, never shared with a street — is not an entry
-by this definition (nothing to be "served" or "unserved" about) and is
-correctly ignored: it contributes no reason to add a segment there. This
-matters for V2's compact squares, where most of the ring never touches a
-street at all; only the handful of nodes that do are candidate entries.
+A ring node touched by no line at all is not a candidate and contributes
+nothing (correctly ignored) — matters for V2's compact squares, where most
+of the ring never touches a street at all.
 
 ### 3.2 Point-in-polygon and the interior point
 
@@ -84,62 +111,90 @@ Two small, self-contained geometry primitives, new to `geo.rs` (no
 existing point-in-polygon or centroid helper today — checked directly):
 
 - **Point-in-polygon**: standard ray casting (odd-even rule) over the
-  ring's projected `Vec<Pt>`, O(ring length) per query. A square's ring is
-  small (tens of nodes, not thousands), and this only ever runs once per
-  candidate node per square, not in a hot loop — no spatial index needed,
-  unlike the 15 m/70 m grids fix 6b and F1g already use for a much larger
-  candidate set.
-- **Interior point**: the ring's centroid (simple polygon centroid formula,
-  not the vertex average — a concave campo's vertex average can sit outside
-  its own outline). If the centroid itself fails the point-in-polygon test
-  (a genuinely concave square, or a multi-lobed one that happens to look
-  like a single ring), fall back to the ring node geometrically nearest the
-  centroid — guaranteed inside-or-on the polygon, per the brief's own
-  fallback rule.
+  ring's projected `Vec<Pt>`, O(ring length) per query — cheap; a square's
+  ring is tens of nodes, and this never runs in a hot per-metre loop the
+  way fix 6b/F1g's 15 m grids do.
+- **Distance-from-ring**: minimum point-to-segment distance over every ring
+  edge — used for change C's 0.5 m interior buffer and change D's spoke
+  validation; the same `point_seg_dist` primitive F1g's `ShadowGrid`
+  already has, reused rather than reimplemented.
+- **Interior point (change E, the brief's own fallback withdrawn and
+  replaced):** try the ring's centroid first (simple polygon centroid
+  formula, not the vertex average). If it fails the point-in-polygon/0.5 m
+  test (a concave campo), take a horizontal scanline through the Y
+  coordinate of the ring's bounding-box centre, compute every interval
+  where that line is inside the polygon, and use the MIDPOINT OF THE
+  WIDEST such interval — strictly interior by construction (it is, by
+  definition, in the middle of the polygon's own cross-section at that
+  height), so no separate inside check is needed on the result. **A ring
+  node — geometrically nearest the bbox-centre Y on the scanline, i.e. the
+  brief's original fallback — is now the LAST resort only**, used solely
+  if the scanline itself degenerates (a ring with a self-intersection, or
+  fewer than 3 usable vertices after projection — pathological input, not
+  a normal square).
 
 ### 3.3 The synthetic segment
 
-For each unserved entry, in the **star** case (interior lines exist for
-this square): one segment from the entry to the NEAREST NODE of the
-square's own interior lines (not the nearest point on their geometry — the
-brief says node, which keeps the synthetic segment's far end exactly
-coincident with a real vertex the network already has, so it welds cleanly
-with no new induced-junction logic needed). In the **no-interior-line**
-case (the square has no mapped through-path at all — V2's shape): one
-segment from EVERY unserved entry to the interior point (§3.2) — a literal
-star, one spoke per entry, all meeting at the centre.
+For each unserved group (§3.1), in the **star** case (interior lines exist
+for this square): one segment from the group's nearest member to the
+NEAREST NODE of the square's own interior lines (not the nearest point on
+their geometry — coincident with a real vertex, so it welds with no new
+induced-junction logic). In the **no-interior-line** case (V2's shape): one
+segment from EVERY unserved group to the interior point (§3.2) — a literal
+star.
 
-**Never a line where a mapped path already serves** — this is the served/
-unserved test itself (§3.1); restated in the brief as a warning against
+**Change D — a spoke must stay inside its own square.** Sample the
+candidate spoke at its quarter points (25/50/75% along its length,
+computed on the straight line from group-member to target — spokes are
+drawn straight, never routed); if ANY sample fails the point-in-polygon
+test, the straight line has left the square (a concave campo where the
+naive nearest node is across a notch, not through open ground) — retry
+with the next-nearest interior-line node, up to three candidates total. If
+none of the three keep the spoke inside, skip this group entirely and log
+`square_entry_unjoined` (§ below) instead of drawing a line that visibly
+crosses the square's own wall. Holes (a fountain ring inside a plaza,
+`role=inner`) are ignored for the inside test in v1 — a spoke could, in
+principle, cross a hole; accepted as a known v1 limitation, not silently
+worked around.
+
+**Never a line where a mapped path already serves** — the served/unserved
+test itself (§3.1); restated in the brief as a warning against
 double-adding, not a separate rule.
 
-Synthetic way id = `-(area's own way id)` (or, for a flattened relation
-square, `-(the already-negative relation id)` — see §4, ids stay negative
-either way, so this stays a simple negation, never a collision with a real
-OSM id, which is always positive). **Open question for the implementer,
-flagged rather than silently resolved:** the brief gives ONE id for
-potentially SEVERAL synthetic segments per square (multiple unserved
-entries in the star case). `Edge.way_ids: Vec<i64>` and the log's
-`osm_way_ids` already tolerate a non-unique id appearing on more than one
-row — nothing keys on way-id uniqueness downstream (`remove_duplicates`
-keys on vertex pairs; `contract`'s self-loop log keys on position/length) —
-so sharing one id across a square's several spokes is safe and reads as
-"these all belong to the same square," which is probably the intent. Flag
-it in review before relying on it for anything that DOES assume
-uniqueness later (an editable-segment picker keyed by id, say).
+**Change A — the id scheme (corrected arithmetic).** The original design's
+`-(area's own way id)` is wrong the moment the area IS a flattened
+relation: negating an already-negative id gives back a POSITIVE number,
+landing in real OSM way-id space and colliding with whatever real way
+happens to have that id. Disjoint negative spaces instead, none of them
+ever reachable by negating a real (always positive) OSM id:
+
+| what | id |
+|---|---|
+| a flattened relation's ring (§4.2), relation id `R` | `-(10^12 + R)` |
+| spokes of a directly-mapped square, way id `W` | `-(2×10^12 + W)` |
+| spokes of a relation-derived square, relation id `R` | `-(3×10^12 + R)` |
+
+One id shared across ALL of a square's own spokes (confirmed intentional:
+"these belong to square X" is exactly what a GIS user selecting by id
+wants). `Edge.way_ids`/the log's `osm_way_ids` already tolerate a non-
+unique id on more than one row (`remove_duplicates` keys on vertex pairs;
+`contract`'s self-loop log keys on position/length) — sharing is safe.
+**Test (§7): no synthetic id is ever positive**, over every id scheme and
+a range of plausible relation/way ids including ones close to 10^12
+boundaries.
 
 Logged as rule `R-AREA`, one `LogRow` per synthetic segment: `action:
-"square_entry_joined"`, `detail` naming the mode (`"star to interior node"`
-/ `"star to centroid"` / `"star to nearest ring node (centroid outside)"`)
-and the gap length, `at` the synthetic segment's own midpoint (existing
-convention: every rule that draws something logs where, per R6.5 — S2 is
-not an exception). Drawn distinctly in the cleanup-stage map (a step 3/
-app concern — the atlas already colours rule kinds distinctly; R-AREA is
-one more kind, not a new mechanism) and editable like any other segment —
-meaning nothing about R5.2/6.4's manual-edit machinery needs to change,
-since a synthetic segment is a normal `Edge` by the time cleaning runs; an
-analyst's link/unlink/straighten already operates on edges, not on how
-they were created.
+"square_entry_joined"` (or `"square_entry_unjoined"` for change D's skip
+case, `at` the unreachable group's own location, no segment drawn),
+`detail` naming the mode (`"star to interior node"` / `"star to centroid"`
+/ `"star to scanline midpoint"` / `"star to nearest ring node (scanline
+degenerate)"`) and the gap length, `at` the synthetic segment's own
+midpoint (existing convention: every rule that draws something logs where,
+per R6.5). Drawn distinctly in the cleanup-stage map (a step 3/app
+concern — the atlas already colours rule kinds distinctly) and editable
+like any other segment — nothing about R5.2/6.4's manual-edit machinery
+changes, since a synthetic segment is a normal `Edge` by the time cleaning
+runs.
 
 ### 3.4 Why the builder needs two passes for this specifically
 
@@ -243,103 +298,107 @@ whole union). `(._;>;)` already recurses into a relation's members
 adding the relation clause — Overpass's recursion operator does not care
 whether a member of the input set is a way or a relation.
 
-### 4.2 Flattening a relation into a way, at fetch time
+### 4.2 Change H — flatten relations ONCE, in the engine's own loader
 
-Response parsing gains a `type: "relation"` case everywhere it currently
-handles only `"node"`/`"way"` (`ss-cli`'s `fetch()`, `overpass.dart`'s two
-functions). For each relation with `tags.type == "multipolygon"` (or absent
-`type` on a `highway=pedestrian` relation with only "outer" members — real
-data is not always perfectly tagged; treat missing `type` as multipolygon
-when every member's role is `outer` or `inner`, which is the only shape
-S3 needs to handle: a relation with no `inner` members at all, or
-occasionally one hole, never a general multi-outer multipolygon a mall
-courtyard is unlikely to need):
+The original design (§4.2, withdrawn) put ring-assembly at EVERY fetch
+site — `ss-cli` (Rust), `overpass.dart` (Dart, twice) and `build_cells.py`
+(Python): the same algorithm, three languages, three chances to disagree
+on an edge case. Instead, **the extract format itself gains a second, raw,
+optional array**: `relations: Vec<RawRelation>` alongside `nodes`/`ways`,
+where `RawRelation { id, tags, members: Vec<RelMember> }` and `RelMember {
+type, ref, role}` — exactly Overpass's own relation shape, unassembled.
+Every fetch site's job shrinks to: add the relation clause to the query
+(§4.1), and copy `type: "relation"` elements into this new array (and their
+member ways into the ordinary `ways` array, since `(._;>;)` already pulls
+them down) — de-duplicated by id the same way `ways`/`nodes` already are
+(a member way of two different regions' relations, or a relation touching
+two adjacent fetch tiles, must not appear twice). No geometry, no ring
+logic, in Dart or Python at all.
 
-1. Collect the relation's `outer`-role members (way references).
-2. Chain them into one closed ring: each member way's own node list is a
-   run; consecutive members are joined end-to-end by matching a shared
-   endpoint node id (standard multipolygon ring assembly — most real
-   squares are ONE outer way already, needing no joining at all; a ring
-   split across two or three ways at survey boundaries is the only case
-   that needs it). A relation whose outer members cannot be chained into
-   one closed ring (a real data error, or a true multi-part multipolygon
-   S3 does not attempt) is skipped and logged, not guessed at — matching
-   the ring-must-close rule in §1.
-3. Emit one synthetic way: `id = -(relation id)`, `nodes` = the assembled
-   closed ring, `tags = {highway: "pedestrian", area: "yes"}` (the
-   relation's own tags are not otherwise copied — S3 only needs enough for
-   §1's "pedestrian area" test to recognise it; a name tag, if the
-   relation carries one, is worth carrying through too so the app's
-   existing "which square is this" labelling has something to show, but is
-   not required for S1/S2 to function).
-4. This synthetic way is added to the extract's `ways` exactly like a real
-   one — "the engine's extract format does not change" holds because
-   nothing downstream of the extract file needs to know a way was ever a
-   relation; `RawWay`'s shape (`id`, `nodes`, `tags`) already fits.
+**Ring assembly happens once**, in `core/ss-core/src/model.rs`'s own
+extract loader (`stream_extract`'s `ExtractVisitor`, and the in-memory
+`Extract` path `from_extract` also uses): for each `RawRelation` whose
+`tags.type == "multipolygon"` (or absent `type`, if every member's role is
+`outer`/`inner` — real data is not always perfectly tagged), collect its
+`outer`-role members' node lists (looked up from the SAME extract's `ways`
+by id — needs those member ways loaded first, or held by id until they
+are, for the streaming case) and chain them into one closed ring by
+matching shared endpoint node ids (most real squares are already one outer
+way; a ring split across two or three ways at a survey boundary is the
+only case needing real chaining). A relation that cannot be chained into
+one closed ring is skipped and logged, not guessed at. The assembled ring
+becomes one synthetic `RawWay`: `id = -(10^12 + relation id)` (change A),
+`tags = {highway: "pedestrian", area: "yes"}` plus the relation's own
+`name` if it has one, injected into the SAME way stream `graph.rs`'s
+builder already consumes — from the builder's point of view, a relation
+square and a directly-mapped one are indistinguishable, which is the
+entire point of doing this once.
+
+**Streaming detail**: `Net::from_extract_file` already reads the file
+multiple times (once per builder pass, per F1g's own precedent). Relation
+assembly needs one more small read beforehand — collecting only the node
+lists of ways referenced as relation members (typically a handful of ways
+per relation, cheap even with hundreds of relations) — then the synthetic
+ways it produces are fed into the SAME `ways()` callback abstraction the
+rest of the builder already uses, alongside the real ones streamed from
+disk; nothing downstream needs to know which ways came from disk and which
+were assembled.
 
 ### 4.3 `ss-extracts/build_cells.py`
 
 Confirmed in step 1b (read-only check, still true): `build_cells.py`
 already keeps every tag on every `highway`-tagged WAY unfiltered — but it
-never asks osmium for relations at all (`WayPass` only visits ways). It
-needs the equivalent of §4.2 added: either a `RelationPass` using
-`osmium`'s own multipolygon assembly (`osmium.area.MultipolygonManager` /
-the `osmium.SimpleHandler` area callback — osmium already implements
-exactly this ring-joining algorithm for area assembly, so this is very
-likely a call into that rather than hand-rolling §4.2's chaining logic a
-second time in Python) or a direct port of §4.2's simpler chain-the-outer-
-members logic if the pre-built Philippine cells' own relations turn out to
-all be single-way rings in practice (worth checking against the actual
-`.osm.pbf` before choosing — osmium's own assembler is the safer default
-if the check is inconclusive). Either way, the OUTPUT is the same
-synthetic-way shape as §4.2, written into `cell["ways"]` alongside the real
-ones, so a cell file gains synthetic square ways the same way it already
-gains everything else.
+never asks osmium for relations at all (`WayPass` only visits ways). Per
+change H, it needs only a `RelationPass` (osmium already visits relations
+via `SimpleHandler.relation()`) collecting each `highway=pedestrian`
+multipolygon relation's raw id/tags/members — NOT assembling anything —
+and writing them into a new `cell["relations"]` list alongside
+`cell["ways"]`, in the same `{id, tags, members}` shape §4.2 defines. The
+member ways it references must already be in `cell["ways"]` (osmium's own
+way-then-relation pass ordering, or a small member-way filter added to
+`WayPass`, guarantees this) so the engine's loader can resolve them the
+same way it does for a live fetch.
 
 ### 4.4 Region top-up: merging into existing cells
 
 A **top-up query** is the relation-only half of §4.1's union, scoped to a
 region's existing bounding box (or per-cell, matching how `downloadRegion`
-already fetches cell-by-cell — smaller requests survive Overpass's public
-timeouts better than one big one, the exact reasoning `overpass.dart`'s own
-header comment already gives for tiling): `relation[highway=pedestrian]
+already fetches cell-by-cell): `relation[highway=pedestrian]
 [type=multipolygon](bbox:...);(._;>;);out body;` — no `way[highway]`
-clause at all, since the region's streets are already on disk and this is
-only filling in what §4.1's ORIGINAL download, run before S3 existed,
-never asked for.
+clause, since the region's streets are already on disk. Per change H, the
+top-up's OWN job is just as thin as the main fetch's: parse the response's
+relations + member ways, no assembly.
 
 For each cell the top-up touches: read the existing `c{la}_{lo}.json.gz`
 (the same `{source, timestamp, nodes, ways}` shape `regions.dart` already
-writes), flatten this cell's share of the relation results per §4.2,
-APPEND the synthetic ways and any new nodes they reference to the cell's
-existing `nodes`/`ways` lists (never replace — the cell's real street data
-must survive untouched), and re-write the same file. A relation whose
-outer ring crosses a cell BOUNDARY needs the same "which cells does this
-way's bbox touch" logic `build_cells.py`'s own `main()` already has
-(`touched` cell computation, §L96–106 there) applied to the assembled
-ring's bbox, so a square is not silently dropped from one side of a cell
-seam.
+writes, now optionally carrying `relations` too), APPEND the new raw
+relations and any new member ways/nodes they reference to the cell's
+existing lists (de-duplicated by id; never replace — the cell's real
+street data must survive untouched), and re-write the same file. A
+relation whose members' combined bbox crosses a cell BOUNDARY needs the
+same "which cells does this touch" logic `build_cells.py`'s own `main()`
+already has (`touched` cell computation) applied to that bbox, so a square
+is not silently dropped from one side of a cell seam. Assembly of these
+raw relations into synthetic ways happens later, in the engine's loader
+(§4.2), exactly once, whenever a study actually reads the cell — never in
+`regions.dart` itself.
 
 **What the manifest records.** `Region.toJson()`/`fromJson()`
 (`app/lib/regions.dart`) gains one field: `squares` (the brief's own name;
-an int flag, `0`/`1` — not a boolean, matching how the rest of the schema
-already prefers plain JSON-safe primitives over Dart bools where a future
-field might need a richer state, e.g. `2` for "partially applied, retry
-failed cells", mirroring how `failed`/`complete` already track partial
-download state instead of a single bool). `0` (or the field absent, for
-every region downloaded before this exists — `Region.fromJson`'s existing
-`?? 1067` style backward-compatible defaulting pattern applies) means "not
-yet checked for relation squares"; `1` means the top-up has run.
+an int flag, `0`/`1`, matching how `failed`/`complete` already track
+partial state as plain ints/bools rather than a richer enum). `0` (or the
+field absent, for every region downloaded before this exists —
+`Region.fromJson`'s existing backward-compatible defaulting pattern
+applies) means "not yet checked for relation squares"; `1` means the
+top-up has run.
 
 **Where the UI hook stops and step 3 begins.** The brief's own S3 text
 bundles "the Regions card offers *Update squares*" into this same
-paragraph, but that action is a button in `RegionsScreen` calling a new
-`topUpSquares(region)` function that does exactly §4.4 above — the button
-and its progress UI are app-screen work (step 3, alongside the pin-screen
-switch and the `_ped` id changes already slated there), not this design.
-What step 2 needs to land is the top-up FUNCTION itself (`regions.dart` or
-a sibling file) and the manifest field it writes, so step 3 has something
-to call.
+paragraph, but the button and its progress UI are `RegionsScreen` work —
+explicitly OUT of this step's allowed app surface (`overpass.dart`/
+`regions.dart` and their tests only, no screens). What step 2 lands is the
+top-up FUNCTION itself (`regions.dart`'s `topUpSquares(region)`) and the
+manifest field it writes, so step 3 has something to call.
 
 ---
 
@@ -394,11 +453,15 @@ unless noted):
    PER entry, every synthetic segment's far endpoint at the same
    coordinate (the centroid), and that coordinate passes the point-in-
    polygon test.
-5. **`s2_concave_square_centroid_outside_falls_back_to_nearest_ring_node`**
-   — a deliberately concave ring (an L- or U-shaped campo) whose vertex-
-   average/simple centroid falls outside its own outline: assert the
-   fallback interior point is a ring node, and that it is the ring node
-   geometrically nearest the (outside) centroid, not an arbitrary one.
+5. **`s2_concave_square_centroid_outside_falls_back_to_scanline_midpoint`**
+   (change E) — a deliberately concave ring (an L- or U-shaped campo) whose
+   centroid falls outside its own outline: assert the interior point used
+   is the midpoint of the widest interior interval of the horizontal
+   scanline through the ring's bbox centre, that it independently passes
+   point-in-polygon, and that it is NOT the plain centroid. A second case
+   (a genuinely degenerate ring — self-intersecting or under 3 usable
+   vertices) asserts the further fallback to the nearest ring node fires
+   only there.
 6. **`s2_entry_with_no_touching_line_is_not_a_square_concern`** — a ring
    node with no line touching it anywhere: assert no `R-AREA` row is
    generated for it (an entry needs SOME line touching it to exist as an
@@ -457,3 +520,44 @@ unless noted):
     `complete`/`failed` already model partial-download state, so a
     half-finished top-up is visible and resumable the same way a
     half-finished region download already is).
+
+**Added per the architect's review (changes A–E; H covered by 10–12 above,
+now written against the raw-`relations` design):**
+
+17. **`s2_no_synthetic_id_is_ever_positive`** (change A) — every id scheme
+    (way-square spoke, relation-square ring, relation-square spoke) run
+    across a range of way/relation ids including values just below and at
+    the 10^12/2×10^12/3×10^12 boundaries: assert every resulting synthetic
+    id is negative. A second assertion: a way-square whose OWN id happens
+    to equal a relation id used elsewhere in the same fixture produces
+    DIFFERENT synthetic ids (the disjoint-space property, not just "some
+    negative number").
+18. **`s2_one_spoke_per_touching_line_not_per_ring_node`** (change B) — a
+    single street sharing FOUR consecutive ring nodes (mapped as a square
+    edge running flush with the street for several nodes): assert exactly
+    ONE synthetic spoke, not four, and that it starts from the entry-group
+    member nearest the target. A second fixture: two DIFFERENT streets each
+    touching the ring within 5 m of each other along it (not the same way):
+    assert whether this counts as one group or two is decided by the
+    contiguity rule, not by "same way", i.e. also collapses to one spoke.
+19. **`s2_interior_line_must_actually_cross_not_hug_the_boundary`** (change
+    C) — a footway sharing two ring nodes but whose entire path runs
+    exactly along the ring between them (a mapper who traced the square's
+    own edge as a separate way): assert it does NOT count as an interior
+    line (none of its segment midpoints clear the 0.5 m buffer), so its two
+    shared nodes are treated as ordinary (served, by each other — see
+    below) entries, not as evidence of an interior line existing.
+20. **`s2_spoke_retries_next_nearest_node_then_skips_and_logs_unjoined`**
+    (change D) — a concave square where the naive nearest interior-line
+    node sits across a notch (a straight spoke to it would exit the ring):
+    assert the first candidate is rejected by quarter-point sampling and a
+    LATER candidate (up to the 3rd-nearest) is used instead, when one
+    passes. A second fixture where NONE of the 3 nearest candidates keep
+    the spoke inside: assert no segment is drawn and `square_entry_unjoined`
+    is logged with the unreached group's location.
+21. **Squares census (report only, not a pass/fail test)** — over each
+    re-fetched city: count and report squares with ZERO entries (no line
+    touches the ring anywhere) and squares sharing an edge with another
+    square (two ring boundaries running coincident, or a shared node
+    sequence) — the owner's own instruction, to decide from real numbers
+    whether adjacency needs a rule of its own; not assumed here.
