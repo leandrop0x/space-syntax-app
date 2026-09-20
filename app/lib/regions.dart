@@ -14,7 +14,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'overpass.dart' show RawTile, fetchTileRaw;
+import 'overpass.dart' show RawTile, fetchTileRaw, RawSquares, fetchSquaresRaw;
 import 'study_names.dart' show suggestRegionName;
 
 String? _nameFrom(List<Map<String, dynamic>> ways) => suggestRegionName(ways);
@@ -39,6 +39,12 @@ class Region {
   /// written first): the intended extent is unknown, so it can be deleted or
   /// downloaded again, but not resumed
   final bool stub;
+  /// S3/change H top-up (0/1, not bool — matches how `complete`/`failed`
+  /// already model partial progress): 1 only once EVERY cell this region
+  /// covers has had its squares top-up applied successfully. A region
+  /// downloaded before squares existed, or one whose top-up is still
+  /// running or partly failed, reads 0 — [topUpSquares] is what flips it.
+  final int squares;
   const Region({
     required this.id,
     required this.name,
@@ -54,6 +60,7 @@ class Region {
     this.complete = true,
     this.failed = 0,
     this.stub = false,
+    this.squares = 0,
   });
   double get centreLat => (south + north) / 2;
   double get centreLon => (west + east) / 2;
@@ -86,6 +93,7 @@ class Region {
         'bytes': bytes,
         'complete': complete,
         'failed': failed,
+        'squares': squares,
       };
 
   static Region fromJson(Map<String, dynamic> m) => Region(
@@ -102,6 +110,7 @@ class Region {
         bytes: (m['bytes'] as num?)?.toInt() ?? 0,
         complete: (m['complete'] as bool?) ?? true,
         failed: (m['failed'] as num?)?.toInt() ?? 0,
+        squares: (m['squares'] as num?)?.toInt() ?? 0,
       );
 }
 
@@ -559,6 +568,108 @@ Future<Region> downloadRegion({
       isComplete: failed == 0, nFailed: failed, nBytes: bytes, ts: timestamp);
   manifest.writeAsStringSync(jsonEncode(region.toJson()));
   return region;
+}
+
+/// Signature of [fetchSquaresRaw] — overridable so tests can supply a
+/// fixture without a real Overpass call.
+typedef SquaresFetcher = Future<RawSquares?> Function(
+    double s, double w, double n, double e);
+
+/// S3/change H: top up an already-downloaded region's cells with squares
+/// (plazas mapped as multipolygon relations) — the original download's
+/// plain `way[highway]` query never asked Overpass for these. Only cells
+/// that already hold street data are touched; an empty (water) cell has
+/// nothing to top up. Existing ways/nodes are left as they were; a square's
+/// own raw relation and member ways are appended, de-duplicated by id —
+/// ring assembly happens only in the engine's own loader, never here or
+/// anywhere else in Dart. The manifest's `squares` flag flips to 1 only
+/// once EVERY touched cell's top-up succeeded, the same partial-progress
+/// model `complete`/`failed` already use, so a half-finished top-up is
+/// visible and can be resumed by calling this again.
+Future<Region> topUpSquares(
+  String docs,
+  Region region, {
+  SquaresFetcher fetchSquares = fetchSquaresRaw,
+  void Function(RegionProgress)? onProgress,
+}) async {
+  final dir = Directory('${regionsDir(docs)}/${region.id}');
+  final la0 = (region.south / cellStep).round();
+  final la1 = (region.north / cellStep).round() - 1;
+  final lo0 = (region.west / cellStep).round();
+  final lo1 = (region.east / cellStep).round() - 1;
+  final withFiles = <MapEntry<List<int>, File>>[];
+  for (var la = la0; la <= la1; la++) {
+    for (var lo = lo0; lo <= lo1; lo++) {
+      final f = File('${dir.path}/${_cellName(la, lo)}.json.gz');
+      if (f.existsSync()) withFiles.add(MapEntry([la, lo], f));
+    }
+  }
+
+  var done = 0;
+  var failed = 0;
+  for (final entry in withFiles) {
+    final la = entry.key[0], lo = entry.key[1];
+    onProgress?.call(
+        RegionProgress(done, withFiles.length, 'checking for squares', 0));
+    final s = la * cellStep, w = lo * cellStep;
+    final result = await fetchSquares(s, w, s + cellStep, w + cellStep);
+    if (result == null) {
+      failed++;
+      done++;
+      continue;
+    }
+    if (result.relations.isNotEmpty) {
+      final cell = jsonDecode(utf8.decode(gzip.decode(entry.value.readAsBytesSync())))
+          as Map<String, dynamic>;
+      final ways = <int, Map<String, dynamic>>{
+        for (final w in (cell['ways'] as List))
+          (w['id'] as num).toInt(): w as Map<String, dynamic>,
+      };
+      final nodes = <int, Map<String, dynamic>>{
+        for (final n in (cell['nodes'] as List))
+          (n['id'] as num).toInt(): n as Map<String, dynamic>,
+      };
+      final relations = <int, Map<String, dynamic>>{
+        for (final r in ((cell['relations'] as List?) ?? const []))
+          (r['id'] as num).toInt(): r as Map<String, dynamic>,
+      };
+      for (final w in result.ways) {
+        ways[(w['id'] as num).toInt()] = w;
+      }
+      for (final n in result.nodes) {
+        nodes[(n['id'] as num).toInt()] = n;
+      }
+      for (final r in result.relations) {
+        relations[(r['id'] as num).toInt()] = r;
+      }
+      cell['ways'] = ways.values.toList();
+      cell['nodes'] = nodes.values.toList();
+      cell['relations'] = relations.values.toList();
+      entry.value.writeAsBytesSync(gzip.encode(utf8.encode(jsonEncode(cell))));
+    }
+    done++;
+    onProgress?.call(
+        RegionProgress(done, withFiles.length, 'checking for squares', 0));
+  }
+
+  final updated = Region(
+    id: region.id,
+    name: region.name,
+    south: region.south,
+    west: region.west,
+    north: region.north,
+    east: region.east,
+    created: region.created,
+    source: region.source,
+    timestamp: region.timestamp,
+    cells: region.cells,
+    bytes: region.bytes,
+    complete: region.complete,
+    failed: region.failed,
+    squares: failed == 0 ? 1 : 0,
+  );
+  File('${dir.path}/region.json').writeAsStringSync(jsonEncode(updated.toJson()));
+  return updated;
 }
 
 /// Rough download size before committing, from the cell count and the

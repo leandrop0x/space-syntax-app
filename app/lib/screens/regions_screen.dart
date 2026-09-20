@@ -119,6 +119,35 @@ class _RegionsScreenState extends State<RegionsScreen> {
     }
   }
 
+  /// Item 6: top up a downloaded region with square relations it predates
+  /// (manifest's `squares` flag flips to 1 only once every touched cell
+  /// succeeds — a partial top-up is visible here and can be resumed by
+  /// tapping again, the same model as a resumed download).
+  Future<void> _topUpSquares(Region r) async {
+    setState(() => _resuming[r.id] = null);
+    try {
+      final updated = await topUpSquares(
+        _docs,
+        r,
+        onProgress: (p) {
+          if (mounted) setState(() => _resuming[r.id] = p);
+        },
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(updated.squares == 1
+                ? '"${r.name}" now includes squares — walkable studies inside it will show them'
+                : '"${r.name}": squares could not be added to every cell - try again later')));
+      }
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
+      }
+    } finally {
+      if (mounted) setState(() => _resuming.remove(r.id));
+    }
+  }
+
   Future<void> _rename(Region r) async {
     final ctl = TextEditingController(text: r.name);
     final name = await showDialog<String>(
@@ -326,7 +355,11 @@ class _RegionsScreenState extends State<RegionsScreen> {
                 else if (r.stub)
                   _badge('NO MANIFEST', _amber)
                 else if (!r.complete)
-                  _badge('INCOMPLETE', _amber),
+                  _badge('INCOMPLETE', _amber)
+                else if (r.squares == 1)
+                  _badge('SQUARES', _green)
+                else
+                  _badge('NO SQUARES', _amber),
               ]),
               const SizedBox(height: 4),
               Text(
@@ -376,24 +409,39 @@ class _RegionsScreenState extends State<RegionsScreen> {
                       '${(progress.bytes / 1e6).toStringAsFixed(1)} MB - ${progress.message}',
               style: const TextStyle(fontSize: 12, color: _dim)),
         ] else
-          Row(children: [
-            TextButton.icon(
-              onPressed: r.complete ? () => _newStudy(r) : null,
-              style: TextButton.styleFrom(foregroundColor: _text, disabledForegroundColor: _dim),
-              icon: const Icon(Icons.push_pin_outlined, size: 16),
-              label: const Text('New study here', style: TextStyle(fontSize: 13)),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            // "Update squares" alongside "New study here" (and, on an
+            // incomplete region, "Resume") no longer reliably fits a phone
+            // card in one Row — Wrap lets it drop to a second line instead
+            // of overflowing, the way the Spacer-based layout could not.
+            Expanded(
+              child: Wrap(spacing: 4, runSpacing: 4, children: [
+                TextButton.icon(
+                  onPressed: r.complete ? () => _newStudy(r) : null,
+                  style: TextButton.styleFrom(
+                      foregroundColor: _text, disabledForegroundColor: _dim),
+                  icon: const Icon(Icons.push_pin_outlined, size: 16),
+                  label: const Text('New study here', style: TextStyle(fontSize: 13)),
+                ),
+                if (!r.complete)
+                  TextButton.icon(
+                    onPressed: () => r.stub
+                        ? _openDownloader(lat: r.centreLat, lon: r.centreLon)
+                        : _resume(r),
+                    style: TextButton.styleFrom(foregroundColor: _amber),
+                    icon: const Icon(Icons.download_outlined, size: 16),
+                    label: Text(r.stub ? 'Download again' : 'Resume',
+                        style: const TextStyle(fontSize: 13)),
+                  ),
+                if (r.complete && r.squares == 0)
+                  TextButton.icon(
+                    onPressed: () => _topUpSquares(r),
+                    style: TextButton.styleFrom(foregroundColor: _teal),
+                    icon: const Icon(Icons.crop_square, size: 16),
+                    label: const Text('Update squares', style: TextStyle(fontSize: 13)),
+                  ),
+              ]),
             ),
-            if (!r.complete)
-              TextButton.icon(
-                onPressed: () => r.stub
-                    ? _openDownloader(lat: r.centreLat, lon: r.centreLon)
-                    : _resume(r),
-                style: TextButton.styleFrom(foregroundColor: _amber),
-                icon: const Icon(Icons.download_outlined, size: 16),
-                label: Text(r.stub ? 'Download again' : 'Resume',
-                    style: const TextStyle(fontSize: 13)),
-              ),
-            const Spacer(),
             if (!r.stub)
               IconButton(
                 tooltip: 'Rename',

@@ -86,9 +86,18 @@ class StudyResults {
   /// Null means every number here is exact. Nothing that displays or prints
   /// choice may omit this.
   final Map<String, dynamic>? choiceSampled;
+
+  /// 'vehicular' (default) or 'pedestrian' — the study's own graph_variant
+  /// (item 1), passed in by the caller from meta.json or the live
+  /// StudyParams rather than re-derived here: the fast results.bin sidecar
+  /// (the common path for a finished study) carries no variant of its own,
+  /// so this field is never parsed from the payload, only supplied.
+  final String graphVariant;
+  bool get isPedestrian => graphVariant == 'pedestrian';
+
   StudyResults(this.segments, this.radii, this.cleaning, this.inStudyCount, this.bounds,
       this.gates, this.pinLat, this.pinLon, this.pinMx, this.pinMy,
-      {this.choiceSampled});
+      {this.choiceSampled, this.graphVariant = 'vehicular'});
 
   /// Human-readable note for screens and printed pages, or null when exact.
   String? get samplingNote {
@@ -111,7 +120,8 @@ class StudyResults {
   Offset mercLocal(double lat, double lon) =>
       Offset(merc.mercX(lon) - pinMx, merc.mercY(lat) - pinMy);
 
-  static StudyResults parse(String engineJson, double pinLat, double pinLon) {
+  static StudyResults parse(String engineJson, double pinLat, double pinLon,
+      {String? graphVariant}) {
     final v = jsonDecode(engineJson) as Map<String, dynamic>;
     if (v['error'] != null) {
       throw Exception('engine: ${v['error']}');
@@ -187,6 +197,10 @@ class StudyResults {
       pinMx,
       pinMy,
       choiceSampled: v['choice_sampled'] as Map<String, dynamic>?,
+      // The caller's own record (meta.json, or the live StudyParams) wins
+      // when supplied; the payload's own "variant" key (present in the full
+      // JSON, though not in the results.bin trailer) is the fallback.
+      graphVariant: graphVariant ?? (v['variant'] as String?) ?? 'vehicular',
     );
   }
 
@@ -195,7 +209,8 @@ class StudyResults {
   /// multi-GB transient. Written by the engine beside engine_out.json;
   /// format documented at write_results_bin in ss-ffi. Field-for-field
   /// equivalence with [parse] is covered by the results_bin test.
-  static StudyResults parseBin(Uint8List bytes, double pinLat, double pinLon) {
+  static StudyResults parseBin(Uint8List bytes, double pinLat, double pinLon,
+      {String? graphVariant}) {
     final d = ByteData.sublistView(bytes);
     var o = 0;
     int u8() => d.getUint8(o++);
@@ -289,6 +304,11 @@ class StudyResults {
       pinMx,
       pinMy,
       choiceSampled: trailer['choice_sampled'] as Map<String, dynamic>?,
+      // results.bin's trailer carries no variant of its own (only the
+      // config-parsing part of ss-ffi's lib.rs was in scope this step, and
+      // extending the trailer format was not that) — the caller's own
+      // record is the only source here.
+      graphVariant: graphVariant ?? 'vehicular',
     );
   }
 

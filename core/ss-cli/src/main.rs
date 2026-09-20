@@ -1,7 +1,7 @@
 //! ss-cli — desktop front door for the engine: fetch an OSM extract, run a study,
 //! write the outputs. Doubles as the validation harness driver (spec §12).
 
-use ss_core::model::{Extract, RawNode, RawWay};
+use ss_core::model::GraphVariant;
 use ss_core::{export, StudyConfig};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -31,9 +31,17 @@ fn parse_args(argv: &[String]) -> HashMap<String, String> {
 }
 
 fn fetch(lat: f64, lon: f64, radius_m: f64, out: &PathBuf, endpoint: &str) {
+    // S3/change H: squares (plazas/campos) are frequently mapped as
+    // multipolygon relations, not a single closed way. The query just adds
+    // the relation clause and unions it with the existing way clause —
+    // ring assembly happens once, in the engine's own loader
+    // (`ss_core::squares::assemble_relations`), never here.
     let query = format!(
-        "[out:json][timeout:300];way(around:{:.0},{:.6},{:.6})[highway];(._;>;);out body;",
-        radius_m, lat, lon
+        "[out:json][timeout:300];\
+         (way(around:{r:.0},{lat:.6},{lon:.6})[highway];\
+         relation(around:{r:.0},{lat:.6},{lon:.6})[highway=pedestrian][type=multipolygon];);\
+         (._;>;);out body;",
+        r = radius_m, lat = lat, lon = lon
     );
     eprintln!("fetching OSM via Overpass: {:.0} m around {:.5},{:.5} ...", radius_m, lat, lon);
     let mut resp = None;
@@ -55,37 +63,60 @@ fn fetch(lat: f64, lon: f64, radius_m: f64, out: &PathBuf, endpoint: &str) {
     let resp = resp.expect("overpass request failed after retries");
     let body: serde_json::Value = resp.into_json().expect("overpass json");
     let ts = body["osm3s"]["timestamp_osm_base"].as_str().unwrap_or("unknown").to_string();
+    // Write every tag Overpass returns, not just the ~16 the engine's `Tags`
+    // struct names. Routing a way's tags through `Tags` here (as this used
+    // to) is lossy at the moment of writing the file, before anything ever
+    // reads it back: `footway=`, `indoor=`, `motorroad=`, `covered=` and
+    // everything else `Tags` does not name would be gone from disk forever,
+    // and no later fix to `Tags` could recover them without a re-fetch. The
+    // loader is unchanged — `Tags::deserialize` already ignores whatever key
+    // it does not name, so a way's full tag object round-trips harmlessly
+    // through `stream_extract` and only costs bytes on disk, not correctness.
     let mut nodes = Vec::new();
     let mut ways = Vec::new();
+    let mut relations = Vec::new();
     for el in body["elements"].as_array().cloned().unwrap_or_default() {
         match el["type"].as_str() {
-            Some("node") => nodes.push(RawNode {
-                id: el["id"].as_i64().unwrap(),
-                lat: el["lat"].as_f64().unwrap(),
-                lon: el["lon"].as_f64().unwrap(),
-            }),
-            Some("way") => ways.push(RawWay {
-                id: el["id"].as_i64().unwrap(),
-                nodes: el["nodes"].as_array().unwrap().iter().map(|n| n.as_i64().unwrap()).collect(),
-                tags: el["tags"]
-                    .as_object()
-                    .map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect())
-                    .unwrap_or_default(),
-            }),
+            Some("node") => nodes.push(serde_json::json!({
+                "id": el["id"].as_i64().unwrap(),
+                "lat": el["lat"].as_f64().unwrap(),
+                "lon": el["lon"].as_f64().unwrap(),
+            })),
+            Some("way") => ways.push(serde_json::json!({
+                "id": el["id"].as_i64().unwrap(),
+                "nodes": el["nodes"],
+                "tags": el.get("tags").cloned().unwrap_or_else(|| serde_json::json!({})),
+            })),
+            // S3/change H: carried through raw and unassembled — the
+            // engine's own loader is the only thing that ever chains
+            // `members` into a ring.
+            Some("relation") => relations.push(serde_json::json!({
+                "id": el["id"].as_i64().unwrap(),
+                "tags": el.get("tags").cloned().unwrap_or_else(|| serde_json::json!({})),
+                "members": el["members"].as_array().cloned().unwrap_or_default().iter().map(|m| {
+                    serde_json::json!({
+                        "type": m["type"].as_str().unwrap_or(""),
+                        "ref": m["ref"].as_i64().unwrap_or(0),
+                        "role": m["role"].as_str().unwrap_or(""),
+                    })
+                }).collect::<Vec<_>>(),
+            })),
             _ => {}
         }
     }
-    let ex = Extract {
-        source: endpoint.to_string(),
-        timestamp: ts,
-        pin_lat: lat,
-        pin_lon: lon,
-        fetch_radius_m: radius_m,
-        nodes,
-        ways,
-    };
+    let (n_nodes, n_ways, n_rel) = (nodes.len(), ways.len(), relations.len());
+    let ex = serde_json::json!({
+        "source": endpoint,
+        "timestamp": ts,
+        "pin_lat": lat,
+        "pin_lon": lon,
+        "fetch_radius_m": radius_m,
+        "nodes": nodes,
+        "ways": ways,
+        "relations": relations,
+    });
     std::fs::write(out, serde_json::to_string(&ex).unwrap()).expect("write extract");
-    eprintln!("extract: {} nodes, {} ways -> {}", ex.nodes.len(), ex.ways.len(), out.display());
+    eprintln!("extract: {n_nodes} nodes, {n_ways} ways, {n_rel} relations -> {}", out.display());
 }
 
 fn urlencode(s: &str) -> String {
@@ -134,6 +165,16 @@ fn main() {
                 .map(|p| serde_json::from_str(&std::fs::read_to_string(p).expect("read gates file"))
                     .expect("gates json: [{\"lat\":..,\"lon\":..}]"))
                 .unwrap_or_default();
+            // --variant selects vehicular (default, today's network) or
+            // pedestrian (spec v1.1 + the walkable-network fixes). Params::
+            // for_variant applies fix 6's pedestrian-only radii here, once,
+            // so every flag below still overrides it same as always.
+            let variant = arg(&args, "variant").unwrap_or_else(|| "vehicular".into());
+            let variant = match variant.as_str() {
+                "vehicular" => GraphVariant::Vehicular,
+                "pedestrian" => GraphVariant::Pedestrian,
+                other => panic!("--variant must be 'vehicular' or 'pedestrian', got '{other}'"),
+            };
             let mut cfg = StudyConfig {
                 pin_lat: lat,
                 pin_lon: lon,
@@ -145,7 +186,7 @@ fn main() {
                     .map(|p| serde_json::from_str(&std::fs::read_to_string(p).expect("read edits file"))
                         .expect("edits json"))
                     .unwrap_or_default(),
-                params: Default::default(),
+                params: ss_core::model::Params::for_variant(variant),
             };
             // --straight: analyse chords, matching the geometry the oracle rig
             // hands depthmapX. Validation only; never how the app runs.
@@ -155,6 +196,11 @@ fn main() {
             }
             if args.contains_key("include-private") {
                 cfg.params.include_private_roads = true;
+            }
+            // F1g: on by default (Params::default()); the matrix re-run needs
+            // an explicit off switch to compare against.
+            if args.contains_key("no-shadow-footways") {
+                cfg.params.exclude_shadow_footways = false;
             }
             // Calibration overrides (spec §0.1: params are the only knobs).
             // Setting a threshold to 0 disables its rule.
@@ -238,8 +284,9 @@ fn main() {
                 res.summary.private_excluded_share * 100.0
             );
 
-            export::write_csv(&outdir.join("results_vehicular.csv"), &res.segs, &res.analysis, &res.in_study, "vehicular").unwrap();
-            export::write_geojson(&outdir.join("results_vehicular.geojson"), &res.segs, &res.analysis, &res.in_study, res.zone, "vehicular").unwrap();
+            let variant_str = variant.as_str();
+            export::write_csv(&outdir.join(format!("results_{variant_str}.csv")), &res.segs, &res.analysis, &res.in_study, variant_str).unwrap();
+            export::write_geojson(&outdir.join(format!("results_{variant_str}.geojson")), &res.segs, &res.analysis, &res.in_study, res.zone, variant_str).unwrap();
             export::write_summary(&outdir.join("summary_stats.csv"), &res.analysis, &res.in_study).unwrap();
             export::write_cleaning_log(&outdir.join("cleaning_log.csv"), &res.log).unwrap();
             // Segment map as DXF for the depthmapX oracle rig (spec 12.1).
@@ -321,7 +368,7 @@ fn main() {
             );
         }
         _ => {
-            eprintln!("usage:\n  ss-cli fetch --lat L --lon L --radius-m R --out extract.json\n  ss-cli run --extract extract.json --lat L --lon L --study-m S [--radii 400,800,...] [--rn] [--straight] [--include-private] [--render-radius 2000] --out dir");
+            eprintln!("usage:\n  ss-cli fetch --lat L --lon L --radius-m R --out extract.json\n  ss-cli run --extract extract.json --lat L --lon L --study-m S [--radii 400,800,...] [--rn] [--straight] [--include-private] [--variant vehicular|pedestrian] [--no-shadow-footways] [--render-radius 2000] --out dir");
             std::process::exit(2);
         }
     }

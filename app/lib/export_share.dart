@@ -14,7 +14,12 @@ import 'package:share_plus/share_plus.dart';
 
 /// What is in the bundle and how to run it again. Written for someone who has
 /// never seen the app — a reviewer, or the analyst in two years.
-String _reproduceNote(bool hasEdits) {
+///
+/// Item 4 (step 3): names the graph variant this study was run as, and the
+/// shadow-footway switch when it applies, so a walkable bundle's own
+/// reproduce command does not silently ask ss-cli for the vehicular network.
+String _reproduceNote(bool hasEdits,
+    {String graphVariant = 'vehicular', bool excludeShadowFootways = true}) {
   final corrections = hasEdits
       ? '  corrections.json       manual corrections - link, unlink, extend,\n'
           '                         straighten, gate - replayed in this order on\n'
@@ -22,6 +27,20 @@ String _reproduceNote(bool hasEdits) {
           '                         CANNOT BE REPRODUCED.\n'
       : '';
   final editsFlag = hasEdits ? ' --edits corrections.json' : '';
+  final isPedestrian = graphVariant == 'pedestrian';
+  final variantFlag = isPedestrian ? ' --variant pedestrian' : '';
+  final shadowFlag = isPedestrian && !excludeShadowFootways ? ' --no-shadow-footways' : '';
+  final variantNote = isPedestrian
+      ? 'GRAPH VARIANT\n'
+          '\n'
+          '  This is a walkable network (squares, footways, paths and twinned\n'
+          '  carriageways kept) - the reproduce command below carries --variant\n'
+          '  pedestrian; running it without that flag reproduces a different,\n'
+          '  vehicular-only study at the same pin.\n'
+          '  Footways that shadow a kept street were '
+          '${excludeShadowFootways ? 'treated as its sidewalk (the default; --no-shadow-footways turns it off)' : 'kept as independent paths (--no-shadow-footways, set for this study)'}.\n'
+          '\n'
+      : '';
   return 'SpaceSyntaxApp study bundle\n'
       '===========================\n'
       '\n'
@@ -41,6 +60,7 @@ String _reproduceNote(bool hasEdits) {
       '  gates.json             manual gates: streets cut to model real exclusion.\n'
       '$corrections'
       '\n'
+      '$variantNote'
       'HOW TO REPRODUCE IT\n'
       '\n'
       '  The analysis is an independent implementation of angular segment\n'
@@ -51,7 +71,7 @@ String _reproduceNote(bool hasEdits) {
       '    ss-cli run --extract <extract.json> \\\n'
       '      --lat <manifest pin_lat> --lon <manifest pin_lon> \\\n'
       '      --study-m <manifest study_radius_m> \\\n'
-      '      --radii <manifest radii> --rn \\\n'
+      '      --radii <manifest radii> --rn$variantFlag$shadowFlag \\\n'
       '      --gates gates.json$editsFlag \\\n'
       '      --out ./out\n'
       '\n'
@@ -87,7 +107,8 @@ void _checkExportIsThisStudy(String docs, String studyDir) {
     }
   }
 
-  final pin = read('$docs/export_latest/manifest.json')?['pin'] as Map?;
+  final manifest = read('$docs/export_latest/manifest.json');
+  final pin = manifest?['pin'] as Map?;
   final meta = read('$studyDir/meta.json');
   final la = coord(pin, 'lat'), lo = coord(pin, 'lon');
   final sla = coord(meta, 'lat'), slo = coord(meta, 'lon');
@@ -97,6 +118,18 @@ void _checkExportIsThisStudy(String docs, String studyDir) {
         'recent run (${la.toStringAsFixed(4)}, ${lo.toStringAsFixed(4)}), not '
         'this study. Run this study again to export its tables; its atlas '
         'and "Send to another device" work as they are.');
+  }
+  // Step 3: a vehicular and a walkable study can share the same pin (item 2)
+  // — the pin-only check above would pass a vehicular export_latest off as
+  // this walkable study's own tables (or the reverse), so the variant is
+  // checked too.
+  final exportVariant = (manifest?['graph_variant'] as String?) ?? 'vehicular';
+  final studyVariant = (meta?['graph_variant'] as String?) ?? 'vehicular';
+  if (exportVariant != studyVariant) {
+    throw Exception('The exported tables on this device are from your most '
+        'recent run, a $exportVariant study, not this $studyVariant one. '
+        'Run this study again to export its tables; its atlas and "Send to '
+        'another device" work as they are.');
   }
 }
 
@@ -129,8 +162,18 @@ Future<String> _zipBundle(String docs, String label, String studyDir) async {
   if (marks.existsSync()) {
     await encoder.addFile(marks, 'cleaning_marks.json');
   }
-  encoder.addArchiveFile(
-      ArchiveFile.string('REPRODUCE.txt', _reproduceNote(hasEdits)));
+  var graphVariant = 'vehicular';
+  var excludeShadowFootways = true;
+  try {
+    final m = jsonDecode(File('$studyDir/meta.json').readAsStringSync())
+        as Map<String, dynamic>;
+    graphVariant = (m['graph_variant'] as String?) ?? 'vehicular';
+    excludeShadowFootways = (m['exclude_shadow_footways'] as bool?) ?? true;
+  } catch (_) {}
+  encoder.addArchiveFile(ArchiveFile.string(
+      'REPRODUCE.txt',
+      _reproduceNote(hasEdits,
+          graphVariant: graphVariant, excludeShadowFootways: excludeShadowFootways)));
   encoder.close();
   return zipPath;
 }

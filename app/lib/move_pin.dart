@@ -35,6 +35,8 @@ class MovedStudyPlan {
   final double newLat, newLon, studyM;
   final List<double> radii;
   final bool includePrivate;
+  final String graphVariant;
+  final bool excludeShadowFootways;
   final String suggestedName;
   final List<Map<String, double>> carriedGates;
   final int droppedGates;
@@ -51,6 +53,8 @@ class MovedStudyPlan {
     required this.studyM,
     required this.radii,
     required this.includePrivate,
+    required this.graphVariant,
+    required this.excludeShadowFootways,
     required this.suggestedName,
     required this.carriedGates,
     required this.droppedGates,
@@ -85,6 +89,8 @@ MovedStudyPlan planMovedStudy(String docs, String oldDir, double newLat, double 
       .map((r) => (r as num).toDouble())
       .toList();
   final includePrivate = meta['include_private'] == true;
+  final graphVariant = (meta['graph_variant'] as String?) ?? 'vehicular';
+  final excludeShadowFootways = (meta['exclude_shadow_footways'] as bool?) ?? true;
   final oldName = (meta['name'] as String?)?.trim();
   final oldId = oldDir.split('/').where((s) => s.isNotEmpty).last;
 
@@ -116,7 +122,7 @@ MovedStudyPlan planMovedStudy(String docs, String oldDir, double newLat, double 
     }
   }
 
-  final newStudyId = studyIdOf(newLat, newLon);
+  final newStudyId = studyIdOf(newLat, newLon, graphVariant);
   return MovedStudyPlan(
     docs: docs,
     oldDir: oldDir,
@@ -128,6 +134,8 @@ MovedStudyPlan planMovedStudy(String docs, String oldDir, double newLat, double 
     studyM: studyM,
     radii: radii,
     includePrivate: includePrivate,
+    graphVariant: graphVariant,
+    excludeShadowFootways: excludeShadowFootways,
     suggestedName: (oldName == null || oldName.isEmpty) ? '' : '$oldName (moved)',
     carriedGates: carriedGates,
     droppedGates: droppedGates,
@@ -156,6 +164,8 @@ void applyMovedStudyPlan(MovedStudyPlan plan) {
     'lon': plan.newLon,
     'study_m': plan.studyM,
     'include_private': plan.includePrivate,
+    'graph_variant': plan.graphVariant,
+    'exclude_shadow_footways': plan.excludeShadowFootways,
     'radii': plan.radii,
     'derived_from': plan.derivedFrom,
     'from_cloud': true,

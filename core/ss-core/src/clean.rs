@@ -38,16 +38,19 @@ impl Uf {
 }
 
 pub fn clean(net: &mut Net, params: &Params) -> (Vec<LogRow>, CleaningSummary) {
-    clean_with(net, params, &[])
+    clean_with(net, params, &[], &Default::default())
 }
 
 /// [`clean`], plus roundabouts the analyst has asked to keep (L7). Points are
 /// in projected metres; a roundabout is spared when its centre lies within its
-/// own radius plus a tap's tolerance of one of them.
+/// own radius plus a tap's tolerance of one of them. `sidewalk_orphan_verts`
+/// is fix 6b's set (`BuildStats`, from the graph build) — kept off `Net`
+/// itself so `analyze.rs`'s own `Net` fixture never has to know it exists.
 pub fn clean_with(
     net: &mut Net,
     params: &Params,
     keep_roundabouts: &[crate::geo::Pt],
+    sidewalk_orphan_verts: &std::collections::HashSet<usize>,
 ) -> (Vec<LogRow>, CleaningSummary) {
     let mut log = Vec::new();
     let mut sum = CleaningSummary::default();
@@ -56,7 +59,7 @@ pub fn clean_with(
     // the full v1 ruleset, opt-in until rebuilt per the corpus survey.
     let aggressive = params.preset == CleanupPreset::Simplified;
     remove_duplicates(net, params, &mut log, &mut sum);
-    induce_junctions(net, params, &mut log, &mut sum);
+    induce_junctions(net, params, sidewalk_orphan_verts, &mut log, &mut sum);
     if aggressive {
         collapse_roundabouts(net, params, keep_roundabouts, &mut log, &mut sum);
         if params.variant == GraphVariant::Vehicular {
@@ -81,10 +84,34 @@ pub fn clean_with(
     (log, sum)
 }
 
-/// Close the topology after cleaning AND manual corrections: keep the largest
-/// connected component (R5.4) and record what was dropped.
-pub fn finalize_topology(net: &mut Net, sum: &mut CleaningSummary) {
-    sum.components_dropped += net.keep_largest_component();
+/// Close the topology after cleaning AND manual corrections. Vehicular keeps
+/// only the largest connected piece (R5.4), unchanged. Pedestrian (V1) keeps
+/// every piece at or above `min_piece_len_m` — Venice's islands are separate
+/// pieces, not stray fragments — AND (V1b) touching the study: a piece with
+/// no edge near `study_pin`/`study_radius_m` cannot change any in-study
+/// number (it has no path to one), so it is dropped too and reported
+/// separately from the short-piece count. Both variants now report the km
+/// they drop, not just a piece count (the coder's step-0 finding).
+pub fn finalize_topology(
+    net: &mut Net,
+    params: &Params,
+    study_pin: crate::geo::Pt,
+    study_radius_m: f64,
+    sum: &mut CleaningSummary,
+) {
+    if params.variant == GraphVariant::Pedestrian {
+        let r = net.keep_pieces_by_length(params.min_piece_len_m, Some((study_pin, study_radius_m)));
+        sum.components_kept += r.kept;
+        sum.components_dropped += r.dropped_short;
+        sum.components_dropped_length_m += r.dropped_short_len_m;
+        sum.components_outside_study += r.dropped_outside_study;
+        sum.components_outside_study_length_m += r.dropped_outside_study_len_m;
+    } else {
+        let (dropped, dropped_len) = net.keep_largest_component();
+        sum.components_kept += usize::from(net.edges.iter().any(|e| e.alive));
+        sum.components_dropped += dropped;
+        sum.components_dropped_length_m += dropped_len;
+    }
 }
 
 /// R5.2: a dead-end way endpoint within `induce_junction_r_m` of another
@@ -94,12 +121,29 @@ pub fn finalize_topology(net: &mut Net, sum: &mut CleaningSummary) {
 /// Repairs OSM's missing shared nodes — the dominant cause of "street stops
 /// before the intersection" (issue #9 field evidence: 176 endpoints within
 /// 5 m in the Alabang extract alone).
-fn induce_junctions(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut CleaningSummary) {
+/// Fix 6b: a dead end left on a node that belonged to an excluded
+/// sidewalk/crossing (fix 1) searches this much wider than the mode's normal
+/// induce radius — it lost its only connection to a line that no longer
+/// exists, 4-12 m short of the street it served, not a fresh OSM gap.
+const SIDEWALK_ORPHAN_R_M: f64 = 15.0;
+
+fn induce_junctions(
+    net: &mut Net,
+    p: &Params,
+    sidewalk_orphan_verts: &std::collections::HashSet<usize>,
+    log: &mut Vec<LogRow>,
+    sum: &mut CleaningSummary,
+) {
     let r = p.induce_junction_r_m;
     if r <= 0.0 {
         return;
     }
-    let cell = 50.0f64.max(r);
+    // Search buffer must cover the widest radius ANY dead end may use — an
+    // orphan (fix 6b) may search 15 m even when the mode's own r is smaller.
+    // Vehicular never has orphans (fix 1 never runs there), so its grid
+    // construction is untouched — byte-identical audit log included.
+    let r_max = if sidewalk_orphan_verts.is_empty() { r } else { r.max(SIDEWALK_ORPHAN_R_M) };
+    let cell = 50.0f64.max(r_max);
     let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (i, e) in net.alive_edges() {
         let (mut x0, mut y0) = (f64::MAX, f64::MAX);
@@ -110,8 +154,8 @@ fn induce_junctions(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut 
             x1 = x1.max(q.x);
             y1 = y1.max(q.y);
         }
-        for cx in (((x0 - r) / cell) as i64)..=(((x1 + r) / cell) as i64) {
-            for cy in (((y0 - r) / cell) as i64)..=(((y1 + r) / cell) as i64) {
+        for cx in (((x0 - r_max) / cell) as i64)..=(((x1 + r_max) / cell) as i64) {
+            for cy in (((y0 - r_max) / cell) as i64)..=(((y1 + r_max) / cell) as i64) {
                 grid.entry((cx, cy)).or_default().push(i);
             }
         }
@@ -144,6 +188,10 @@ fn induce_junctions(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut 
         };
         let end_len = (end_dir.0 * end_dir.0 + end_dir.1 * end_dir.1).sqrt();
         let (cx, cy) = ((q.x / cell) as i64, (q.y / cell) as i64);
+        // Fix 6b: this dead end's own effective radius — wider only if it
+        // sits on a node an excluded sidewalk/crossing used to serve.
+        let is_orphan = sidewalk_orphan_verts.contains(&v);
+        let r_v = if is_orphan { SIDEWALK_ORPHAN_R_M } else { r };
         // best candidate: (edge, dist, seg index, projected point)
         let mut best: Option<(usize, f64, usize, Pt)> = None;
         for dx in -1..=1 {
@@ -157,7 +205,7 @@ fn induce_junctions(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut 
                         continue; // overpass/underpass, not a T-junction
                     }
                     let (d, seg, _t, pt) = project_to_polyline(q, &e.poly);
-                    if d > r {
+                    if d > r_v {
                         continue;
                     }
                     if d > 2.0 && end_len > 1e-6 {
@@ -236,6 +284,9 @@ fn induce_junctions(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut 
             }
         }
         sum.junctions_induced += 1;
+        if is_orphan {
+            sum.sidewalk_orphans_welded += 1;
+        }
         let mut way_ids = net.edges[own].way_ids.clone();
         way_ids.extend_from_slice(&net.edges[ei].way_ids);
         way_ids.sort_unstable();
@@ -244,7 +295,11 @@ fn induce_junctions(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut 
             rule_id: "R5.2".into(),
             osm_way_ids: way_ids,
             action: "junction_induced".into(),
-            detail: format!("gap_m={d:.1}"),
+            detail: if is_orphan {
+                format!("sidewalk_orphan gap_m={d:.1}")
+            } else {
+                format!("gap_m={d:.1}")
+            },
             at: Some((target_pos.x, target_pos.y)),
         });
         changed = true;

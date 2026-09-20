@@ -194,6 +194,165 @@ pub fn point_along(poly: &[Pt], d: f64) -> Pt {
     *poly.last().unwrap()
 }
 
+/// Nearest distance from `p` to the segment a-b.
+pub fn point_seg_dist(p: Pt, a: Pt, b: Pt) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    if dx == 0.0 && dy == 0.0 {
+        return p.dist(&a);
+    }
+    let t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    Pt { x: a.x + t * dx, y: a.y + t * dy }.dist(&p)
+}
+
+// --- Squares (S2, spec §2/§10): point-in-polygon and interior-point helpers ---
+
+/// Ray-casting point-in-polygon (odd-even rule). `ring` need not be
+/// explicitly closed (first == last); the wrap-around edge is always
+/// included.
+pub fn point_in_polygon(p: Pt, ring: &[Pt]) -> bool {
+    let n = ring.len();
+    if n < 3 {
+        return false;
+    }
+    let mut inside = false;
+    let mut j = n - 1;
+    for i in 0..n {
+        let (xi, yi) = (ring[i].x, ring[i].y);
+        let (xj, yj) = (ring[j].x, ring[j].y);
+        if (yi > p.y) != (yj > p.y) {
+            let x_int = xi + (p.y - yi) * (xj - xi) / (yj - yi);
+            if p.x < x_int {
+                inside = !inside;
+            }
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Nearest distance from `p` to the ring's own boundary (min over every
+/// edge, wrap-around included).
+pub fn dist_to_ring(p: Pt, ring: &[Pt]) -> f64 {
+    let n = ring.len();
+    if n < 2 {
+        return f64::MAX;
+    }
+    let mut best = f64::MAX;
+    let mut j = n - 1;
+    for i in 0..n {
+        let d = point_seg_dist(p, ring[j], ring[i]);
+        if d < best {
+            best = d;
+        }
+        j = i;
+    }
+    best
+}
+
+/// S2 change C: "interior" means inside AND clear of the wall — a point
+/// exactly on the ring, or a hair's breadth inside it from floating-point
+/// noise, does not count.
+pub fn strictly_inside(p: Pt, ring: &[Pt], min_dist_m: f64) -> bool {
+    point_in_polygon(p, ring) && dist_to_ring(p, ring) >= min_dist_m
+}
+
+/// Area-weighted polygon centroid (not the vertex average, which a concave
+/// ring can place outside its own outline). Falls back to the vertex
+/// average only for degenerate input (near-zero signed area).
+pub fn polygon_centroid(ring: &[Pt]) -> Pt {
+    let n = ring.len();
+    let vertex_avg = || {
+        let (sx, sy) = ring.iter().fold((0.0, 0.0), |(sx, sy), p| (sx + p.x, sy + p.y));
+        Pt { x: sx / n.max(1) as f64, y: sy / n.max(1) as f64 }
+    };
+    if n < 3 {
+        return vertex_avg();
+    }
+    let mut area = 0.0;
+    let mut cx = 0.0;
+    let mut cy = 0.0;
+    let mut j = n - 1;
+    for i in 0..n {
+        let cross = ring[j].x * ring[i].y - ring[i].x * ring[j].y;
+        area += cross;
+        cx += (ring[j].x + ring[i].x) * cross;
+        cy += (ring[j].y + ring[i].y) * cross;
+        j = i;
+    }
+    area *= 0.5;
+    if area.abs() < 1e-6 {
+        return vertex_avg();
+    }
+    Pt { x: cx / (6.0 * area), y: cy / (6.0 * area) }
+}
+
+/// S2 change E: when the centroid falls outside a concave ring, the
+/// midpoint of the WIDEST interior interval of a horizontal scanline
+/// through the ring's bbox vertical centre — strictly interior by
+/// construction, since it sits in the middle of the polygon's own
+/// cross-section at that height. `None` only for genuinely degenerate
+/// input (a self-intersecting or near-empty ring), where the caller falls
+/// further back to a ring node.
+pub fn scanline_interior_point(ring: &[Pt]) -> Option<Pt> {
+    let n = ring.len();
+    if n < 3 {
+        return None;
+    }
+    let (mut y0, mut y1) = (f64::MAX, f64::MIN);
+    for p in ring {
+        y0 = y0.min(p.y);
+        y1 = y1.max(p.y);
+    }
+    let y = (y0 + y1) / 2.0;
+    let mut xs: Vec<f64> = Vec::new();
+    let mut j = n - 1;
+    for i in 0..n {
+        let (a, b) = (ring[j], ring[i]);
+        if (a.y <= y && b.y > y) || (b.y <= y && a.y > y) {
+            let t = (y - a.y) / (b.y - a.y);
+            xs.push(a.x + t * (b.x - a.x));
+        }
+        j = i;
+    }
+    if xs.len() < 2 {
+        return None;
+    }
+    xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let mut best: Option<(f64, f64)> = None;
+    let mut k = 0;
+    while k + 1 < xs.len() {
+        let (x0, x1) = (xs[k], xs[k + 1]);
+        if best.map(|(bx0, bx1)| x1 - x0 > bx1 - bx0).unwrap_or(true) {
+            best = Some((x0, x1));
+        }
+        k += 2;
+    }
+    best.map(|(x0, x1)| Pt { x: (x0 + x1) / 2.0, y })
+}
+
+/// Arc length along a CLOSED ring from index `i` to index `j`, the shorter
+/// of the two directions around it — S2 change B's "within 5 m along the
+/// ring" contiguity test.
+pub fn ring_arc_dist(ring: &[Pt], i: usize, j: usize) -> f64 {
+    let n = ring.len();
+    if n == 0 || i >= n || j >= n {
+        return f64::MAX;
+    }
+    let seg_len = |a: usize, b: usize| ring[a].dist(&ring[b]);
+    let forward = |mut a: usize, b: usize| -> f64 {
+        let mut d = 0.0;
+        while a != b {
+            let nxt = (a + 1) % n;
+            d += seg_len(a, nxt);
+            a = nxt;
+        }
+        d
+    };
+    let fwd = forward(i, j);
+    let full = (0..n).fold(0.0, |acc, k| acc + seg_len(k, (k + 1) % n));
+    fwd.min(full - fwd)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,5 +534,96 @@ mod global_tests {
         let err = (projected - truth).abs() / truth;
         // UTM's own scale error at a zone edge is about 0.04%
         assert!(err < 0.001, "zone-edge error {:.4}%", err * 100.0);
+    }
+
+    fn square_ring() -> Vec<Pt> {
+        vec![
+            Pt { x: 0.0, y: 0.0 },
+            Pt { x: 20.0, y: 0.0 },
+            Pt { x: 20.0, y: 20.0 },
+            Pt { x: 0.0, y: 20.0 },
+        ]
+    }
+
+    #[test]
+    fn point_in_polygon_square() {
+        let r = square_ring();
+        assert!(point_in_polygon(Pt { x: 10.0, y: 10.0 }, &r));
+        assert!(!point_in_polygon(Pt { x: 30.0, y: 10.0 }, &r));
+        assert!(!point_in_polygon(Pt { x: -5.0, y: 10.0 }, &r));
+    }
+
+    #[test]
+    fn strictly_inside_respects_buffer() {
+        let r = square_ring();
+        assert!(strictly_inside(Pt { x: 10.0, y: 10.0 }, &r, 0.5));
+        assert!(!strictly_inside(Pt { x: 0.2, y: 10.0 }, &r, 0.5), "too close to the wall");
+        assert!(!strictly_inside(Pt { x: 25.0, y: 10.0 }, &r, 0.5), "outside entirely");
+    }
+
+    #[test]
+    fn polygon_centroid_square_is_its_middle() {
+        let c = polygon_centroid(&square_ring());
+        assert!((c.x - 10.0).abs() < 1e-9 && (c.y - 10.0).abs() < 1e-9, "{c:?}");
+    }
+
+    #[test]
+    fn polygon_centroid_concave_c_shape_falls_outside() {
+        // a "C" bracket: a thin left bar (x 0-4, full height) plus a top
+        // and bottom bar (x 4-20), open in the middle-right (x 4-20,
+        // y 4-16). The AREA-weighted centroid (not just the vertex
+        // average) still lands in that open notch for a bracket this thin.
+        let c_ring = vec![
+            Pt { x: 0.0, y: 0.0 },
+            Pt { x: 20.0, y: 0.0 },
+            Pt { x: 20.0, y: 4.0 },
+            Pt { x: 4.0, y: 4.0 },
+            Pt { x: 4.0, y: 16.0 },
+            Pt { x: 20.0, y: 16.0 },
+            Pt { x: 20.0, y: 20.0 },
+            Pt { x: 0.0, y: 20.0 },
+        ];
+        let centroid = polygon_centroid(&c_ring);
+        assert!(
+            !point_in_polygon(centroid, &c_ring),
+            "this fixture must actually exercise the E fallback: centroid {centroid:?}"
+        );
+        let fb = scanline_interior_point(&c_ring).expect("scanline must find an interior interval");
+        assert!(strictly_inside(fb, &c_ring, 0.5), "scanline fallback must itself be interior: {fb:?}");
+    }
+
+    #[test]
+    fn scanline_widest_interval_picks_the_wider_leg_not_the_first_found() {
+        // a "staple" (π) shape: two legs of UNEQUAL width (left 0-3, right
+        // 10-20) joined by a top bar (y 16-20); open notch between the legs
+        // (x 3-10, y 0-16). A horizontal scanline through the bbox centre
+        // (y=10) sits below the top bar, in the legs-only region, and
+        // crosses TWO separate intervals: the narrow left leg and the wide
+        // right leg. The widest-interval rule must pick the right leg, not
+        // whichever interval a naive "first interval found" scan would hit.
+        let staple = vec![
+            Pt { x: 0.0, y: 0.0 },
+            Pt { x: 3.0, y: 0.0 },
+            Pt { x: 3.0, y: 16.0 },
+            Pt { x: 10.0, y: 16.0 },
+            Pt { x: 10.0, y: 0.0 },
+            Pt { x: 20.0, y: 0.0 },
+            Pt { x: 20.0, y: 20.0 },
+            Pt { x: 0.0, y: 20.0 },
+        ];
+        let p = scanline_interior_point(&staple).unwrap();
+        assert!((p.y - 10.0).abs() < 1e-9, "scanline runs through the bbox centre y: {p:?}");
+        assert!(p.x > 10.0 && p.x < 20.0, "widest interval is the right leg, not the left or the notch: {p:?}");
+        assert!(strictly_inside(p, &staple, 0.5), "the chosen point must itself be interior: {p:?}");
+    }
+
+    #[test]
+    fn ring_arc_dist_takes_the_shorter_way_around() {
+        let r = square_ring(); // perimeter 80, each side 20
+        // index 0 and 1 are adjacent (one side, 20 m) either way
+        assert!((ring_arc_dist(&r, 0, 1) - 20.0).abs() < 1e-9);
+        // index 0 and 2 are opposite corners: 40 m either way around a
+        // square ring (two sides each direction)
+        assert!((ring_arc_dist(&r, 0, 2) - 40.0).abs() < 1e-9);
     }
 }

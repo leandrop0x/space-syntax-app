@@ -281,7 +281,7 @@ pub fn write_manifest(
         "fetch_radius_m": fetch_radius_m,
         "buffer_factor": params.buffer_factor,
         "epsg": zone.epsg(),
-        "graph_variant": "vehicular",
+        "graph_variant": params.variant.as_str(),
         "radii_m": radii.iter().map(|r| radius_label(*r)).collect::<Vec<_>>(),
         "ruleset_version": params.ruleset_version,
         "parameters": params,
@@ -291,6 +291,40 @@ pub fn write_manifest(
                  "license": "ODbL 1.0", "attribution": "(c) OpenStreetMap contributors"},
     });
     fs::write(path, serde_json::to_string_pretty(&m).unwrap())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::GraphVariant;
+
+    /// The coder's step-0 finding: `graph_variant` was hardcoded to
+    /// `"vehicular"` regardless of the run, which would have mislabelled
+    /// every pedestrian study from step 3 on. It must now say what the run
+    /// actually was, taken from `params.variant` — the single source
+    /// `GraphVariant::as_str` also serves.
+    #[test]
+    fn manifest_graph_variant_matches_params_not_a_literal() {
+        let dir = std::env::temp_dir().join(format!("ssa-manifest-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for variant in [GraphVariant::Vehicular, GraphVariant::Pedestrian] {
+            let params = crate::model::Params::for_variant(variant);
+            let zone = UtmZone::for_pin(0.0, 101.0);
+            let path = dir.join(format!("manifest_{}.json", variant.as_str()));
+            write_manifest(
+                &path, &params, zone, (0.0, 101.0), 500.0, 1000.0, &[400.0],
+                &CleaningSummary::default(), "test", "-", 0,
+            )
+            .unwrap();
+            let written: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(
+                written["graph_variant"].as_str(),
+                Some(variant.as_str()),
+                "manifest must report the variant it was actually run with"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// Study-area membership: segment midpoint within the study radius of the pin (R9.1).

@@ -21,8 +21,15 @@ const checkpointFile = 'analysis.ckpt';
 const ownExtractFile = 'extract.json';
 const ownExtractMetaFile = 'extract.meta.json';
 
-String studyIdFor(double lat, double lon) =>
-    '${lat.toStringAsFixed(4)}_${lon.toStringAsFixed(4)}';
+/// Step 3: vehicular ids are unchanged (`lat_lon`, so transfer, iCloud pins
+/// and every study already on any device stay valid); a walkable study's id
+/// carries a `_ped` suffix so the two variants of one pin never collide and
+/// both can exist side by side. `graphVariant` takes the engine's own
+/// string ('vehicular' | 'pedestrian') so callers never need a separate enum.
+String studyIdFor(double lat, double lon, [String graphVariant = 'vehicular']) {
+  final base = '${lat.toStringAsFixed(4)}_${lon.toStringAsFixed(4)}';
+  return graphVariant == 'pedestrian' ? '${base}_ped' : base;
+}
 
 /// A study name as part of a file name: "Makati CBD — Ayala Ave" becomes
 /// "Makati_CBD_Ayala_Ave". Empty when nothing usable is left.
@@ -206,6 +213,11 @@ class StudyEntry {
       .map((r) => (r as num).toDouble())
       .toList();
   bool get includePrivate => meta['include_private'] == true;
+  /// Step 3: absent means vehicular — every study saved before this field
+  /// existed reads the same as it always ran.
+  String get graphVariant => (meta['graph_variant'] as String?) ?? 'vehicular';
+  bool get isPedestrian => graphVariant == 'pedestrian';
+  bool get excludeShadowFootways => (meta['exclude_shadow_footways'] as bool?) ?? true;
   double get studyM => (meta['study_m'] as num?)?.toDouble() ?? 2000.0;
 
   /// For sorting: when it was computed, or, if it never finished, when it
@@ -256,14 +268,23 @@ StudyEntry? readStudy(String dir, {String? liveId}) {
   if (meta == null) {
     // A run started before manifests were written first leaves a folder
     // with a checkpoint and nothing else. Its pin is its name; list it, so
-    // nothing that occupies space is invisible (the regions rule).
+    // nothing that occupies space is invisible (the regions rule). A
+    // walkable study's own id has a third part ('ped') — recognised the
+    // same way, so a pre-manifest walkable stub is not silently invisible.
     final parts = id.split('_');
-    final la = parts.length == 2 ? double.tryParse(parts[0]) : null;
-    final lo = parts.length == 2 ? double.tryParse(parts[1]) : null;
+    final ped = parts.length == 3 && parts[2] == 'ped';
+    final la = (parts.length == 2 || ped) ? double.tryParse(parts[0]) : null;
+    final lo = (parts.length == 2 || ped) ? double.tryParse(parts[1]) : null;
     if (la == null || lo == null || !File('$dir/$checkpointFile').existsSync()) {
       return null;
     }
-    meta = {'lat': la, 'lon': lo, 'status': 'running', 'stub': true};
+    meta = {
+      'lat': la,
+      'lon': lo,
+      'status': 'running',
+      'stub': true,
+      if (ped) 'graph_variant': 'pedestrian',
+    };
   }
   if (meta['lat'] is! num || meta['lon'] is! num) return null;
   final hasPayload = File('$dir/engine_out.json').existsSync();

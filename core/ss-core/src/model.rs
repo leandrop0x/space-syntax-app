@@ -29,6 +29,19 @@ pub struct Tags {
     pub oneway: Option<String>,
     pub service: Option<String>,
     pub tunnel: Option<String>,
+    /// Pedestrian fix 1: the footway subtype (sidewalk/crossing/...) that
+    /// tells a duplicated centreline apart from an independent path.
+    pub footway: Option<String>,
+    /// Pedestrian fix 5: station/mall interiors excluded in v1.
+    pub indoor: Option<String>,
+    /// Pedestrian fix 2: a trunk road built to motorway standard, walkers
+    /// legally excluded regardless of `foot`.
+    pub motorroad: Option<String>,
+    /// S3/change H: a relation's own `type` tag (`multipolygon`) — squares
+    /// stored as relations are the only thing that ever reads this; a way
+    /// carrying it (rare, harmless) is simply ignored.
+    #[serde(rename = "type")]
+    pub r#type: Option<String>,
 }
 
 impl Tags {
@@ -47,6 +60,10 @@ impl Tags {
             "oneway" => self.oneway.as_ref(),
             "service" => self.service.as_ref(),
             "tunnel" => self.tunnel.as_ref(),
+            "footway" => self.footway.as_ref(),
+            "indoor" => self.indoor.as_ref(),
+            "motorroad" => self.motorroad.as_ref(),
+            "type" => self.r#type.as_ref(),
             _ => None,
         }
     }
@@ -70,6 +87,10 @@ impl Tags {
             "oneway" => self.oneway = Some(v),
             "service" => self.service = Some(v),
             "tunnel" => self.tunnel = Some(v),
+            "footway" => self.footway = Some(v),
+            "indoor" => self.indoor = Some(v),
+            "motorroad" => self.motorroad = Some(v),
+            "type" => self.r#type = Some(v),
             // everything else is deliberately dropped: see the type's note
             _ => {}
         }
@@ -102,6 +123,31 @@ pub struct RawWay {
     pub tags: Tags,
 }
 
+/// One member of a raw OSM relation, exactly as Overpass returns it —
+/// S3/change H: a fetch site's whole job is to carry this through
+/// unassembled; only the engine's own loader (`squares::assemble_relations`)
+/// ever chains members into a ring.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RelMember {
+    #[serde(rename = "type")]
+    pub type_: String,
+    #[serde(rename = "ref")]
+    pub ref_: i64,
+    #[serde(default)]
+    pub role: String,
+}
+
+/// A raw OSM relation, unassembled (S3/change H). `tags` reuses the same
+/// narrow `Tags` projection as a way — a relation only ever needs `type`,
+/// `highway` and `name` here.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RawRelation {
+    pub id: i64,
+    #[serde(default)]
+    pub tags: Tags,
+    pub members: Vec<RelMember>,
+}
+
 /// A cached OSM extract with provenance (spec §S2).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Extract {
@@ -112,6 +158,14 @@ pub struct Extract {
     pub fetch_radius_m: f64,
     pub nodes: Vec<RawNode>,
     pub ways: Vec<RawWay>,
+    /// S3/change H: raw multipolygon relations (squares stored as
+    /// relations), unassembled — absent or empty for any extract fetched
+    /// before this existed, or that simply has none. `squares::
+    /// assemble_relations` (called once, in the engine's own loader) turns
+    /// these into synthetic `RawWay`s; nothing else in the engine or any
+    /// fetch tool ever does ring assembly.
+    #[serde(default)]
+    pub relations: Vec<RawRelation>,
 }
 
 /// A user-placed gate: severs the network at the nearest street point,
@@ -198,6 +252,17 @@ pub enum GraphVariant {
     Pedestrian,
 }
 
+impl GraphVariant {
+    /// The label every export writes — one source, so a manifest can never
+    /// again say "vehicular" for a run it did not run (export.rs:284 finding).
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            GraphVariant::Vehicular => "vehicular",
+            GraphVariant::Pedestrian => "pedestrian",
+        }
+    }
+}
+
 /// Engine parameters — spec Table 2. Never hardcode these elsewhere (spec §0.1).
 #[derive(Clone, Debug, Serialize)]
 pub struct Params {
@@ -235,6 +300,19 @@ pub struct Params {
     pub node_consolidate_r_m: f64,
     pub rn_cap_m: f64,
     pub include_private_roads: bool,
+    /// V1 (pedestrian only): a connected piece below this total length is a
+    /// crumb and is dropped; at or above it, it survives and is analysed
+    /// within itself (Giudecca, Murano — a quarter of Venice). Vehicular
+    /// R5.4 ignores this and keeps only the single largest piece, unchanged.
+    pub min_piece_len_m: f64,
+    /// F1g (pedestrian only): a kept plain footway (no `footway=` subtype —
+    /// fix 1 already excludes the tagged ones) that runs within this many
+    /// metres of a kept motor street for more than `shadow_footway_frac` of
+    /// its own length is that street's sidewalk, tagged or not.
+    pub shadow_footway_r_m: f64,
+    pub shadow_footway_frac: f64,
+    /// On by default; the app exposes a per-study switch in step 3.
+    pub exclude_shadow_footways: bool,
     /// ORACLE RIG ONLY. Replace every segment's polyline with the straight line
     /// between its endpoints before analysis.
     ///
@@ -273,10 +351,33 @@ impl Default for Params {
             node_consolidate_r_m: 12.0,
             rn_cap_m: 20_000.0,
             include_private_roads: false,
+            min_piece_len_m: 500.0,
+            shadow_footway_r_m: 15.0,
+            shadow_footway_frac: 0.70,
+            exclude_shadow_footways: true,
             oracle_straight: false,
             tulip_bins: 1024,
             ruleset_version: "1.0-draft".to_string(),
         }
+    }
+}
+
+impl Params {
+    /// Fix 6: pedestrian cleaning radii are sized for lanes, not roads — 12 m
+    /// was tuned for a side street stopping short of a wide road; in Venice
+    /// it welds a dead-end calle across a canal that has no bridge. Any
+    /// caller selecting a variant should build `Params` through here so the
+    /// per-variant defaults apply once, in one place; an explicit override
+    /// (a CLI flag, a matrix run) is applied by the caller afterward and
+    /// simply overwrites the field, same as it always could.
+    pub fn for_variant(variant: GraphVariant) -> Params {
+        let mut p = Params::default();
+        p.variant = variant;
+        if variant == GraphVariant::Pedestrian {
+            p.induce_junction_r_m = 3.0;
+            p.snap_heal_r_m = 2.0;
+        }
+        p
     }
 }
 
@@ -304,7 +405,48 @@ pub struct CleaningSummary {
     pub slip_roads_removed: usize,
     pub stubs_trimmed: usize,
     pub junction_clusters_consolidated: usize,
+    /// R5.4 / V1: pieces dropped — a PIECE count (connected components), not
+    /// an edge count. (Step-0 correction, 20 Sep: `graph.rs` returns
+    /// `ncomp - 1`; the first step-0 report misread this as edges.)
     pub components_dropped: usize,
+    /// Pieces that survived: 1 for vehicular's keep-largest; can be > 1 in
+    /// the pedestrian variant, where V1 keeps every piece at or above
+    /// `min_piece_len_m` (Giudecca, Murano, San Giorgio are separate pieces
+    /// a walker never leaves the island to cross between).
+    #[serde(default)]
+    pub components_kept: usize,
+    /// The coder's step-0 finding: every other cleaning rule logs the length
+    /// it changes: this one only ever counted pieces. Km, not a piece count,
+    /// is what the owner needs to judge whether 500 m is the right line.
+    #[serde(default)]
+    pub components_dropped_length_m: f64,
+    /// V1b (pedestrian only): pieces that cleared `min_piece_len_m` but touch
+    /// no part of the study — no edge near enough to `study_radius_m` of the
+    /// pin to ever change an in-study number. Reported separately from
+    /// `components_dropped`, which is short pieces only: on Singapore's full
+    /// 20 km fetch these are the far side of the strait (Johor, Batam), not
+    /// crumbs.
+    #[serde(default)]
+    pub components_outside_study: usize,
+    #[serde(default)]
+    pub components_outside_study_length_m: f64,
+    /// Fix 1 (pedestrian only): km of `footway`=sidewalk/crossing/
+    /// traffic_island/access_aisle/link excluded as a duplicate of the
+    /// centreline already in the network.
+    #[serde(default)]
+    pub sidewalks_excluded_len_m: f64,
+    /// F1g (pedestrian only): km of untagged plain footway excluded because
+    /// it shadows a kept motor street — the sidewalks nobody tagged.
+    #[serde(default)]
+    pub shadow_footways_excluded_len_m: f64,
+    #[serde(default)]
+    pub shadow_footways_excluded_ways: usize,
+    /// Fix 6b subset of `junctions_induced`: a dead end left on a node that
+    /// belonged to an excluded sidewalk/crossing (fix 1) or shadow footway
+    /// (F1g), welded at 15 m instead of the mode's normal induce radius —
+    /// reconnecting what those rules orphaned, not a fresh gap.
+    #[serde(default)]
+    pub sidewalk_orphans_welded: usize,
     pub private_excluded_share: f64,
     pub gates_applied: usize,
     /// R-LINK: manual connections added by the analyst.
@@ -327,6 +469,55 @@ pub struct CleaningSummary {
     /// (roundabout rings, median connectors, consolidation casualties).
     pub internal_edges_dropped: usize,
     pub internal_length_dropped_m: f64,
+    /// S1-S3/R-AREA (pedestrian only): squares processed, and the two
+    /// counts the owner asked for by name — squares with no entry at all,
+    /// and squares sharing a ring edge with another square (real numbers to
+    /// decide from whether adjacency needs a rule, not assumed here).
+    #[serde(default)]
+    pub squares_found: usize,
+    #[serde(default)]
+    pub squares_zero_entries: usize,
+    #[serde(default)]
+    pub squares_sharing_an_edge: usize,
+    /// R-AREA: unserved entry groups joined by a synthetic spoke, and the
+    /// ones change D could not keep inside their own square (skipped,
+    /// logged `square_entry_unjoined`, no segment drawn).
+    #[serde(default)]
+    pub square_entries_joined: usize,
+    #[serde(default)]
+    pub square_entries_unjoined: usize,
+    /// S3/change H: relations that could not be chained into one closed
+    /// ring — skipped and logged, never guessed at.
+    #[serde(default)]
+    pub relations_unchainable: usize,
+    /// S4 (step 2c): a square with no entrance and no interior line, opened
+    /// with a star (compact) or a spine (long and thin), logged
+    /// `square_opened`.
+    #[serde(default)]
+    pub squares_opened_star: usize,
+    #[serde(default)]
+    pub squares_opened_spine: usize,
+    /// S4: zero-entrance but already carried by a drawn path (S1) — left
+    /// alone, not a rule failure.
+    #[serde(default)]
+    pub squares_left_alone_interior_line: usize,
+    /// S4: zero-entrance, no interior line, and either under 200 m^2 or
+    /// nothing S4 could open — stays a genuine void.
+    #[serde(default)]
+    pub squares_too_small: usize,
+    /// Step 2d: ≥200 m^2, no entrance, no interior line, S4 found nothing
+    /// to draw at all — distinct from `squares_too_small`'s sub-200 m^2
+    /// case.
+    #[serde(default)]
+    pub squares_s4_nothing_found: usize,
+    /// Step 2d #1: every square ≥200 m^2, classified by OUTCOME on the
+    /// final segments (a kept segment's true midpoint inside its ring),
+    /// not by what Pass 3 attempted. `square_opened` in the log means a
+    /// square counted here as through; `square_open_failed` means void.
+    #[serde(default)]
+    pub squares_through: usize,
+    #[serde(default)]
+    pub squares_void: usize,
 }
 
 // ---------------------------------------------------------------------------
@@ -386,12 +577,15 @@ pub struct ExtractMeta {
     pub fetch_radius_m: f64,
 }
 
-struct ExtractVisitor<'a, N: FnMut(RawNode), W: FnMut(RawWay)> {
+struct ExtractVisitor<'a, N: FnMut(RawNode), W: FnMut(RawWay), R: FnMut(RawRelation)> {
     on_node: &'a mut N,
     on_way: &'a mut W,
+    on_relation: &'a mut R,
 }
 
-impl<'de, N: FnMut(RawNode), W: FnMut(RawWay)> Visitor<'de> for ExtractVisitor<'_, N, W> {
+impl<'de, N: FnMut(RawNode), W: FnMut(RawWay), R: FnMut(RawRelation)> Visitor<'de>
+    for ExtractVisitor<'_, N, W, R>
+{
     type Value = ExtractMeta;
     fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str("an extract object")
@@ -402,6 +596,9 @@ impl<'de, N: FnMut(RawNode), W: FnMut(RawWay)> Visitor<'de> for ExtractVisitor<'
             match k.as_str() {
                 "nodes" => m.next_value_seed(SeqSink { f: self.on_node, _p: PhantomData })?,
                 "ways" => m.next_value_seed(SeqSink { f: self.on_way, _p: PhantomData })?,
+                "relations" => {
+                    m.next_value_seed(SeqSink { f: self.on_relation, _p: PhantomData })?
+                }
                 "source" => meta.source = m.next_value()?,
                 "timestamp" => meta.timestamp = m.next_value()?,
                 "pin_lat" => meta.pin_lat = m.next_value()?,
@@ -416,18 +613,25 @@ impl<'de, N: FnMut(RawNode), W: FnMut(RawWay)> Visitor<'de> for ExtractVisitor<'
     }
 }
 
-/// Read an extract from disk, handing each node and way to a closure.
+/// Read an extract from disk, handing each node, way and relation (S3/change
+/// H: raw, unassembled — squares stored as relations are chained into a ring
+/// only by the loader that calls this, e.g. `squares::assemble_relations`,
+/// never here) to a closure.
 ///
 /// Pass a no-op for whichever side a pass does not need: skipped elements are
-/// still parsed (JSON gives no way to leap over them) but nothing is kept.
-pub fn stream_extract<N, W>(
+/// still parsed (JSON gives no way to leap over them) but nothing is kept. A
+/// file with no `relations` key at all (every extract fetched before S3
+/// existed) simply never calls `on_relation`.
+pub fn stream_extract<N, W, R>(
     path: &std::path::Path,
     mut on_node: N,
     mut on_way: W,
+    mut on_relation: R,
 ) -> Result<ExtractMeta, String>
 where
     N: FnMut(RawNode),
     W: FnMut(RawWay),
+    R: FnMut(RawRelation),
 {
     let f = std::fs::File::open(path).map_err(|e| format!("extract: {e}"))?;
     let rdr = std::io::BufReader::with_capacity(1 << 20, f);
@@ -435,6 +639,37 @@ where
     use serde::Deserializer as _;
     let mut de = serde_json::Deserializer::from_reader(rdr);
     (&mut de)
-        .deserialize_map(ExtractVisitor { on_node: &mut on_node, on_way: &mut on_way })
+        .deserialize_map(ExtractVisitor {
+            on_node: &mut on_node,
+            on_way: &mut on_way,
+            on_relation: &mut on_relation,
+        })
         .map_err(|e| format!("extract parse: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fix 6: pedestrian's cleaning radii are sized for lanes, not roads —
+    /// 12 m/5 m (vehicular, unchanged) becomes 3 m/2 m the moment a caller
+    /// asks for the pedestrian variant, in one place, so ss-cli, ss-ffi and
+    /// any future caller agree without each having to remember it.
+    #[test]
+    fn fix6_pedestrian_defaults_are_tighter() {
+        let veh = Params::for_variant(GraphVariant::Vehicular);
+        assert_eq!(veh.induce_junction_r_m, 12.0);
+        assert_eq!(veh.snap_heal_r_m, 5.0);
+        let ped = Params::for_variant(GraphVariant::Pedestrian);
+        assert_eq!(ped.induce_junction_r_m, 3.0);
+        assert_eq!(ped.snap_heal_r_m, 2.0);
+        // every other field stays at Params::default()
+        assert_eq!(ped.buffer_factor, Params::default().buffer_factor);
+    }
+
+    #[test]
+    fn graph_variant_as_str_round_trips_the_manifest_label() {
+        assert_eq!(GraphVariant::Vehicular.as_str(), "vehicular");
+        assert_eq!(GraphVariant::Pedestrian.as_str(), "pedestrian");
+    }
 }

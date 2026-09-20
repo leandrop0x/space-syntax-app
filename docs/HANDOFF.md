@@ -1017,6 +1017,79 @@ and best-fit radius (#20), R2 attraction reach (#22), R3 more measures (#19).
    methods-spec §0.3. Recommended: write to Tasos Varoudis for an App Store
    exception. Not yet done.
 
+### 2026-09-20 — the walkable network, branch `walkable`, engine and app both closed — not merged, not in any build
+
+Punchlist P21. Full brief and every step's own report:
+`docs/pedestrian-network-2026-09-20.md` (steps 0-2d, engine),
+`docs/walkable-step3-2026-09.md` (step 3, the app) and
+`docs/walkable-step3b-and-4-2026-09.md` (step 3b + 4). Owner decision: two
+networks chosen per study on the pin screen — *Streets for vehicles*
+(default, today's network, unchanged) and *Everything walkable* (squares,
+footways/paths, twinned carriageways, every island that touches the study),
+never a tick added to the vehicular one.
+
+**Engine (core/ss-core, core/ss-ffi):** `GraphVariant::Pedestrian` selection,
+cleaning and exports; squares (S1-S4/R-AREA) opened by joining drawn
+entrances or, failing that, a star/spine from nearby kept lines, judged by
+exact point-in-polygon on the FINAL network (not by intent) so a failure is
+reported with its actual reason, never hidden behind an optimistic log;
+shadow-footway exclusion (F1g: an untagged footway beside a kept street for
+most of its length is that street's own sidewalk, on by default, its own
+switch); islands kept when at least 500 m and within reach of the study,
+analysed within themselves. Vehicular output byte-identical to pre-P21 `main`
+at every step (`ss-cli` depends only on `ss-core`, so this holds by
+construction for the app-only steps below too); `analyze.rs` never touched.
+
+**App (app/lib, plus two lines each of `AppDelegate.swift` and
+`MainFlutterWindow.swift`, the only native change):** `graph_variant`/
+`exclude_shadow_footways` threaded through every carrier (StudyParams,
+meta.json, cloud, transfer, move-pin, rerun); study identity gets a `_ped`
+suffix so both variants coexist at one pin; the pin screen's two-way control
+and shadow switch, a squares-missing region warning; Library badge, results
+header/legend/footers and export/atlas naming read the variant; **Run as
+walkable/vehicular network…** opens a full sibling study (its own Move pin
+and route tracing wired to itself, not the study the sheet was opened from);
+Regions gained **Update squares** for an area downloaded before squares
+existed; the pre-run size estimate, once a map is on disk, counts the real
+junction-to-junction segments the engine's own graph would build (a
+simplified Dart mirror of `osm.rs`'s classify() plus a degree-based split at
+shared nodes, not the engine's own code) — step 4b's correction, after a
+single calibrated constant was found to under-predict Venice by 2.7x; real
+counting lands within 9-28% on three of four run-matrix cities (Singapore
+stays 86% high, its own data unusually duplicate-heavy). With no map on disk
+yet, the density guess still applies, tripled for a walkable study, with a
+plain caveat. **iCloud**: a walkable pin syncs under its own `studyw:` key
+(both native sides already pass through only `study:`/`studyw:` keys) so a
+device on build 38 or earlier — there is no build 39, this is build 40 —
+never sees a variant it cannot run — the two Swift lines above are that
+filter, typechecked against the real SDKs (`xcrun swiftc -typecheck`), never
+built.
+
+**Gate, every step:** engine 94 tests (native + `x86_64-apple-darwin`);
+`flutter analyze` clean; `flutter test` 106/7 three times (was 70/7 before
+step 3, 101/7 before step 4b's own new tests); vehicular byte-identity on Singapore and Barcelona re-measured
+against pre-P21 `main` at step 3b/4b's own stop, not merely inherited from
+an earlier step; `pubspec.yaml`, `ios/`, `macos/`, `android/`, `tools/build-*`
+untouched except the two named Swift lines.
+
+**Known limits, accepted for v1** (both flagged by the coder, confirmed on
+review): the network label the app displays is read from meta.json, not the
+payload itself — the fast `results.bin` sidecar (the path a finished study
+almost always opens through) carries no variant of its own, and extending its
+format was out of scope for the app-only steps; sidewalk/shadow exclusions
+show as kilometres in the results screen's cleaning sheet, not as their own
+marks on the cleanup map or atlas — `ss-core` logs no position for that
+exclusion (only R-AREA's square outcomes do), and that is a `core/ss-core`
+follow-up, not an app one; the on-disk size estimate is a real count, not a
+perfect one (see the gate paragraph above for the per-city spread).
+
+**Not yet done:** merging `walkable` into `main` and cutting build 40 (the
+`pubspec.yaml` version bump, `1.0.0+38` → `1.0.0+40` — there is no build
+39 — happens at that point, not before) — see
+`docs/build-40-change-summary.md` for the ship-gate list and what changes for
+the owner. Standing rule unchanged: no build is cut/uploaded without the
+owner's review of the full change summary.
+
 ### Known stale
 
 Everything below section 0a describing pre-build-14 state is history, kept for

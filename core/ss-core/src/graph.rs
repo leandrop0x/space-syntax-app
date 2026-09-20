@@ -1,9 +1,10 @@
 //! Network graph built from shared OSM nodes only — spec §5.
 //! No planarization ever: two ways connect iff they share a node (R5.1).
 
-use crate::geo::{polyline_len, Pt, UtmZone};
-use crate::model::{Extract, Params, RawWay};
+use crate::geo::{point_seg_dist, polyline_len, Pt, UtmZone};
+use crate::model::{Extract, GraphVariant, LogRow, Params, RawWay};
 use crate::osm::{self, Selection};
+use crate::squares;
 use std::collections::HashMap;
 
 #[derive(Clone, Debug)]
@@ -43,7 +44,174 @@ pub struct BuildStats {
     pub private_excluded_len_m: f64,
     pub other_excluded_ways: usize,
     pub components_dropped: usize,
+    /// Fix 1 (pedestrian only): km of sidewalk/crossing duplicate excluded.
+    pub sidewalks_excluded_len_m: f64,
+    /// Fix 6b: vertex indices whose underlying OSM node belonged to a way
+    /// excluded as a sidewalk/crossing duplicate (fix 1). A kept dead end
+    /// found here gets a wider weld search (15 m) because fix 1 just took
+    /// away the only line it used to connect through. Always empty for the
+    /// vehicular variant, which never excludes anything this way. Carried on
+    /// `BuildStats` rather than `Net` itself so `analyze.rs`'s own `Net`
+    /// fixture (spec: 0 lines touched, ever) never has to know it exists.
+    pub sidewalk_orphan_verts: std::collections::HashSet<usize>,
+    /// F1g (pedestrian only): km / way count of untagged plain footway
+    /// excluded because it shadows a kept motor street.
+    pub shadow_footways_excluded_len_m: f64,
+    pub shadow_footways_excluded_ways: usize,
     pub epsg: u32,
+    /// S1-S3/R-AREA (pedestrian only) — see `squares::SquaresResult` and
+    /// `CleaningSummary`'s own copies of these same numbers, which
+    /// `run_study_on` fills in from here (the BuildStats-not-Net pattern:
+    /// this is per-build auxiliary data, `analyze.rs`'s `Net` fixture never
+    /// has to know it exists).
+    pub squares_found: usize,
+    pub squares_zero_entries: usize,
+    pub squares_sharing_an_edge: usize,
+    pub square_entries_joined: usize,
+    pub square_entries_unjoined: usize,
+    /// S3/change H: relations that failed to chain into one closed ring.
+    pub relations_unchainable: usize,
+    /// S4 (step 2c) — see `squares::SquaresResult`.
+    pub squares_opened_star: usize,
+    pub squares_opened_spine: usize,
+    pub squares_left_alone_interior_line: usize,
+    pub squares_too_small: usize,
+    /// Step 2d: ≥200 m^2, no entrance, no interior line, but S4 found
+    /// nothing to draw (distinct from `squares_too_small`'s sub-200 m^2
+    /// case).
+    pub squares_s4_nothing_found: usize,
+    /// R-AREA log rows (`square_entry_joined` / `_unjoined` /
+    /// `relation_square_unchainable`) — appended onto the main cleaning log
+    /// by `run_study_on`, same as every other rule's rows.
+    pub square_log: Vec<LogRow>,
+    /// Step 2b #5: MEASURE ONLY — per-square area/compactness/zero-entrance/
+    /// edge-sharing/distance-to-nearest-kept-line, for a reporting tool.
+    /// Never read by `run_study`/`run_study_on`, never a rule.
+    pub square_census: Vec<squares::SquareCensusRow>,
+    /// Step 2d #1: one record per square, for `run_study_on`'s own
+    /// post-cleaning through/void classification and `square_opened`/
+    /// `square_open_failed` logging.
+    pub square_outcomes: Vec<squares::SquareOutcome>,
+}
+
+/// V1/V1b result: a piece survives only by clearing BOTH a length floor and
+/// (pedestrian only) actually touching the study — see `keep_pieces_by_length`.
+#[derive(Default, Debug, Clone, Copy)]
+pub struct PieceKeepResult {
+    pub kept: usize,
+    pub dropped_short: usize,
+    pub dropped_short_len_m: f64,
+    pub dropped_outside_study: usize,
+    pub dropped_outside_study_len_m: f64,
+}
+
+/// F1g: a spatial index of kept motor-street segments, level-aware, built
+/// once before footways are classified (`classify()` itself stays
+/// geometry-free — it never sees this). Mirrors
+/// `tools/parallel-footway-audit.py`'s method exactly (5 m resampling, same
+/// radius/fraction thresholds) so the engine and the audit script agree.
+struct ShadowGrid {
+    cell: f64,
+    segs: HashMap<(i64, i64), Vec<usize>>,
+    all: Vec<(Pt, Pt, i8)>,
+}
+
+/// The audit script's own sample spacing (`SAMPLE_STEP_M`); not a `Params`
+/// field — the brief names only the radius, fraction and on/off switch.
+const SHADOW_SAMPLE_STEP_M: f64 = 5.0;
+
+impl ShadowGrid {
+    fn new(cell: f64) -> Self {
+        ShadowGrid { cell, segs: HashMap::new(), all: Vec::new() }
+    }
+
+    fn cell_of(&self, p: Pt) -> (i64, i64) {
+        ((p.x / self.cell).floor() as i64, (p.y / self.cell).floor() as i64)
+    }
+
+    fn add_polyline(&mut self, pts: &[Pt], level: i8, pad: f64) {
+        for w in pts.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let idx = self.all.len();
+            self.all.push((a, b, level));
+            let (x0, x1) = (a.x.min(b.x) - pad, a.x.max(b.x) + pad);
+            let (y0, y1) = (a.y.min(b.y) - pad, a.y.max(b.y) + pad);
+            let (cx0, cy0) = self.cell_of(Pt { x: x0, y: y0 });
+            let (cx1, cy1) = self.cell_of(Pt { x: x1, y: y1 });
+            for cx in cx0..=cx1 {
+                for cy in cy0..=cy1 {
+                    self.segs.entry((cx, cy)).or_default().push(idx);
+                }
+            }
+        }
+    }
+
+    /// Nearest kept-street distance to `p`, restricted to segments at the
+    /// SAME level as `level` — "a layer different from the street's" is
+    /// exempt, so a different-level segment simply never counts as near.
+    fn nearest_same_level(&self, p: Pt, level: i8) -> f64 {
+        let (cx, cy) = self.cell_of(p);
+        let mut best = f64::MAX;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                let Some(idxs) = self.segs.get(&(cx + dx, cy + dy)) else { continue };
+                for &i in idxs {
+                    let (a, b, lvl) = self.all[i];
+                    if lvl != level {
+                        continue;
+                    }
+                    let d = point_seg_dist(p, a, b);
+                    if d < best {
+                        best = d;
+                        if best <= 0.0 {
+                            return best;
+                        }
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// Fraction of `poly` (resampled every `SHADOW_SAMPLE_STEP_M`) within
+    /// `r` of a same-level kept street.
+    fn shadow_fraction(&self, poly: &[Pt], level: i8, r: f64) -> f64 {
+        let samples = resample(poly, SHADOW_SAMPLE_STEP_M);
+        if samples.is_empty() {
+            return 0.0;
+        }
+        let near = samples.iter().filter(|&&p| self.nearest_same_level(p, level) <= r).count();
+        near as f64 / samples.len() as f64
+    }
+}
+
+/// Points every `step` metres of arc length along `poly`, endpoints
+/// included — matches `tools/parallel-footway-audit.py`'s own `resample`.
+fn resample(poly: &[Pt], step: f64) -> Vec<Pt> {
+    if poly.len() < 2 {
+        return poly.to_vec();
+    }
+    let mut out = vec![poly[0]];
+    let mut acc = 0.0;
+    let mut target = step;
+    for w in poly.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let seg_len = a.dist(&b);
+        if seg_len == 0.0 {
+            continue;
+        }
+        while acc + seg_len >= target {
+            let t = (target - acc) / seg_len;
+            out.push(Pt { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+            target += step;
+        }
+        acc += seg_len;
+    }
+    let last = *poly.last().unwrap();
+    if out.last().unwrap().dist(&last) > 1e-6 {
+        out.push(last);
+    }
+    out
 }
 
 impl Net {
@@ -128,11 +296,44 @@ impl Net {
     pub fn from_extract(ex: &Extract, params: &Params, zone: UtmZone) -> (Net, BuildStats) {
         let node_pos: HashMap<i64, Pt> =
             ex.nodes.iter().map(|n| (n.id, zone.project(n.lat, n.lon))).collect();
-        Net::from_ways(node_pos, params, zone, |cb| {
+        // S3/change H, pedestrian only (step 2b #2): a square is a void for
+        // cars, so a vehicular build must never even LOOK at `relations` —
+        // not just skip the resulting Area ways in Pass 2, but skip
+        // assembling them at all, so a malformed relation never produces an
+        // `R-AREA relation_square_unchainable` row in a car study's log.
+        if params.variant != GraphVariant::Pedestrian {
+            return Net::from_ways(node_pos, params, zone, |cb| {
+                for w in &ex.ways {
+                    cb(w);
+                }
+            });
+        }
+        // Flatten every multipolygon relation into synthetic ring ways,
+        // once, here — nothing downstream (Pass 0/1/2, any fetch tool) ever
+        // sees a relation, only the extra RawWays this produces.
+        let needed = squares::needed_member_way_ids(&ex.relations);
+        let way_nodes: HashMap<i64, Vec<i64>> = if needed.is_empty() {
+            HashMap::new()
+        } else {
+            ex.ways
+                .iter()
+                .filter(|w| needed.contains(&w.id))
+                .map(|w| (w.id, w.nodes.clone()))
+                .collect()
+        };
+        let (synthetic, rel_log, unchainable) =
+            squares::assemble_relations(&ex.relations, &way_nodes);
+        let (net, mut stats) = Net::from_ways(node_pos, params, zone, |cb| {
             for w in &ex.ways {
                 cb(w);
             }
-        })
+            for w in &synthetic {
+                cb(w);
+            }
+        });
+        stats.relations_unchainable = unchainable;
+        stats.square_log.extend(rel_log);
+        (net, stats)
     }
 
     /// Build from a file without ever holding its ways.
@@ -148,19 +349,55 @@ impl Net {
     ) -> Result<(Net, BuildStats, crate::model::ExtractMeta), String> {
         use crate::model::stream_extract;
         let mut node_pos: HashMap<i64, Pt> = HashMap::new();
+        let ped = params.variant == GraphVariant::Pedestrian;
+        let mut relations: Vec<crate::model::RawRelation> = Vec::new();
         let meta = stream_extract(
             path,
             |n| {
                 node_pos.insert(n.id, zone.project(n.lat, n.lon));
             },
             |_w| {},
+            // Step 2b #2: a vehicular build never even collects relations —
+            // not just skips their Area ways later — so a malformed one can
+            // never surface in a car study's log.
+            |r| {
+                if ped {
+                    relations.push(r);
+                }
+            },
         )?;
+
+        // S3/change H (pedestrian only): a second, cheap pass collects ONLY
+        // the member ways a candidate square relation actually needs
+        // (node-id lists, no coordinates) — everything else about relation
+        // assembly happens once, right here, before the graph builder runs.
+        let needed = squares::needed_member_way_ids(&relations);
+        let mut way_nodes: HashMap<i64, Vec<i64>> = HashMap::new();
+        if !needed.is_empty() {
+            stream_extract(
+                path,
+                |_n| {},
+                |w| {
+                    if needed.contains(&w.id) {
+                        way_nodes.insert(w.id, w.nodes.clone());
+                    }
+                },
+                |_r| {},
+            )?;
+        }
+        let (synthetic, rel_log, unchainable) = squares::assemble_relations(&relations, &way_nodes);
+
         let mut err: Option<String> = None;
-        let (net, stats) = Net::from_ways(node_pos, params, zone, |cb| {
-            if let Err(e) = stream_extract(path, |_n| {}, |w| cb(&w)) {
+        let (net, mut stats) = Net::from_ways(node_pos, params, zone, |cb| {
+            if let Err(e) = stream_extract(path, |_n| {}, |w| cb(&w), |_r| {}) {
                 err = Some(e);
             }
+            for w in &synthetic {
+                cb(w);
+            }
         });
+        stats.relations_unchainable = unchainable;
+        stats.square_log.extend(rel_log);
         match err {
             Some(e) => Err(e),
             None => Ok((net, stats, meta)),
@@ -168,31 +405,143 @@ impl Net {
     }
 
     /// The shared builder. `ways` is called once per pass and must present the
-    /// same ways each time; it is invoked twice, because deciding where to cut
-    /// a way into edges needs the whole network's node-sharing counts first.
+    /// same ways each time. Up to three passes: F1g's street index
+    /// (pedestrian only — needs the whole network's kept-street geometry
+    /// before a footway's fate can be decided, which is why this lives here
+    /// and not in `classify()`), then the usual two (node-sharing counts,
+    /// then edges).
     fn from_ways(
         node_pos: HashMap<i64, Pt>,
         params: &Params,
         zone: UtmZone,
         mut ways: impl FnMut(&mut dyn FnMut(&RawWay)),
     ) -> (Net, BuildStats) {
-        // Pass 1: classify ways, count node usage across included ways.
+        // Pass 0 (F1g, pedestrian only): index motor-street segments by
+        // level. `classify()` stays geometry-free; this is purely an extra
+        // builder pass reading the same ways again.
+        //
+        // Step 1d correction (owner's ruling): "kept motor street" means a
+        // street THIS BUILD actually keeps — `classify() == Include` (which
+        // already respects `include_private_roads`) AND `is_motor_street`
+        // (the tag-class list, to exclude footway/path/pedestrian/etc. from
+        // counting as a "street" here). Step 1c tried the tag-class test
+        // alone and called the `classify()`-gated version "undercounted"
+        // against the audit script — wrong: most of that gap was the audit
+        // script's own missing bridge/tunnel/layer exemption (fixed in step
+        // 1c too), not the gating choice, which turned out to differ by only
+        // a few percent once both sides measured the same thing (see the
+        // report). A street this build EXCLUDES has no centreline in the
+        // network to stand for its space — a motorway, a `foot=no` trunk, or
+        // an `access=no` road (Piazzale Roma's own roadways) — and a
+        // footway beside one of those is not a redundant duplicate, it IS
+        // the walkable space there. Deleting it, as the tag-class version
+        // did, leaves a real gateway to Venice as a void.
+        let shadow_active =
+            params.variant == GraphVariant::Pedestrian && params.exclude_shadow_footways;
+        let mut street_grid = ShadowGrid::new(50.0f64.max(params.shadow_footway_r_m));
+        if shadow_active {
+            ways(&mut |w: &RawWay| {
+                if osm::classify(w, params) != Selection::Include || !osm::is_motor_street(&w.tags) {
+                    return;
+                }
+                let pts: Vec<Pt> =
+                    w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+                street_grid.add_polyline(&pts, osm::level_of(&w.tags), params.shadow_footway_r_m);
+            });
+        }
+
+        // Pass 1: classify ways, count node usage across included ways. F1g
+        // downgrades a footway `classify()` included to
+        // `ExcludedShadowFootway` when it shadows a kept street it was never
+        // tagged as belonging to; the geometric check runs once here and the
+        // decision is reused by way id in Pass 2 (it is not free to repeat
+        // on a 20 km fetch).
         let mut usage: HashMap<i64, u32> = HashMap::new();
         let mut private_len = 0.0;
         let mut included_len = 0.0;
         let mut other_excluded = 0usize;
-        ways(&mut |w: &RawWay| match osm::classify(w, params) {
-            Selection::Include => {
-                for nid in &w.nodes {
-                    *usage.entry(*nid).or_insert(0) += 1;
+        let mut sidewalk_excluded_len = 0.0;
+        let mut shadow_excluded_len = 0.0;
+        let mut shadow_excluded_ways = 0usize;
+        // Fix 6b: nodes that belonged to an excluded sidewalk/crossing (fix
+        // 1) or shadow footway (F1g), so a kept dead end left there can get
+        // the wider 15 m orphan search.
+        let mut sidewalk_orphan_nodes: std::collections::HashSet<i64> = std::collections::HashSet::new();
+        let mut shadow_excluded_way_ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
+        // S1-S3/R-AREA (pedestrian only): squares collected here, processed
+        // in Pass 3 below once the base network (verts+edges) exists — a
+        // square's entries and interior lines need real edge geometry,
+        // which does not exist until Pass 2 has built it.
+        let mut areas: Vec<squares::AreaWay> = Vec::new();
+        let is_shadowed = |w: &RawWay| -> bool {
+            if !shadow_active || w.tags.highway.as_deref() != Some("footway") {
+                return false;
+            }
+            if osm::level_of(&w.tags) != 0 {
+                return false; // exempt: the footway itself is a bridge/tunnel
+            }
+            let pts: Vec<Pt> = w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+            if pts.len() < 2 {
+                return false;
+            }
+            street_grid.shadow_fraction(&pts, 0, params.shadow_footway_r_m) > params.shadow_footway_frac
+        };
+        ways(&mut |w: &RawWay| {
+            let mut sel = osm::classify(w, params);
+            if sel == Selection::Include && is_shadowed(w) {
+                sel = Selection::ExcludedShadowFootway;
+                shadow_excluded_way_ids.insert(w.id);
+            }
+            match sel {
+                Selection::Include => {
+                    for nid in &w.nodes {
+                        *usage.entry(*nid).or_insert(0) += 1;
+                    }
+                }
+                Selection::ExcludedPrivate => {
+                    let pts: Vec<Pt> =
+                        w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+                    private_len += polyline_len(&pts);
+                }
+                Selection::ExcludedSidewalk => {
+                    let pts: Vec<Pt> =
+                        w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+                    sidewalk_excluded_len += polyline_len(&pts);
+                    sidewalk_orphan_nodes.extend(w.nodes.iter().copied());
+                    other_excluded += 1;
+                }
+                Selection::ExcludedShadowFootway => {
+                    let pts: Vec<Pt> =
+                        w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+                    shadow_excluded_len += polyline_len(&pts);
+                    shadow_excluded_ways += 1;
+                    sidewalk_orphan_nodes.extend(w.nodes.iter().copied());
+                    other_excluded += 1;
+                }
+                Selection::ExcludedOther => other_excluded += 1,
+                Selection::Area => {
+                    // A ring node counts as a candidate "entry" the moment
+                    // ANY kept line touches it (S2's own definition) — even
+                    // as a plain pass-through point of a single street,
+                    // which on its own would never reach Pass 2's usual
+                    // usage>=2 threshold for becoming a vertex there. Bump
+                    // it here so that street's edge is split exactly at the
+                    // ring node instead of running straight through it as
+                    // one uninterrupted polyline point. The ring itself
+                    // never becomes an edge (Pass 2 never sees `Area`), so
+                    // this can only ever raise another way's own node to
+                    // vertex status, never fabricate one from the ring
+                    // alone (usage=1 stays under the >=2 threshold).
+                    for nid in &w.nodes[..w.nodes.len().saturating_sub(1)] {
+                        *usage.entry(*nid).or_insert(0) += 1;
+                    }
+                    areas.push(squares::AreaWay {
+                        id: w.id,
+                        ring: w.nodes.clone(),
+                        name: w.tags.name.clone(),
+                    });
                 }
             }
-            Selection::ExcludedPrivate => {
-                let pts: Vec<Pt> =
-                    w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
-                private_len += polyline_len(&pts);
-            }
-            Selection::ExcludedOther => other_excluded += 1,
         });
 
         // Pass 2: vertices = shared nodes (usage >= 2) or way endpoints; edges =
@@ -200,8 +549,14 @@ impl Net {
         let mut vert_of: HashMap<i64, usize> = HashMap::new();
         let mut verts: Vec<Pt> = Vec::new();
         let mut edges: Vec<Edge> = Vec::new();
+        let mut orphan_verts: std::collections::HashSet<usize> = std::collections::HashSet::new();
         ways(&mut |w: &RawWay| {
-            if osm::classify(w, params) != Selection::Include {
+            let sel = if shadow_excluded_way_ids.contains(&w.id) {
+                Selection::ExcludedShadowFootway
+            } else {
+                osm::classify(w, params)
+            };
+            if sel != Selection::Include {
                 return;
             }
             let mut nodes = w.nodes.clone();
@@ -225,10 +580,14 @@ impl Net {
                     span.iter().filter_map(|id| node_pos.get(id).copied()).collect();
                 if poly.len() >= 2 {
                     let mut vid = |nid: i64, p: Pt| -> usize {
-                        *vert_of.entry(nid).or_insert_with(|| {
+                        let idx = *vert_of.entry(nid).or_insert_with(|| {
                             verts.push(p);
                             verts.len() - 1
-                        })
+                        });
+                        if sidewalk_orphan_nodes.contains(&nid) {
+                            orphan_verts.insert(idx);
+                        }
+                        idx
                     };
                     let a = vid(span[0], poly[0]);
                     let b = vid(*span.last().unwrap(), *poly.last().unwrap());
@@ -256,15 +615,65 @@ impl Net {
 
         let mut net = Net { verts, edges, adj: Vec::new() };
         net.rebuild_adj();
+
+        // Step 2d #2 (pedestrian only): a drawn path that stops at the
+        // kerb of a square gets the same 15 m orphan chance fix 6b's own
+        // sidewalk orphans get, before Pass 3 decides anything about that
+        // square. Structural, and independent of what Pass 3 concludes.
+        if params.variant == GraphVariant::Pedestrian {
+            squares::register_kerb_stop_orphans(&net, &areas, &node_pos, &mut orphan_verts);
+        }
+
+        // Pass 3 (S1-S3/R-AREA, pedestrian only): join a square's own
+        // unserved entrances now that real edge geometry exists to test
+        // against. Every new pass here is pedestrian-only, so the
+        // vehicular proof keeps holding untouched.
+        let mut square_log: Vec<LogRow> = Vec::new();
+        let (sq, square_census) = if params.variant == GraphVariant::Pedestrian {
+            let sq = squares::process_squares(
+                &mut net,
+                &node_pos,
+                &vert_of,
+                &areas,
+                &mut square_log,
+                &mut orphan_verts,
+            );
+            // Step 2b #5: MEASURE ONLY — a reporting tool's own read of the
+            // same entries/geometry process_squares just computed; nothing
+            // here feeds back into the network or the log above.
+            let census = squares::census(&net, &node_pos, &vert_of, &areas);
+            (sq, census)
+        } else {
+            (squares::SquaresResult::default(), Vec::new())
+        };
+
         // Smaller components are NOT dropped here: endpoint healing (R6.4c)
         // must get its chance to weld digitisation gaps first. clean() ends
-        // with keep_largest_component, so analysis still sees one component.
+        // with finalize_topology, so analysis sees the pieces the variant keeps.
         let stats = BuildStats {
             included_len_m: included_len,
             private_excluded_len_m: private_len,
             other_excluded_ways: other_excluded,
             components_dropped: 0,
+            sidewalks_excluded_len_m: sidewalk_excluded_len,
+            sidewalk_orphan_verts: orphan_verts,
+            shadow_footways_excluded_len_m: shadow_excluded_len,
+            shadow_footways_excluded_ways: shadow_excluded_ways,
             epsg: zone.epsg(),
+            squares_found: sq.squares_found,
+            squares_zero_entries: sq.squares_zero_entries,
+            squares_sharing_an_edge: sq.squares_sharing_an_edge,
+            square_entries_joined: sq.entries_joined,
+            square_entries_unjoined: sq.entries_unjoined,
+            relations_unchainable: 0,
+            squares_opened_star: sq.opened_star,
+            squares_opened_spine: sq.opened_spine,
+            squares_left_alone_interior_line: sq.left_alone_interior_line,
+            squares_too_small: sq.too_small,
+            squares_s4_nothing_found: sq.s4_nothing_found,
+            square_log,
+            square_census,
+            square_outcomes: sq.outcomes,
         };
         (net, stats)
     }
@@ -285,8 +694,10 @@ impl Net {
         self.adj[v].len()
     }
 
-    /// R5.4: keep only the largest connected component. Returns dropped count.
-    pub fn keep_largest_component(&mut self) -> usize {
+    /// Union-find over alive edges: `comp[v] == usize::MAX` for a vertex with
+    /// no alive edge (never a piece of its own). Shared by both component
+    /// rules below so vehicular and pedestrian agree on what a "piece" is.
+    fn connected_components(&self) -> (Vec<usize>, usize) {
         let n = self.verts.len();
         let mut comp = vec![usize::MAX; n];
         let mut ncomp = 0usize;
@@ -307,21 +718,86 @@ impl Net {
             }
             ncomp += 1;
         }
+        (comp, ncomp)
+    }
+
+    /// R5.4 (vehicular): keep only the largest connected piece, by edge
+    /// count — unchanged from before V1. Returns (pieces dropped, km dropped).
+    pub fn keep_largest_component(&mut self) -> (usize, f64) {
+        let (comp, ncomp) = self.connected_components();
         if ncomp <= 1 {
-            return 0;
+            return (0, 0.0);
         }
         let mut sizes = vec![0usize; ncomp];
         for e in self.edges.iter().filter(|e| e.alive) {
             sizes[comp[e.a]] += 1;
         }
         let best = sizes.iter().enumerate().max_by_key(|(_, s)| **s).map(|(i, _)| i).unwrap();
+        let mut dropped_len = 0.0;
         for e in self.edges.iter_mut() {
             if e.alive && comp[e.a] != best {
+                dropped_len += e.len();
                 e.alive = false;
             }
         }
         self.rebuild_adj();
-        ncomp - 1
+        (ncomp - 1, dropped_len)
+    }
+
+    /// V1 (pedestrian): keep EVERY piece with at least `min_len_m` of line —
+    /// only the crumbs are dropped. Giudecca, Murano and San Giorgio are
+    /// separate pieces a walker never crosses between; each is then analysed
+    /// within itself, exactly as depthmapX treats a disconnected segment map
+    /// (`analyze.rs` is untouched — a traversal already reaches only its own
+    /// piece).
+    ///
+    /// V1b: a piece that clears `min_len_m` but has no edge anywhere near the
+    /// study (`study = Some((pin, study_radius_m))`, tested the same way
+    /// `export::in_study_flags` tests a segment: midpoint within radius of
+    /// the pin) cannot change any in-study number — it has no path to one —
+    /// so it is dropped too, reported separately as "outside the study"
+    /// rather than folded into the short-piece count. `study = None` (or the
+    /// vehicular caller, which never passes it) keeps V1b out of the count
+    /// entirely, matching pre-V1b behaviour.
+    pub fn keep_pieces_by_length(&mut self, min_len_m: f64, study: Option<(Pt, f64)>) -> PieceKeepResult {
+        let (comp, ncomp) = self.connected_components();
+        if ncomp == 0 {
+            return PieceKeepResult::default();
+        }
+        let mut lens = vec![0.0f64; ncomp];
+        let mut touches_study = vec![study.is_none(); ncomp];
+        for e in self.edges.iter().filter(|e| e.alive) {
+            let c = comp[e.a];
+            lens[c] += e.len();
+            if let Some((pin, r)) = study {
+                if !touches_study[c] {
+                    let mid = crate::geo::point_along(&e.poly, e.len() / 2.0);
+                    touches_study[c] = mid.dist(&pin) <= r;
+                }
+            }
+        }
+        let mut r = PieceKeepResult::default();
+        for c in 0..ncomp {
+            if lens[c] < min_len_m {
+                r.dropped_short += 1;
+                r.dropped_short_len_m += lens[c];
+            } else if !touches_study[c] {
+                r.dropped_outside_study += 1;
+                r.dropped_outside_study_len_m += lens[c];
+            } else {
+                r.kept += 1;
+            }
+        }
+        for e in self.edges.iter_mut() {
+            if e.alive {
+                let c = comp[e.a];
+                if lens[c] < min_len_m || !touches_study[c] {
+                    e.alive = false;
+                }
+            }
+        }
+        self.rebuild_adj();
+        r
     }
 
     /// Contract vertices per `map` (old -> new representative). Representatives'

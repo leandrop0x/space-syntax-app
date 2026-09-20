@@ -99,6 +99,8 @@ Future<void> continueStudy(BuildContext context, StudyEntry e) async {
     radii: radii,
     includePrivate: e.includePrivate,
     docs: appDocs,
+    graphVariant: e.graphVariant,
+    excludeShadowFootways: e.excludeShadowFootways,
     name: e.name ?? '',
     radiiPerPass: per,
     maxThreads: workerCapFor(segs, per, budget),
@@ -311,7 +313,8 @@ class _PipelineScreenState extends State<PipelineScreen> {
   Future<void> _openPartial() async {
     try {
       final res = await parseStudyFileBg('${run.studyDir}/engine_out.json',
-          run.params.lat, run.params.lon);
+          run.params.lat, run.params.lon,
+          graphVariant: run.params.graphVariant);
       if (!mounted) return;
       Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => ResultsScreen(
@@ -414,6 +417,8 @@ class _PipelineScreenState extends State<PipelineScreen> {
               initialLon: newLon,
               initialRadii: plan.radii,
               initialIncludePrivate: plan.includePrivate,
+              initialGraphVariant: plan.graphVariant,
+              initialExcludeShadowFootways: plan.excludeShadowFootways,
               initialName: plan.suggestedName.isEmpty ? null : plan.suggestedName,
             )));
   }

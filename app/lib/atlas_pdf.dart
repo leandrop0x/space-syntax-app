@@ -670,6 +670,13 @@ pw.Widget _editLegend(List<Map<String, dynamic>> edits,
     ('junction_consolidated', 'Junction cluster merged'),
     ('junction', 'Junction - streets genuinely meet'),
     ('dead_end', 'Dead end left as found'),
+    // Item 7 (walkable step): R-AREA — squares joined into, or opened as,
+    // walking space, and the entries/relations that could not be.
+    ('square_entry_joined', 'Square entry joined to the street'),
+    ('square_opened', 'Square opened as a walking space'),
+    ('square_entry_unjoined', 'Square entry left unjoined'),
+    ('square_open_failed', 'Square could not be opened'),
+    ('relation_square_unchainable', 'Square relation could not be chained'),
   ];
   final counts = <String, int>{};
   for (final e in edits) {
@@ -749,6 +756,13 @@ PdfColor _editColor(String kind) => switch (kind) {
       'roundabout_collapsed' || 'junction_consolidated' => _c(0xFFC792EA),
       'dead_end' => _c(0xFFE8A28A), // editor's peach diamond
       'junction' => _c(0xFFFFFFFF),
+      // R-AREA (walkable step): teal for a square joined or opened
+      // successfully, red for one the rules could not resolve — distinct
+      // from every vehicular cleaning colour above.
+      'square_entry_joined' || 'square_opened' => _c(0xFF3FB3C6),
+      'square_entry_unjoined' || 'square_open_failed' ||
+      'relation_square_unchainable' =>
+        _c(0xFFE23B2B),
       _ => _c(0xFF7BE38B),
     };
 
@@ -846,6 +860,35 @@ void _editPath(PdfGraphics g, String kind, double x, double y, double r,
       g.lineTo(x + r * 0.8, y);
       g.lineTo(x, y + r * 0.8);
       g.lineTo(x - r * 0.8, y);
+      g.closePath();
+    case 'square_entry_joined':
+      // a small closed square - the shape the mark is named after
+      g.drawRect(x - r * 0.6, y - r * 0.6, r * 1.2, r * 1.2);
+    case 'square_opened':
+      // the same square with one side left open, for "opened up"
+      g.moveTo(x - r * 0.6, y + r * 0.6);
+      g.lineTo(x - r * 0.6, y - r * 0.6);
+      g.lineTo(x + r * 0.6, y - r * 0.6);
+      g.lineTo(x + r * 0.6, y + r * 0.6);
+    case 'square_entry_unjoined':
+      // a square with a gap at its corner: reached, but not tied in
+      g.moveTo(x - r * 0.6, y);
+      g.lineTo(x - r * 0.6, y - r * 0.6);
+      g.lineTo(x + r * 0.6, y - r * 0.6);
+      g.lineTo(x + r * 0.6, y + r * 0.6);
+      g.lineTo(x, y + r * 0.6);
+    case 'square_open_failed':
+      // a square with a cross through it: attempted, refused
+      g.drawRect(x - r * 0.6, y - r * 0.6, r * 1.2, r * 1.2);
+      g.moveTo(x - r * 0.55, y - r * 0.55);
+      g.lineTo(x + r * 0.55, y + r * 0.55);
+      g.moveTo(x - r * 0.55, y + r * 0.55);
+      g.lineTo(x + r * 0.55, y - r * 0.55);
+    case 'relation_square_unchainable':
+      // a triangle: the warning shape, unlike any square glyph above
+      g.moveTo(x, y - r * 0.8);
+      g.lineTo(x + r * 0.8, y + r * 0.6);
+      g.lineTo(x - r * 0.8, y + r * 0.6);
       g.closePath();
     default:
       g.drawEllipse(x, y, r * 0.6, r * 0.6);

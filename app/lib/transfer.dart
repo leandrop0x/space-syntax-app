@@ -24,22 +24,33 @@ class SharedPin {
   final double lat, lon;
   final List<double> radii;
   final bool includePrivate;
+  final String graphVariant;
+  final bool excludeShadowFootways;
   final String? name;
   const SharedPin({
     required this.lat,
     required this.lon,
     required this.radii,
     required this.includePrivate,
+    this.graphVariant = 'vehicular',
+    this.excludeShadowFootways = true,
     this.name,
   });
 
   Map<String, dynamic> toJson() => {
         'kind': 'space-syntax-pin',
-        'version': 1,
+        // step 3: a build ≤2 reader (no graph_variant key) already treats
+        // this pin as vehicular, which is correct for a vehicular pin and
+        // the safest available reading for a walkable one too — it cannot
+        // configure the walkable variant, so falling back to its own
+        // default rather than crashing is the best available outcome.
+        'version': 2,
         'lat': lat,
         'lon': lon,
         'radii': radii,
         'include_private': includePrivate,
+        'graph_variant': graphVariant,
+        'exclude_shadow_footways': excludeShadowFootways,
         if (name != null && name!.isNotEmpty) 'name': name,
       };
 
@@ -54,6 +65,8 @@ class SharedPin {
             .map((r) => (r as num).toDouble())
             .toList(),
         includePrivate: m['include_private'] == true,
+        graphVariant: (m['graph_variant'] as String?) ?? 'vehicular',
+        excludeShadowFootways: (m['exclude_shadow_footways'] as bool?) ?? true,
         name: m['name'] as String?,
       );
     } catch (_) {
@@ -172,7 +185,11 @@ Future<ImportResult> importFile(String docs, String path) async {
         as Map<String, dynamic>;
     final lat = (meta['lat'] as num).toDouble();
     final lon = (meta['lon'] as num).toDouble();
-    final id = studyIdOf(lat, lon);
+    // A pedestrian bundle must land in its OWN folder — deriving the id
+    // from lat/lon alone would put it in the vehicular study's folder at
+    // the same pin and overwrite its engine_out.json/results.bin in place.
+    final graphVariant = (meta['graph_variant'] as String?) ?? 'vehicular';
+    final id = studyIdOf(lat, lon, graphVariant);
     final dest = Directory('$docs/studies/$id')..createSync(recursive: true);
     for (final e in archive.files) {
       if (!e.isFile) continue;
