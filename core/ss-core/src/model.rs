@@ -490,6 +490,21 @@ pub struct CleaningSummary {
     /// ring — skipped and logged, never guessed at.
     #[serde(default)]
     pub relations_unchainable: usize,
+    /// S4 (step 2c): a square with no entrance and no interior line, opened
+    /// with a star (compact) or a spine (long and thin), logged
+    /// `square_opened`.
+    #[serde(default)]
+    pub squares_opened_star: usize,
+    #[serde(default)]
+    pub squares_opened_spine: usize,
+    /// S4: zero-entrance but already carried by a drawn path (S1) — left
+    /// alone, not a rule failure.
+    #[serde(default)]
+    pub squares_left_alone_interior_line: usize,
+    /// S4: zero-entrance, no interior line, and either under 200 m^2 or
+    /// nothing S4 could open — stays a genuine void.
+    #[serde(default)]
+    pub squares_too_small: usize,
 }
 
 // ---------------------------------------------------------------------------

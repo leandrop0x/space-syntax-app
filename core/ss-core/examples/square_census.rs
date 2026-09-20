@@ -21,12 +21,26 @@ fn main() {
     let params = Params::for_variant(ss_core::model::GraphVariant::Pedestrian);
     let (_net, stats) = Net::from_extract(&ex, &params, zone);
 
-    println!("id,name,area_m2,perimeter_m,compactness,zero_entries,shares_an_edge,dist_to_nearest_kept_line_m,centroid_lat,centroid_lon");
+    let dump_rings = std::env::args().any(|a| a == "--rings");
+
+    println!("id,name,area_m2,perimeter_m,compactness,zero_entries,shares_an_edge,dist_to_nearest_kept_line_m,centroid_lat,centroid_lon,ring_latlon");
     for row in &stats.square_census {
         let (clat, clon) = zone.unproject(row.centroid);
         let name = row.name.clone().unwrap_or_default().replace(',', ";");
+        let ring_latlon = if dump_rings {
+            row.ring
+                .iter()
+                .map(|&p| {
+                    let (la, lo) = zone.unproject(p);
+                    format!("{la:.6} {lo:.6}")
+                })
+                .collect::<Vec<_>>()
+                .join(";")
+        } else {
+            String::new()
+        };
         println!(
-            "{},{},{:.1},{:.1},{:.3},{},{},{:.1},{:.6},{:.6}",
+            "{},{},{:.1},{:.1},{:.3},{},{},{:.1},{:.6},{:.6},{}",
             row.id,
             name,
             row.area_m2,
@@ -36,7 +50,8 @@ fn main() {
             row.shares_an_edge,
             row.dist_to_nearest_kept_line_m,
             clat,
-            clon
+            clon,
+            ring_latlon
         );
     }
     eprintln!("{} squares written for {}", stats.square_census.len(), path);

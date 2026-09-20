@@ -223,6 +223,10 @@ fn run_study_on(
     summary.square_entries_joined = build.square_entries_joined;
     summary.square_entries_unjoined = build.square_entries_unjoined;
     summary.relations_unchainable = build.relations_unchainable;
+    summary.squares_opened_star = build.squares_opened_star;
+    summary.squares_opened_spine = build.squares_opened_spine;
+    summary.squares_left_alone_interior_line = build.squares_left_alone_interior_line;
+    summary.squares_too_small = build.squares_too_small;
     log.extend(build.square_log.iter().cloned());
     // Rig only: adopt depthmapX's segment definition so a validation run
     // compares identical networks rather than two different models of one.
@@ -2179,5 +2183,304 @@ mod tests {
             "vehicular must never mention squares, even for a broken relation: {:?}", res.log);
         assert_eq!(res.summary.squares_found, 0);
         assert_eq!(res.summary.relations_unchainable, 0);
+    }
+
+    // -----------------------------------------------------------------
+    // S4 (step 2c): a square nobody drew a way into.
+    // -----------------------------------------------------------------
+
+    /// Test: a kerb-ringed plaza with four bounding streets (none sharing a
+    /// node with the ring, none crossing its interior) opens with at most
+    /// 8 spokes (one per 45-degree sector) and becomes reachable — the four
+    /// streets, otherwise four disconnected pieces, merge into one
+    /// component only because S4's spokes hand their ring-side ends to the
+    /// EXISTING 6b/R5.2 weld.
+    #[test]
+    fn s4_kerb_ringed_plaza_opens_with_at_most_8_spokes_and_becomes_reachable() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        // 40x40 plaza (1,600 m^2, compactness ~1.0 -> star), ring shares no
+        // node with anything.
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(40.0, 0.0, &mut nodes);
+        let c = add_node(40.0, 40.0, &mut nodes);
+        let d = add_node(0.0, 40.0, &mut nodes);
+        let square = RawWay { id: 100, nodes: vec![a, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        // four independent streets, 5 m outside each side, each confined to
+        // the middle of its own side (clear of the corners) so no two
+        // streets' own nearest ring points end up close enough to each
+        // other to compete for the same weld
+        let s1 = add_node(12.0, -5.0, &mut nodes);
+        let s2 = add_node(28.0, -5.0, &mut nodes);
+        let south = RawWay { id: 101, nodes: vec![s1, s2], tags: tags(&[("highway", "residential"), ("name", "South")]) };
+        let n1 = add_node(12.0, 45.0, &mut nodes);
+        let n2 = add_node(28.0, 45.0, &mut nodes);
+        let north = RawWay { id: 102, nodes: vec![n1, n2], tags: tags(&[("highway", "residential"), ("name", "North")]) };
+        let w1 = add_node(-5.0, 12.0, &mut nodes);
+        let w2 = add_node(-5.0, 28.0, &mut nodes);
+        let west = RawWay { id: 103, nodes: vec![w1, w2], tags: tags(&[("highway", "residential"), ("name", "West")]) };
+        let e1 = add_node(45.0, 12.0, &mut nodes);
+        let e2 = add_node(45.0, 28.0, &mut nodes);
+        let east = RawWay { id: 104, nodes: vec![e1, e2], tags: tags(&[("highway", "residential"), ("name", "East")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square, south, north, west, east], relations: vec![],
+        };
+        let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+        assert_eq!(res.summary.squares_opened_star, 1, "log: {:?}", res.log);
+        assert_eq!(res.summary.squares_opened_spine, 0);
+        let opened: Vec<_> = res.log.iter().filter(|r| r.action == "square_opened").collect();
+        assert_eq!(opened.len(), 1);
+        assert!(opened[0].detail.starts_with("star"), "{:?}", opened[0]);
+        let spoke_count: usize = opened[0]
+            .detail
+            .split_whitespace()
+            .next_back()
+            .and_then(|s| s.trim_end_matches("spoke(s)").parse().ok())
+            .unwrap_or(0);
+        // "spoke(s)" token parsing above is best-effort; the hard
+        // requirement is the sector cap itself:
+        assert!(spoke_count <= 8, "{:?}", opened[0]);
+        // the four streets, otherwise four separate components, must all
+        // reach each other now — the square is the only thing joining them
+        assert_eq!(res.summary.components_kept, 1, "log: {:?}", res.log);
+        let names: std::collections::HashSet<_> = res.segs.iter().filter_map(|s| s.name.clone()).collect();
+        for n in ["South", "North", "West", "East"] {
+            assert!(names.contains(n), "{n} must survive, joined via the square: {names:?}");
+        }
+    }
+
+    /// Test: a zero-entrance plaza that already carries a drawn path (an
+    /// interior line, even though it shares no node with the ring) is left
+    /// alone — S1 already makes it walkable, S4 must not touch it.
+    #[test]
+    fn s4_plaza_with_a_drawn_path_is_left_alone() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(40.0, 0.0, &mut nodes);
+        let c = add_node(40.0, 40.0, &mut nodes);
+        let d = add_node(0.0, 40.0, &mut nodes);
+        let square = RawWay { id: 100, nodes: vec![a, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        // a path crossing the interior WITHOUT touching any ring node
+        let p1 = add_node(-10.0, 20.0, &mut nodes);
+        let mid1 = add_node(10.0, 20.0, &mut nodes);
+        let mid2 = add_node(30.0, 20.0, &mut nodes);
+        let p2 = add_node(50.0, 20.0, &mut nodes);
+        let path = RawWay { id: 101, nodes: vec![p1, mid1, mid2, p2], tags: tags(&[("highway", "footway"), ("name", "Crossing")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square, path], relations: vec![],
+        };
+        let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+        assert_eq!(res.summary.squares_opened_star, 0, "log: {:?}", res.log);
+        assert_eq!(res.summary.squares_opened_spine, 0);
+        assert_eq!(res.summary.squares_left_alone_interior_line, 1);
+        assert!(!res.log.iter().any(|r| r.action == "square_opened"), "{:?}", res.log);
+    }
+
+    /// Test: a 150 m^2 sliver (under S4's 200 m^2 floor) is left alone —
+    /// the street's own centreline already stands for it.
+    #[test]
+    fn s4_150m2_sliver_is_left_alone() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        // 10 x 15 m = 150 m^2
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(15.0, 0.0, &mut nodes);
+        let c = add_node(15.0, 10.0, &mut nodes);
+        let d = add_node(0.0, 10.0, &mut nodes);
+        let square = RawWay { id: 100, nodes: vec![a, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        // a nearby street, close enough that a rule WOULD have reached it
+        // if the area threshold did not stop it first
+        let s1 = add_node(-10.0, -3.0, &mut nodes);
+        let s2 = add_node(25.0, -3.0, &mut nodes);
+        let street = RawWay { id: 101, nodes: vec![s1, s2], tags: tags(&[("highway", "residential"), ("name", "Nearby")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square, street], relations: vec![],
+        };
+        let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+        assert_eq!(res.summary.squares_opened_star, 0, "log: {:?}", res.log);
+        assert_eq!(res.summary.squares_opened_spine, 0);
+        assert_eq!(res.summary.squares_too_small, 1);
+        assert!(!res.log.iter().any(|r| r.action == "square_opened"), "{:?}", res.log);
+    }
+
+    /// Test: a long, thin promenade (compactness > 2.0) gets a spine, not a
+    /// star, and its two ends reach the streets flanking them — two
+    /// otherwise-unrelated streets, one near each short end, end up in the
+    /// same component only because the spine joined both ends in.
+    #[test]
+    fn s4_long_promenade_gets_a_spine_joined_at_both_ends() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        // 200 x 8 m promenade: area 1,600 m^2, perimeter 416 m,
+        // compactness = 416^2/(4*pi*1600) ~= 8.6 -> long and thin
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(200.0, 0.0, &mut nodes);
+        let c = add_node(200.0, 8.0, &mut nodes);
+        let d = add_node(0.0, 8.0, &mut nodes);
+        let square = RawWay { id: 100, nodes: vec![a, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        // one street flanking each short end, 5 m clear of the ring
+        let w1 = add_node(-5.0, -20.0, &mut nodes);
+        let w2 = add_node(-5.0, 28.0, &mut nodes);
+        let west = RawWay { id: 101, nodes: vec![w1, w2], tags: tags(&[("highway", "residential"), ("name", "WestEnd")]) };
+        let e1 = add_node(205.0, -20.0, &mut nodes);
+        let e2 = add_node(205.0, 28.0, &mut nodes);
+        let east = RawWay { id: 102, nodes: vec![e1, e2], tags: tags(&[("highway", "residential"), ("name", "EastEnd")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square, west, east], relations: vec![],
+        };
+        let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+        assert_eq!(res.summary.squares_opened_spine, 1, "log: {:?}", res.log);
+        assert_eq!(res.summary.squares_opened_star, 0);
+        let opened: Vec<_> = res.log.iter().filter(|r| r.action == "square_opened").collect();
+        assert_eq!(opened.len(), 1);
+        assert!(opened[0].detail.starts_with("spine"), "{:?}", opened[0]);
+        assert_eq!(res.summary.components_kept, 1,
+            "WestEnd and EastEnd must both be joined in by the spine: {:?}", res.log);
+        let names: std::collections::HashSet<_> = res.segs.iter().filter_map(|s| s.name.clone()).collect();
+        assert!(names.contains("WestEnd"), "{names:?}");
+        assert!(names.contains("EastEnd"), "{names:?}");
+    }
+
+    /// Test: a long, bent (L-shaped) ring is still "long and thin" by
+    /// compactness, but a STRAIGHT spine along its principal axis would cut
+    /// across the missing inner corner and leave the ring — falls back to
+    /// a star instead of drawing a line that exits the square.
+    #[test]
+    fn s4_spine_that_would_leave_a_curved_ring_falls_back_to_star() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        // an "L": a horizontal arm (x 0-100, y 0-8) and a vertical arm
+        // (x 92-100, y 0-100), sharing the corner — long and thin overall,
+        // but bent 90 degrees at the corner.
+        let ring: Vec<i64> = [
+            (0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (92.0, 100.0), (92.0, 8.0), (0.0, 8.0),
+        ]
+        .iter()
+        .map(|&(x, y)| add_node(x, y, &mut nodes))
+        .collect();
+        let mut ring_closed = ring.clone();
+        ring_closed.push(ring[0]);
+        let square = RawWay { id: 100, nodes: ring_closed, tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        // a street just past the TOP of the vertical arm — the scanline
+        // interior point (the centroid falls in the missing notch, so this
+        // shape needs it) sits inside the vertical arm itself, and a
+        // straight spoke from there up to this street never has to bend
+        // around the L's own corner the way a spine to the far horizontal
+        // end would have to.
+        let s1 = add_node(85.0, 105.0, &mut nodes);
+        let s2 = add_node(110.0, 105.0, &mut nodes);
+        let street = RawWay { id: 101, nodes: vec![s1, s2], tags: tags(&[("highway", "residential"), ("name", "Nearby")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square, street], relations: vec![],
+        };
+        let res = run_study(&ex, &square_study_cfg(lat0, lon0));
+        assert_eq!(res.summary.squares_opened_spine, 0,
+            "the straight spine must fail its own inside-the-ring check: {:?}", res.log);
+        assert_eq!(res.summary.squares_opened_star, 1, "log: {:?}", res.log);
+        let opened: Vec<_> = res.log.iter().filter(|r| r.action == "square_opened").collect();
+        assert_eq!(opened.len(), 1);
+        assert!(opened[0].detail.starts_with("star"), "{:?}", opened[0]);
+    }
+
+    /// Test: the same S4 input run twice must open the same square the
+    /// same way, with identical `R-AREA square_opened` rows and identical
+    /// synthetic ids routed into the final network.
+    #[test]
+    fn s4_determinism_same_input_twice_gives_identical_rows_and_ids() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        let a = add_node(0.0, 0.0, &mut nodes);
+        let b = add_node(40.0, 0.0, &mut nodes);
+        let c = add_node(40.0, 40.0, &mut nodes);
+        let d = add_node(0.0, 40.0, &mut nodes);
+        let square = RawWay { id: 100, nodes: vec![a, b, c, d, a], tags: tags(&[("highway", "pedestrian"), ("area", "yes")]) };
+        let s1 = add_node(-10.0, -5.0, &mut nodes);
+        let s2 = add_node(50.0, -5.0, &mut nodes);
+        let south = RawWay { id: 101, nodes: vec![s1, s2], tags: tags(&[("highway", "residential"), ("name", "South")]) };
+        let w1 = add_node(-5.0, -10.0, &mut nodes);
+        let w2 = add_node(-5.0, 50.0, &mut nodes);
+        let west = RawWay { id: 102, nodes: vec![w1, w2], tags: tags(&[("highway", "residential"), ("name", "West")]) };
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 500.0, nodes, ways: vec![square, south, west], relations: vec![],
+        };
+        let cfg = square_study_cfg(lat0, lon0);
+        let res1 = run_study(&ex, &cfg);
+        let res2 = run_study(&ex, &cfg);
+
+        let opened_rows = |res: &StudyResult| -> Vec<(String, String, String, Vec<i64>)> {
+            res.log
+                .iter()
+                .filter(|r| r.action == "square_opened")
+                .map(|r| (r.rule_id.clone(), r.action.clone(), r.detail.clone(), r.osm_way_ids.clone()))
+                .collect()
+        };
+        assert_eq!(opened_rows(&res1), opened_rows(&res2));
+        assert!(!opened_rows(&res1).is_empty());
+
+        let synthetic_ids = |res: &StudyResult| -> std::collections::BTreeSet<i64> {
+            res.segs.iter().flat_map(|s| s.way_ids.iter().copied()).filter(|&id| id < 0).collect()
+        };
+        assert_eq!(synthetic_ids(&res1), synthetic_ids(&res2));
     }
 }

@@ -71,6 +71,11 @@ pub struct BuildStats {
     pub square_entries_unjoined: usize,
     /// S3/change H: relations that failed to chain into one closed ring.
     pub relations_unchainable: usize,
+    /// S4 (step 2c) — see `squares::SquaresResult`.
+    pub squares_opened_star: usize,
+    pub squares_opened_spine: usize,
+    pub squares_left_alone_interior_line: usize,
+    pub squares_too_small: usize,
     /// R-AREA log rows (`square_entry_joined` / `_unjoined` /
     /// `relation_square_unchainable`) — appended onto the main cleaning log
     /// by `run_study_on`, same as every other rule's rows.
@@ -609,7 +614,14 @@ impl Net {
         // vehicular proof keeps holding untouched.
         let mut square_log: Vec<LogRow> = Vec::new();
         let (sq, square_census) = if params.variant == GraphVariant::Pedestrian {
-            let sq = squares::process_squares(&mut net, &node_pos, &vert_of, &areas, &mut square_log);
+            let sq = squares::process_squares(
+                &mut net,
+                &node_pos,
+                &vert_of,
+                &areas,
+                &mut square_log,
+                &mut orphan_verts,
+            );
             // Step 2b #5: MEASURE ONLY — a reporting tool's own read of the
             // same entries/geometry process_squares just computed; nothing
             // here feeds back into the network or the log above.
@@ -638,6 +650,10 @@ impl Net {
             square_entries_joined: sq.entries_joined,
             square_entries_unjoined: sq.entries_unjoined,
             relations_unchainable: 0,
+            squares_opened_star: sq.opened_star,
+            squares_opened_spine: sq.opened_spine,
+            squares_left_alone_interior_line: sq.left_alone_interior_line,
+            squares_too_small: sq.too_small,
             square_log,
             square_census,
         };

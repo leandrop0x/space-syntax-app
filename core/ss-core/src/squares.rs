@@ -33,6 +33,31 @@ const ENTRY_GROUP_ARC_M: f64 = 5.0;
 /// up and logging `square_entry_unjoined`.
 const MAX_SPOKE_RETRIES: usize = 3;
 
+/// S4 (step 2c): a square nobody drew a way into — no shared-node entrance
+/// AND no interior line — smaller than this is a kerbside sliver the
+/// street's own centreline already stands for, left alone.
+const S4_MIN_AREA_M2: f64 = 200.0;
+/// S4: compactness (perimeter^2 / 4*pi*area) at or under this is "compact"
+/// (a star); above it is "long and thin" (a spine attempted first).
+const S4_MAX_COMPACTNESS_FOR_STAR: f64 = 2.0;
+/// S4 star: at most one spoke per 45-degree sector around the interior point.
+const S4_SECTORS: usize = 8;
+/// S4: a candidate spoke target only counts if some kept line comes this
+/// close to it (the star's own ring point, or a point on the spine).
+const S4_KEPT_LINE_MAX_M: f64 = 10.0;
+/// S4 spine: how far in from each end of the principal axis the drawn
+/// spine itself stops short of the ring.
+const S4_SPINE_END_INSET_M: f64 = 5.0;
+/// S4: boundary/spine resampling step for sector and proximity sampling.
+const S4_SAMPLE_STEP_M: f64 = 2.0;
+/// S4: no two of a square's own spoke tips may land closer together than
+/// this — the orphan weld's own 15 m radius (clean.rs's `SIDEWALK_ORPHAN_R_M`,
+/// not imported here to keep this module's own dependency on clean.rs at
+/// zero — the two are kept equal by convention, and a test guards it) —
+/// otherwise R5.2 could weld two of this square's OWN tips to each other
+/// instead of each separately reaching its own nearby street.
+const S4_MIN_SPOKE_SEPARATION_M: f64 = 15.0;
+
 // ---------------------------------------------------------------------------
 // S3 / change H: relation ring assembly — the ONLY place in the engine (or
 // any fetch tool) that ever does this. Everything upstream (ss-cli,
@@ -241,6 +266,19 @@ pub struct SquaresResult {
     pub squares_sharing_an_edge: usize,
     pub entries_joined: usize,
     pub entries_unjoined: usize,
+    /// S4 (step 2c): squares with no entrance and no interior line, opened
+    /// with a star (compact) or a spine (long and thin, or a spine that
+    /// failed validation and fell back to a star).
+    pub opened_star: usize,
+    pub opened_spine: usize,
+    /// S4: zero-entrance but carries an interior line already (S1 makes it
+    /// walkable on its own) — left alone, not a rule failure.
+    pub left_alone_interior_line: usize,
+    /// S4: zero-entrance, no interior line, and either under 200 m^2 (a
+    /// kerbside sliver) or ≥200 m^2 but nothing S4 could open — no kept
+    /// line within 10 m in any sector, or every candidate left the ring.
+    /// Either way it stays a genuine void.
+    pub too_small: usize,
 }
 
 /// Runs after the base pedestrian network is built (`Net`'s vertices/edges
@@ -256,6 +294,7 @@ pub fn process_squares(
     vert_of: &HashMap<i64, usize>,
     areas: &[AreaWay],
     log: &mut Vec<LogRow>,
+    orphan_verts: &mut HashSet<usize>,
 ) -> SquaresResult {
     let mut result = SquaresResult::default();
     if areas.is_empty() {
@@ -307,12 +346,46 @@ pub fn process_squares(
                 Some(Entry { ring_idx: idx, vert: vi, pt: sq.ring_pts[idx] })
             })
             .collect();
+        let interior_verts = interior_line_vertices(net, &sq.ring_pts, sq.bbox);
+
         if entries.is_empty() {
             result.squares_zero_entries += 1;
+            if !interior_verts.is_empty() {
+                // S1 already carries it: a line crosses the interior even
+                // though it shares no node with the ring.
+                result.left_alone_interior_line += 1;
+                continue;
+            }
+            let area = shoelace_area(&sq.ring_pts);
+            if area < S4_MIN_AREA_M2 {
+                result.too_small += 1;
+                continue;
+            }
+            let kept = kept_edges_near(net, sq.bbox, 200.0);
+            match open_void_square(net, &sq.ring_pts, sq.id, &kept, orphan_verts) {
+                Some(open) => {
+                    match open.mode {
+                        "star" => result.opened_star += 1,
+                        _ => result.opened_spine += 1,
+                    }
+                    let c = polygon_centroid(&sq.ring_pts);
+                    log.push(LogRow {
+                        rule_id: "R-AREA".into(),
+                        osm_way_ids: vec![square_spoke_id(sq.id)],
+                        action: "square_opened".into(),
+                        detail: format!("{} {} spoke(s)", open.mode, open.spokes),
+                        at: Some((c.x, c.y)),
+                    });
+                }
+                None => {
+                    // no candidate stayed inside / nothing within reach —
+                    // stays a genuine void, same as `square_entry_unjoined`
+                    // would report for an entry that could not be joined.
+                    result.too_small += 1;
+                }
+            }
             continue;
         }
-
-        let interior_verts = interior_line_vertices(net, &sq.ring_pts, sq.bbox);
 
         for group in group_entries(net, &entries, &sq.ring_pts) {
             let served = group.iter().any(|e| interior_verts.contains(&e.vert));
@@ -368,6 +441,383 @@ pub fn process_squares(
     result
 }
 
+// ---------------------------------------------------------------------------
+// S4 (step 2c): a square nobody drew a way into — no shared-node entrance
+// AND no interior line, at least 200 m^2. Opened with a star (compact) or a
+// spine (long and thin); the outer end of every spoke this creates is
+// handed to the EXISTING 6b/R5.2 weld (`orphan_verts`, 15 m radius) — no
+// new welding code, per the brief.
+// ---------------------------------------------------------------------------
+
+struct S4Open {
+    mode: &'static str,
+    spokes: usize,
+}
+
+fn shoelace_area(ring: &[Pt]) -> f64 {
+    let n = ring.len();
+    let mut area = 0.0;
+    let mut j = n - 1;
+    for i in 0..n {
+        area += ring[j].x * ring[i].y - ring[i].x * ring[j].y;
+        j = i;
+    }
+    (area / 2.0).abs()
+}
+
+fn ring_compactness(ring: &[Pt]) -> f64 {
+    let area = shoelace_area(ring);
+    if area <= 1e-6 {
+        return f64::INFINITY;
+    }
+    let perimeter = polyline_len(ring);
+    (perimeter * perimeter) / (4.0 * std::f64::consts::PI * area)
+}
+
+/// Points every `step` metres of arc length along a CLOSED ring (`ring`'s
+/// own last point already duplicates its first — every square's ring is
+/// built that way), matching `graph.rs`'s own `resample` for an open
+/// polyline.
+fn resample_ring(ring: &[Pt], step: f64) -> Vec<Pt> {
+    if ring.len() < 2 {
+        return ring.to_vec();
+    }
+    let mut out = vec![ring[0]];
+    let mut acc = 0.0;
+    let mut target = step;
+    for w in ring.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let seg_len = a.dist(&b);
+        if seg_len == 0.0 {
+            continue;
+        }
+        while acc + seg_len >= target {
+            let t = (target - acc) / seg_len;
+            out.push(Pt { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+            target += step;
+        }
+        acc += seg_len;
+    }
+    out
+}
+
+fn resample_line(a: Pt, b: Pt, step: f64) -> Vec<Pt> {
+    let len = a.dist(&b);
+    if len <= step {
+        return vec![a, b];
+    }
+    let n = (len / step).ceil() as usize;
+    (0..=n)
+        .map(|i| {
+            let t = i as f64 / n as f64;
+            Pt { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+        })
+        .collect()
+}
+
+/// Kept edges (never a synthetic spoke — always a single negative way id at
+/// this stage) whose own bbox overlaps `bbox` padded by `pad` metres —
+/// S4's own local search, same bbox pre-filter `census`/`interior_line_vertices`
+/// already use.
+/// Owned, not borrowed: S4's own callers need `&mut Net` (to push new
+/// vertices/edges) at the same time as this data, so a `&Edge` slice would
+/// deadlock the borrow checker for no real benefit — a square-local search
+/// is a handful of nearby edges, cheap to clone.
+struct KeptEdge {
+    poly: Vec<Pt>,
+    way_id: i64,
+}
+
+fn kept_edges_near(net: &Net, bbox: (f64, f64, f64, f64), pad: f64) -> Vec<KeptEdge> {
+    let (bx0, by0, bx1, by1) = bbox;
+    net.edges
+        .iter()
+        .filter(|e| e.alive && e.way_ids.first().copied().unwrap_or(-1) >= 0)
+        .filter(|e| {
+            let (mut ex0, mut ey0, mut ex1, mut ey1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for p in &e.poly {
+                ex0 = ex0.min(p.x);
+                ey0 = ey0.min(p.y);
+                ex1 = ex1.max(p.x);
+                ey1 = ey1.max(p.y);
+            }
+            !(ex1 < bx0 - pad || ex0 > bx1 + pad || ey1 < by0 - pad || ey0 > by1 + pad)
+        })
+        .map(|e| KeptEdge { poly: e.poly.clone(), way_id: e.way_ids[0] })
+        .collect()
+}
+
+fn nearest_kept_edge_dist(p: Pt, kept_edges: &[KeptEdge]) -> f64 {
+    kept_edges
+        .iter()
+        .flat_map(|e| e.poly.windows(2))
+        .map(|w| point_seg_dist(p, w[0], w[1]))
+        .fold(f64::MAX, f64::min)
+}
+
+fn nearest_point_on_ring(p: Pt, ring: &[Pt]) -> Pt {
+    let mut best_d = f64::MAX;
+    let mut best_pt = ring[0];
+    for w in ring.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let t = if dx == 0.0 && dy == 0.0 {
+            0.0
+        } else {
+            (((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0)
+        };
+        let q = Pt { x: a.x + t * dx, y: a.y + t * dy };
+        let d = p.dist(&q);
+        if d < best_d {
+            best_d = d;
+            best_pt = q;
+        }
+    }
+    best_pt
+}
+
+/// Nearest intersection of the ray `origin + t*dir` (`t >= 0`) with the
+/// ring's own boundary — used to continue a spine's own axis straight out
+/// to the ring for its two end connectors.
+fn ray_ring_intersection(origin: Pt, dir: Pt, ring: &[Pt]) -> Option<Pt> {
+    let mut best_t = f64::MAX;
+    let mut found = false;
+    for w in ring.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let ex = b.x - a.x;
+        let ey = b.y - a.y;
+        let det = ex * dir.y - ey * dir.x;
+        if det.abs() < 1e-9 {
+            continue;
+        }
+        let fx = a.x - origin.x;
+        let fy = a.y - origin.y;
+        let t = (ex * fy - ey * fx) / det;
+        let s = (dir.x * fy - dir.y * fx) / det;
+        if t > 1e-6 && (0.0..=1.0).contains(&s) && t < best_t {
+            best_t = t;
+            found = true;
+        }
+    }
+    if found {
+        Some(Pt { x: origin.x + dir.x * best_t, y: origin.y + dir.y * best_t })
+    } else {
+        None
+    }
+}
+
+fn push_vert(net: &mut Net, p: Pt) -> usize {
+    let vi = net.verts.len();
+    net.verts.push(p);
+    net.adj.push(Vec::new());
+    vi
+}
+
+fn s4_edge(a: usize, b: usize, pa: Pt, pb: Pt, spoke_id: i64) -> crate::graph::Edge {
+    crate::graph::Edge {
+        a,
+        b,
+        poly: vec![pa, pb],
+        way_ids: vec![spoke_id],
+        name: None,
+        highway: "pedestrian".into(),
+        oneway: false,
+        link: false,
+        roundabout: false,
+        level: 0,
+        alive: true,
+    }
+}
+
+/// S4: compact (compactness <= 2.0) opens as a star straight away; long and
+/// thin (> 2.0) tries a spine first and falls back to a star only if the
+/// spine would leave the ring (a curved/bent long square). `None` if
+/// neither mode finds anything to open — stays a genuine void.
+fn open_void_square(
+    net: &mut Net,
+    ring: &[Pt],
+    area_id: i64,
+    kept_edges: &[KeptEdge],
+    orphan_verts: &mut HashSet<usize>,
+) -> Option<S4Open> {
+    if ring_compactness(ring) > S4_MAX_COMPACTNESS_FOR_STAR {
+        if let Some(open) = try_open_spine(net, ring, area_id, kept_edges, orphan_verts) {
+            return Some(open);
+        }
+        // the spine left the ring somewhere along its own axis (a curved
+        // or bent long square) — treated as compact, per the brief.
+    }
+    try_open_star(net, ring, area_id, kept_edges, orphan_verts)
+}
+
+/// S4 star: from the interior point, at most one spoke per 45-degree
+/// sector, toward the ring point nearest a kept line within 10 m in that
+/// sector. Every spoke shares the SAME interior-point vertex (a real
+/// junction, matching what a star drawn by hand would be); its outer end
+/// is a new vertex on the ring, registered as a 15 m orphan for R5.2.
+fn try_open_star(
+    net: &mut Net,
+    ring: &[Pt],
+    area_id: i64,
+    kept_edges: &[KeptEdge],
+    orphan_verts: &mut HashSet<usize>,
+) -> Option<S4Open> {
+    let (ip, _mode) = interior_point(ring);
+    let samples = resample_ring(ring, S4_SAMPLE_STEP_M);
+    let sector_width = 360.0 / S4_SECTORS as f64;
+    let mut best: Vec<Option<(f64, Pt)>> = vec![None; S4_SECTORS];
+    for &p in &samples {
+        let d = nearest_kept_edge_dist(p, kept_edges);
+        if d > S4_KEPT_LINE_MAX_M {
+            continue;
+        }
+        let brg = crate::geo::bearing(ip, p);
+        let sector = ((brg / sector_width).floor() as usize).min(S4_SECTORS - 1);
+        if best[sector].map(|(bd, _)| d < bd).unwrap_or(true) {
+            best[sector] = Some((d, p));
+        }
+    }
+    // Near a corner, adjacent sectors' own best candidates can land only a
+    // metre or two apart (bearing sweeps fast where the ring is close to
+    // the interior point) — close enough that R5.2 would weld two of our
+    // OWN spoke tips to each other instead of each separately reaching its
+    // own nearby street. Keep the better (nearer-to-a-kept-line) candidate
+    // first and drop any other within the orphan weld's own radius of it,
+    // so no two of this square's tips can ever compete for the same weld.
+    let mut candidates: Vec<(f64, Pt)> = best.into_iter().flatten().collect();
+    candidates.retain(|&(_, p)| spoke_stays_inside(ip, p, ring));
+    candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    let mut targets: Vec<Pt> = Vec::new();
+    for (_, p) in candidates {
+        if targets.iter().all(|t: &Pt| t.dist(&p) >= S4_MIN_SPOKE_SEPARATION_M) {
+            targets.push(p);
+        }
+    }
+    if targets.is_empty() {
+        return None;
+    }
+    let spoke_id = square_spoke_id(area_id);
+    let ip_vi = push_vert(net, ip);
+    for t in &targets {
+        let t_vi = push_vert(net, *t);
+        net.edges.push(s4_edge(ip_vi, t_vi, ip, *t, spoke_id));
+        orphan_verts.insert(t_vi);
+    }
+    Some(S4Open { mode: "star", spokes: targets.len() })
+}
+
+/// S4 spine: one line along the ring's own principal axis (PCA on the
+/// resampled boundary — robust to a ring's vertices being unevenly spaced
+/// around its own perimeter, unlike using the raw vertices), 5 m in from
+/// each end. Every sample along it must stay inside the ring or this
+/// returns `None` (the caller falls back to a star). Both ends continue
+/// straight out to the ring; any kept line ("side street") within 10 m of
+/// some point on the spine also gets its own connector, from the spine's
+/// nearest point to the nearest ring point — one per distinct street.
+fn try_open_spine(
+    net: &mut Net,
+    ring: &[Pt],
+    area_id: i64,
+    kept_edges: &[KeptEdge],
+    orphan_verts: &mut HashSet<usize>,
+) -> Option<S4Open> {
+    let samples = resample_ring(ring, S4_SAMPLE_STEP_M);
+    if samples.len() < 3 {
+        return None;
+    }
+    let n = samples.len() as f64;
+    let (mx, my) = samples.iter().fold((0.0, 0.0), |(sx, sy), p| (sx + p.x, sy + p.y));
+    let (mx, my) = (mx / n, my / n);
+    let (mut sxx, mut sxy, mut syy) = (0.0, 0.0, 0.0);
+    for p in &samples {
+        let (dx, dy) = (p.x - mx, p.y - my);
+        sxx += dx * dx;
+        sxy += dx * dy;
+        syy += dy * dy;
+    }
+    // principal eigenvector angle of the 2x2 covariance matrix
+    let theta = 0.5 * (2.0 * sxy).atan2(sxx - syy);
+    let dir = Pt { x: theta.cos(), y: theta.sin() };
+    let (mut tmin, mut tmax) = (f64::MAX, f64::MIN);
+    for p in &samples {
+        let t = (p.x - mx) * dir.x + (p.y - my) * dir.y;
+        tmin = tmin.min(t);
+        tmax = tmax.max(t);
+    }
+    if tmax - tmin <= 2.0 * S4_SPINE_END_INSET_M + 1.0 {
+        return None; // too short along its own axis to inset meaningfully
+    }
+    let at = |t: f64| Pt { x: mx + dir.x * t, y: my + dir.y * t };
+    let e1 = at(tmin + S4_SPINE_END_INSET_M);
+    let e2 = at(tmax - S4_SPINE_END_INSET_M);
+    let spine_samples = resample_line(e1, e2, S4_SAMPLE_STEP_M);
+    if !spine_samples.iter().all(|&p| point_in_polygon(p, ring)) {
+        return None;
+    }
+
+    let spoke_id = square_spoke_id(area_id);
+    let e1_vi = push_vert(net, e1);
+    let e2_vi = push_vert(net, e2);
+    net.edges.push(s4_edge(e1_vi, e2_vi, e1, e2, spoke_id));
+    let mut count = 1usize;
+    // Same clustering risk as the star: keep every ring-touching tip this
+    // square creates at least a weld-radius apart from every other one of
+    // its own, so R5.2 never welds two of them to each other instead of
+    // each separately reaching its own nearby street.
+    let mut ring_tips: Vec<Pt> = Vec::new();
+
+    for (end_vi, end_pt, out_dir) in
+        [(e1_vi, e1, Pt { x: -dir.x, y: -dir.y }), (e2_vi, e2, dir)]
+    {
+        if let Some(ring_pt) = ray_ring_intersection(end_pt, out_dir, ring) {
+            if spoke_stays_inside(end_pt, ring_pt, ring) {
+                let rvi = push_vert(net, ring_pt);
+                net.edges.push(s4_edge(end_vi, rvi, end_pt, ring_pt, spoke_id));
+                orphan_verts.insert(rvi);
+                ring_tips.push(ring_pt);
+                count += 1;
+            }
+        }
+    }
+
+    // Side streets: group candidate kept edges by way id, one connector
+    // per distinct street, from the spine's own nearest sample to that
+    // street out to the nearest point on the ring.
+    let mut by_way: HashMap<i64, (f64, Pt)> = HashMap::new();
+    for e in kept_edges {
+        let wid = e.way_id;
+        for &sp in &spine_samples {
+            let d = e.poly.windows(2).map(|w| point_seg_dist(sp, w[0], w[1])).fold(f64::MAX, f64::min);
+            if d > S4_KEPT_LINE_MAX_M {
+                continue;
+            }
+            let better = by_way.get(&wid).map(|&(bd, _)| d < bd).unwrap_or(true);
+            if better {
+                by_way.insert(wid, (d, sp));
+            }
+        }
+    }
+    let mut way_ids: Vec<i64> = by_way.keys().copied().collect();
+    way_ids.sort_unstable(); // determinism: never iterate the HashMap directly
+    for wid in way_ids {
+        let (_, sp) = by_way[&wid];
+        let ring_pt = nearest_point_on_ring(sp, ring);
+        if ring_tips.iter().any(|t| t.dist(&ring_pt) < S4_MIN_SPOKE_SEPARATION_M) {
+            continue;
+        }
+        if spoke_stays_inside(sp, ring_pt, ring) {
+            let sp_vi = push_vert(net, sp);
+            let rp_vi = push_vert(net, ring_pt);
+            net.edges.push(s4_edge(sp_vi, rp_vi, sp, ring_pt, spoke_id));
+            orphan_verts.insert(rp_vi);
+            ring_tips.push(ring_pt);
+            count += 1;
+        }
+    }
+
+    Some(S4Open { mode: "spine", spokes: count })
+}
+
 /// Step 2b #5: MEASURE ONLY — characterises squares for the owner's own
 /// review (area, compactness, distance to the nearest kept line, zero-
 /// entrance and edge-sharing). Never consulted by `process_squares` itself
@@ -393,6 +843,10 @@ pub struct SquareCensusRow {
     /// node with one — true of every non-zero-entrance square).
     pub dist_to_nearest_kept_line_m: f64,
     pub centroid: Pt,
+    /// The ring's own projected boundary — for a reporting tool that needs
+    /// an exact point-in-polygon test rather than the radius approximation
+    /// `area_m2`/`centroid` alone would give.
+    pub ring: Vec<Pt>,
 }
 
 pub fn census(
@@ -492,20 +946,10 @@ pub fn census(
                 shares_an_edge,
                 dist_to_nearest_kept_line_m: dist,
                 centroid: polygon_centroid(&r.pts),
+                ring: r.pts.clone(),
             }
         })
         .collect()
-}
-
-fn shoelace_area(ring: &[Pt]) -> f64 {
-    let n = ring.len();
-    let mut area = 0.0;
-    let mut j = n - 1;
-    for i in 0..n {
-        area += ring[j].x * ring[i].y - ring[i].x * ring[j].y;
-        j = i;
-    }
-    (area / 2.0).abs()
 }
 
 fn square_spoke_id(area_id: i64) -> i64 {
