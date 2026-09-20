@@ -334,3 +334,27 @@ realistic threat is small, but a mistyped or hostile value beginning with `-` wo
 require `https` and the expected host before the button does anything. (2) `sha256` is parsed off the manifest
 and then never shown or used — dead data, when the handoff's own rule is that a Mac build is identified by its
 sha256; show it beside the download so the person can check what they got, or drop the field.
+
+**P22's two fixes reviewed at `3e02217`, 21 Sep 06:5x — done properly; the build is ready for the owner's approval.**
+`isTrustedDownloadUrl` requires `https`, an exact `github.com` host and a path under `/leandrop0x/ss-extracts/`,
+and rejects anything starting with `-` before parsing. **Attacked independently with sixteen adversarial inputs of
+this seat's own** — a look-alike host (`evilgithub.com`), a suffix host (`github.com.evil.com`), the userinfo trick
+(`https://github.com@evil.com/…`), uppercase scheme and host, dot-segment traversal out of the repo path, a
+neighbouring repo (`ss-extracts-evil`), a schemeless URL, `javascript:`, `file://`, `http://`, and a leading-dash
+value — **all sixteen behaved exactly as intended**, and the banner renders with no Download button rather than
+failing. The sha256 is now shown beneath the button. Gate on the rebuilt tree: analyzer clean, **130 passed / 7
+skipped, three runs of three**; engine untouched (94 + 94 unchanged); Mac dylib `x86_64 arm64`, 9/9 symbols per
+slice; iOS archive 9/9, arm64, `CFBundleVersion` 40; `get-task-allow` **false** in both the archive and the
+exported IPA; `analyze.rs` still 0 lines against the build-38 commit; the `mac-latest` tag still absent.
+
+**The two Swift lines are compiled in, not merely typechecked** — the Runner binary was built at 06:44:20 from
+sources last touched at 05:03:14. *A third yardstick error of mine, caught by its control:* `strings` finds
+neither `studyw:` NOR the long-standing `study:` in the iOS Runner, because Swift stores strings of 15 bytes or
+fewer inline in code rather than as literals — so `strings` can never answer this question, and compile order can.
+*A fourth:* `get-task-allow` first read as present because the check counted the KEY; its VALUE is `false`.
+
+The change summary is accurate line by line against everything measured above, and its approval line is correctly
+left open. **Remaining before a build may be cut: the owner's approval of the revised summary, and the device
+click-through on both networks.** Then notarise, staple, the amfid launch check, the artefact back to this seat,
+then upload, publish the DMG, and only then the `mac-latest` manifest — whose sha256 must equal the published
+asset's own digest.
