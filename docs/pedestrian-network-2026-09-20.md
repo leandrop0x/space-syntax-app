@@ -93,8 +93,15 @@ Six selection fixes, **all in the pedestrian branch only**:
    street stopping short of a wide road; in Venice it welds a dead-end calle to
    the fondamenta across a 10 m canal — a bridge that does not exist.
    *Measured in step 0 (§5):* going from 12 m to 3 m removes 65–80% of the
-   automatic welds and strands at most 0.7% more edges in any of the four
-   cities — so 3 m stands. **But that was measured with sidewalks still in.**
+   automatic welds. **Correction, same day:** `components_dropped` counts
+   PIECES (`graph.rs:289` returns `ncomp - 1`), not edges — the step-0 report
+   misread it and the architect's first review repeated it as "at most 0.7%
+   more edges stranded". That figure is withdrawn. What is known: in Venice
+   everything outside the main island group and the named islands is 9.9 km
+   in ~110 crumbs (3.8% of 260 km) — the most that welding, 6b and S2 together
+   are fighting over. 3 m stands as the default, and step 1 measures stranded
+   KM at 3, 6 and 12 m so the choice rests on length, not on a count of pieces.
+   **All of it was measured with sidewalks still in.**
    **6b — reconnect what fix 1 orphans.** A path that ended on a sidewalk or a
    crossing loses its only connection when that line is excluded, 4–12 m short
    of the street it served. The builder keeps the set of nodes that belonged to
@@ -210,7 +217,7 @@ was re-derived by the architect from the coder's own extracts and run outputs
 and matched exactly. Pedestrian selection **as the engine stands today**, study
 1,200 m, radii 400/800:
 
-| city | in-study segments: vehicular → walkable | welds at 12 m → 3 m (walkable) | edges stranded at 12 m → 3 m | squares: areas / relations |
+| city | in-study segments: vehicular → walkable | welds at 12 m → 3 m (walkable) | PIECES dropped at 12 m → 3 m | squares: areas / relations |
 |---|---|---|---|---|
 | Venice | 13 → 4,911 (378×) | 197 → 39 | 79 → 112 | 614 / 83 |
 | Barcelona, Ciutat Vella | 953 → 7,088 (7.4×) | 417 → 148 | 125 → 162 | 483 / 136 |
@@ -240,4 +247,43 @@ kept-way length in the fetch box ÷ the mean segment length the engine produces
 (measure it in the step-1 matrix, per network). Only with no map on disk, fall
 back to the vehicular guess × 3 and say plainly that a historic core can be far
 more. The real count is known after Load either way; the verdict must refresh then.
+
+## 6. Venice, all of it — owner, 20 Sep: *"shouldn't we drill down and really get all the fine grained parts of the network modeled"*
+
+Measured by the architect on the coder's Venice extract (3 km fetch, walkable
+selection with the six fixes, shared nodes only, before any welding): **260 km
+of walkable line in 118 connected pieces.**
+
+**Already complete once the walkable network exists** — nothing to build: 645
+passages under buildings and covered ways (sotoporteghi, 7.4 km), 1,406 bridge
+decks, 1,135 flights of steps, every dead-end calle (`stubs_trimmed` = 0 under
+the conservative preset), and **560 of 614 squares are crossed by lines their
+mappers drew** (S1).
+
+**Still missing, in order of size:**
+
+- **V1 — the islands. The engine deletes a quarter of Venice.** R5.4 keeps only
+  the largest connected piece (`graph.rs:289`): 195 km stays; **65 km (25%) is
+  deleted — Giudecca 21.6 km, Murano 18.4 + 5.5 km, San Giorgio Maggiore, the
+  mainland edge, the Lido's tip.** No weld radius bridges the Giudecca canal, nor
+  should it. In the walkable network, keep EVERY piece with at least 500 m of
+  line; drop only the crumbs, and report pieces kept, pieces dropped and dropped
+  km. Each piece is analysed within itself — on foot Giudecca IS a separate
+  system, and depthmapX treats a disconnected segment map the same way.
+  `analyze.rs` is not touched: a traversal reaches only its own piece already.
+  Prove it: two disjoint grids analysed together == each analysed alone,
+  bitwise, all measures. Legend, atlas footer and Library card say "N separate
+  walkable areas". Vehicular R5.4 unchanged. **Step 1.**
+  *Owner's call, default OFF, not built until he says:* the five gondola
+  traghetti across the Grand Canal (`route=ferry`, named "Traghetto …", found
+  by Overpass — 137 ferry ways within 3 km, the rest vaporetto lines) as
+  walkable links. Vaporetto lines are transit, not space, and stay out.
+- **V2 — 54 small squares and courts with no drawn line** (50 compact — Campiello
+  del Remer, Corte Barbaro, Campo Sant'Isepo…; 4 long and thin), 72 entrances.
+  S2's join-to-centre is enough; no centreline extraction is needed — only 4
+  street-shaped surfaces in all of central Venice lack a line.
+- **V3 — the 83 squares stored as relations** (S3). Whether they hold drawn
+  lines cannot be known until they are downloaded.
+- Behind the existing *Include private roads* switch, as it should be: 15 km of
+  private courts and gated calli.
 
