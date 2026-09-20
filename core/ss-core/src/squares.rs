@@ -63,12 +63,27 @@ fn is_square_relation(r: &RawRelation) -> bool {
     }
 }
 
+/// Step 2b #4: a relation's own id, offset per extra outer ring beyond the
+/// first, so several disjoint outer rings in ONE relation (real OSM data —
+/// an archipelago of paved areas grouped under one multipolygon) each get
+/// their own disjoint synthetic id instead of colliding. `square_spoke_id`
+/// recovers this same offset id from a ring's own (already-offset) id, so
+/// nothing downstream needs to know a relation ever had more than one ring.
+const MULTI_RING_STRIDE: i64 = 10_000_000_000;
+
 /// S3/change H: flatten every multipolygon relation's `outer` members into
-/// one synthetic, closed `RawWay` (`id = -(10^12 + relation id)`,
+/// one synthetic, closed `RawWay` per CLOSED ring found (a relation with
+/// several disjoint outer rings — step 2b #4 — produces several synthetic
+/// ways, ids `-(10^12 + relation_id + ring_index * 10^10)`,
 /// `highway=pedestrian`, `area=yes`), given the node lists of just the
 /// member ways it needs (`way_nodes`, keyed by way id — callers build this
-/// from `needed_member_way_ids`). A relation whose outer members do not
-/// chain into one closed ring is skipped and logged, never guessed at.
+/// from `needed_member_way_ids`). Outer members are chained regardless of
+/// which direction OSM happened to store them in (a piece is reversed
+/// whenever that is what closes the ring). Whatever is left over after
+/// every closable ring has been taken — a dangling chain, an isolated
+/// member sharing no endpoint with anything else — is skipped and logged
+/// with the specifics (how many outer members, how many rings closed, how
+/// many pieces never found a partner), never guessed at.
 pub fn assemble_relations(
     relations: &[RawRelation],
     way_nodes: &HashMap<i64, Vec<i64>>,
@@ -89,69 +104,79 @@ pub fn assemble_relations(
         if outer_members.is_empty() {
             continue; // nothing fetched for this relation yet; not an error
         }
-        match chain_ring(&outer_members) {
-            Some(ring) => {
-                let mut tags = Tags::default();
-                tags.highway = Some("pedestrian".to_string());
-                tags.area = Some("yes".to_string());
-                if let Some(name) = rel.tags.name.clone() {
-                    tags.name = Some(name);
-                }
-                synthetic.push(RawWay { id: -(RELATION_RING_BASE + rel.id), nodes: ring, tags });
+        let (rings, leftover) = chain_rings(&outer_members);
+        for (idx, ring) in rings.iter().enumerate() {
+            let mut tags = Tags::default();
+            tags.highway = Some("pedestrian".to_string());
+            tags.area = Some("yes".to_string());
+            if let Some(name) = rel.tags.name.clone() {
+                tags.name = Some(name);
             }
-            None => {
-                unchainable += 1;
-                log.push(LogRow {
-                    rule_id: "R-AREA".into(),
-                    osm_way_ids: vec![rel.id],
-                    action: "relation_square_unchainable".into(),
-                    detail: format!(
-                        "relation {}'s outer members do not close into one ring",
-                        rel.id
-                    ),
-                    at: None,
-                });
-            }
+            let effective_id = rel.id + idx as i64 * MULTI_RING_STRIDE;
+            synthetic.push(RawWay {
+                id: -(RELATION_RING_BASE + effective_id),
+                nodes: ring.clone(),
+                tags,
+            });
+        }
+        if leftover > 0 {
+            unchainable += 1;
+            log.push(LogRow {
+                rule_id: "R-AREA".into(),
+                osm_way_ids: vec![rel.id],
+                action: "relation_square_unchainable".into(),
+                detail: format!(
+                    "relation {}: {} outer member(s), {} ring(s) closed, {} piece(s) never found a matching endpoint",
+                    rel.id, outer_members.len(), rings.len(), leftover
+                ),
+                at: None,
+            });
         }
     }
     (synthetic, log, unchainable)
 }
 
-/// Chain a relation's outer-member node-id lists into one closed ring by
-/// matching shared endpoints. Most real squares are already one outer way
-/// (returned as-is if already closed); a ring split across two or three
-/// ways at a survey boundary is the only case that needs real chaining.
-/// `None` if the members cannot be joined into a single closed loop.
-fn chain_ring(members: &[&Vec<i64>]) -> Option<Vec<i64>> {
-    if members.is_empty() {
-        return None;
-    }
-    if members.len() == 1 {
-        let m = members[0];
-        return if m.len() >= 4 && m.first() == m.last() { Some(m.clone()) } else { None };
-    }
+/// Chain a relation's outer-member node-id lists into as many closed rings
+/// as they form, reversing a piece whenever that is what its neighbour
+/// needs to close (OSM stores no direction convention for these). Greedy:
+/// starts a ring from an unused piece and keeps extending it from whichever
+/// remaining piece shares its open end, in either orientation, until it
+/// closes or nothing more matches. Correct for the real shapes this sees —
+/// one ring per relation (by far the common case) or a handful of
+/// genuinely disjoint rings (an archipelago) — because pieces belonging to
+/// different physical rings never share an endpoint with each other.
+/// Returns (closed rings found, pieces left over that never closed).
+fn chain_rings(members: &[&Vec<i64>]) -> (Vec<Vec<i64>>, usize) {
     let mut remaining: Vec<Vec<i64>> =
         members.iter().filter(|m| m.len() >= 2).map(|m| (*m).clone()).collect();
-    if remaining.is_empty() {
-        return None;
-    }
-    let mut ring = remaining.remove(0);
-    while !remaining.is_empty() {
-        let tail = *ring.last().unwrap();
-        let pos = remaining
-            .iter()
-            .position(|m| *m.first().unwrap() == tail || *m.last().unwrap() == tail)?;
-        let mut next = remaining.remove(pos);
-        if *next.first().unwrap() != tail {
-            next.reverse();
+    let mut rings = Vec::new();
+    let mut leftover = 0usize;
+    while let Some(start) = remaining.pop() {
+        let mut ring = start;
+        loop {
+            if ring.len() >= 4 && ring.first() == ring.last() {
+                break;
+            }
+            let tail = *ring.last().unwrap();
+            let Some(pos) = remaining
+                .iter()
+                .position(|m| *m.first().unwrap() == tail || *m.last().unwrap() == tail)
+            else {
+                break;
+            };
+            let mut next = remaining.remove(pos);
+            if *next.first().unwrap() != tail {
+                next.reverse();
+            }
+            ring.extend_from_slice(&next[1..]);
         }
-        ring.extend_from_slice(&next[1..]);
+        if ring.len() >= 4 && ring.first() == ring.last() {
+            rings.push(ring);
+        } else {
+            leftover += 1;
+        }
     }
-    if ring.len() >= 4 && ring.first() == ring.last() {
-        Some(ring)
-    } else {
-        None
-    }
+    (rings, leftover)
 }
 
 // ---------------------------------------------------------------------------
@@ -164,6 +189,10 @@ fn chain_ring(members: &[&Vec<i64>]) -> Option<Vec<i64>> {
 pub struct AreaWay {
     pub id: i64,
     pub ring: Vec<i64>,
+    /// The way's (or, for a relation ring, the relation's own) `name` tag —
+    /// carried through only for step 2b #5's census, so a human can look a
+    /// square up on a map afterward. Never read by `process_squares` itself.
+    pub name: Option<String>,
 }
 
 /// Tiny union-find, local to entry grouping (change B) — `clean.rs`'s own
@@ -337,6 +366,146 @@ pub fn process_squares(
     }
     net.rebuild_adj();
     result
+}
+
+/// Step 2b #5: MEASURE ONLY — characterises squares for the owner's own
+/// review (area, compactness, distance to the nearest kept line, zero-
+/// entrance and edge-sharing). Never consulted by `process_squares` itself
+/// and never changes engine behaviour; only a reporting tool reads this.
+/// Call with the `Net` `Net::from_extract`/`from_extract_file` already
+/// returned — squares' own spokes, if any, exist as edges there already,
+/// and are deliberately excluded from the "kept line" distance query below
+/// (a square must never be measured as close to a line that is only its
+/// own synthetic entrance).
+#[derive(Debug, Clone)]
+pub struct SquareCensusRow {
+    pub id: i64,
+    pub name: Option<String>,
+    pub area_m2: f64,
+    pub perimeter_m: f64,
+    /// perimeter^2 / (4*pi*area): 1.0 for a circle, higher the more
+    /// elongated or irregular the ring.
+    pub compactness: f64,
+    pub zero_entries: bool,
+    pub shares_an_edge: bool,
+    /// Metres from the ring's own boundary to the nearest ordinary kept
+    /// line anywhere in the network (0.0 once an entry already shares a
+    /// node with one — true of every non-zero-entrance square).
+    pub dist_to_nearest_kept_line_m: f64,
+    pub centroid: Pt,
+}
+
+pub fn census(
+    net: &Net,
+    node_pos: &HashMap<i64, Pt>,
+    vert_of: &HashMap<i64, usize>,
+    areas: &[AreaWay],
+) -> Vec<SquareCensusRow> {
+    struct R<'a> {
+        id: i64,
+        name: &'a Option<String>,
+        pts: Vec<Pt>,
+        ring_ids: &'a [i64],
+        bbox: (f64, f64, f64, f64),
+    }
+    let rings: Vec<R> = areas
+        .iter()
+        .filter_map(|a| {
+            let pts: Vec<Pt> = a.ring.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+            if pts.len() < 4 {
+                return None;
+            }
+            let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for p in &pts {
+                x0 = x0.min(p.x);
+                y0 = y0.min(p.y);
+                x1 = x1.max(p.x);
+                y1 = y1.max(p.y);
+            }
+            Some(R { id: a.id, name: &a.name, pts, ring_ids: &a.ring, bbox: (x0, y0, x1, y1) })
+        })
+        .collect();
+
+    // "Kept" = an ordinary mapped edge, never a square's own synthetic
+    // spoke (always a single negative way id at this stage — merge_degree2,
+    // the only thing that ever combines several way ids onto one edge,
+    // hasn't run yet on the `Net` this is meant to be called with).
+    let kept_edges: Vec<&crate::graph::Edge> = net
+        .edges
+        .iter()
+        .filter(|e| e.alive && e.way_ids.first().copied().unwrap_or(-1) >= 0)
+        .collect();
+
+    rings
+        .iter()
+        .map(|r| {
+            let perimeter = polyline_len(&r.pts);
+            let area = shoelace_area(&r.pts);
+            let compactness = if area > 1e-6 {
+                (perimeter * perimeter) / (4.0 * std::f64::consts::PI * area)
+            } else {
+                f64::INFINITY
+            };
+            let zero_entries = !r
+                .ring_ids
+                .iter()
+                .take(r.ring_ids.len().saturating_sub(1))
+                .any(|nid| {
+                    vert_of
+                        .get(nid)
+                        .map(|&vi| net.adj.get(vi).map(|a| !a.is_empty()).unwrap_or(false))
+                        .unwrap_or(false)
+                });
+            let shares_an_edge =
+                rings.iter().any(|o| o.id != r.id && rings_share_an_edge(&r.pts, &o.pts));
+            let dist = if zero_entries {
+                let (bx0, by0, bx1, by1) = r.bbox;
+                let pad = 200.0; // generous local search radius, metres
+                kept_edges
+                    .iter()
+                    .filter(|e| {
+                        let (mut ex0, mut ey0, mut ex1, mut ey1) =
+                            (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+                        for p in &e.poly {
+                            ex0 = ex0.min(p.x);
+                            ey0 = ey0.min(p.y);
+                            ex1 = ex1.max(p.x);
+                            ey1 = ey1.max(p.y);
+                        }
+                        !(ex1 < bx0 - pad || ex0 > bx1 + pad || ey1 < by0 - pad || ey0 > by1 + pad)
+                    })
+                    .flat_map(|e| e.poly.windows(2))
+                    .map(|w| {
+                        r.pts.iter().map(|&p| point_seg_dist(p, w[0], w[1])).fold(f64::MAX, f64::min)
+                    })
+                    .fold(f64::MAX, f64::min)
+            } else {
+                0.0
+            };
+            SquareCensusRow {
+                id: r.id,
+                name: r.name.clone(),
+                area_m2: area,
+                perimeter_m: perimeter,
+                compactness,
+                zero_entries,
+                shares_an_edge,
+                dist_to_nearest_kept_line_m: dist,
+                centroid: polygon_centroid(&r.pts),
+            }
+        })
+        .collect()
+}
+
+fn shoelace_area(ring: &[Pt]) -> f64 {
+    let n = ring.len();
+    let mut area = 0.0;
+    let mut j = n - 1;
+    for i in 0..n {
+        area += ring[j].x * ring[i].y - ring[i].x * ring[j].y;
+        j = i;
+    }
+    (area / 2.0).abs()
 }
 
 fn square_spoke_id(area_id: i64) -> i64 {
@@ -568,6 +737,63 @@ mod tests {
         assert_eq!(ring.first(), ring.last(), "chained ring must close: {ring:?}");
         assert_eq!(ring.len(), 5, "1-2-3-4-1: {ring:?}");
         assert_eq!(synthetic[0].id, -(RELATION_RING_BASE + 500));
+    }
+
+    /// Step 2b #4: an outer member stored in the "wrong" direction (both
+    /// pieces happen to start at the same node) is reversed as needed to
+    /// close the ring — chaining must not depend on OSM's storage order.
+    #[test]
+    fn s3_outer_member_stored_in_either_direction_still_closes() {
+        let rel = relation(501, &[20, 21]);
+        // piece 20 runs 1->2->3; piece 21 is stored 1->4->3 (same start
+        // node as piece 20), so closing the ring 1-4-3-2-1 needs it
+        // reversed to 3->4->1 before it can extend piece 20's tail (3).
+        let way_nodes: HashMap<i64, Vec<i64>> =
+            [(20, vec![1, 2, 3]), (21, vec![1, 4, 3])].into_iter().collect();
+        let (synthetic, log, unchainable) = assemble_relations(&[rel], &way_nodes);
+        assert_eq!(unchainable, 0, "log: {log:?}");
+        assert_eq!(synthetic.len(), 1);
+        let ring = &synthetic[0].nodes;
+        assert_eq!(ring.first(), ring.last());
+        assert_eq!(ring.len(), 5, "1-2-3-4-1 or its reverse: {ring:?}");
+        let set: std::collections::HashSet<_> = ring.iter().copied().collect();
+        assert_eq!(set, [1, 2, 3, 4].into_iter().collect());
+    }
+
+    /// Step 2b #4: a valid multipolygon may have several disjoint outer
+    /// rings (an archipelago under one relation) — each closed ring becomes
+    /// its own square, with disjoint ids (`MULTI_RING_STRIDE` apart).
+    #[test]
+    fn s3_relation_with_several_disjoint_outer_rings_makes_one_square_per_ring() {
+        let rel = relation(502, &[30, 31]);
+        // two entirely separate closed rings, sharing no node at all
+        let way_nodes: HashMap<i64, Vec<i64>> =
+            [(30, vec![1, 2, 3, 1]), (31, vec![101, 102, 103, 101])].into_iter().collect();
+        let (synthetic, log, unchainable) = assemble_relations(&[rel], &way_nodes);
+        assert_eq!(unchainable, 0, "every piece closed on its own: {log:?}");
+        assert_eq!(synthetic.len(), 2, "one square per disjoint ring: {synthetic:?}");
+        let ids: std::collections::HashSet<_> = synthetic.iter().map(|w| w.id).collect();
+        assert_eq!(ids.len(), 2, "the two rings must not collide on id: {synthetic:?}");
+        for w in &synthetic {
+            assert!(w.id < 0);
+        }
+    }
+
+    /// Step 2b #4: a relation with one ring that closes and one leftover
+    /// piece that shares no endpoint with anything reports the leftover,
+    /// specifically, alongside still emitting the ring that DID close.
+    #[test]
+    fn s3_partial_relation_emits_the_ring_that_closed_and_logs_the_rest() {
+        let rel = relation(503, &[40, 41]);
+        let way_nodes: HashMap<i64, Vec<i64>> =
+            [(40, vec![1, 2, 3, 1]), (41, vec![999, 998])].into_iter().collect();
+        let (synthetic, log, unchainable) = assemble_relations(&[rel], &way_nodes);
+        assert_eq!(synthetic.len(), 1, "the ring that closed must still be used: {synthetic:?}");
+        assert_eq!(unchainable, 1);
+        assert_eq!(log.len(), 1);
+        assert!(log[0].detail.contains("2 outer member"), "{:?}", log[0]);
+        assert!(log[0].detail.contains("1 ring(s) closed"), "{:?}", log[0]);
+        assert!(log[0].detail.contains("1 piece(s)"), "{:?}", log[0]);
     }
 
     /// Test 10 (byte-identical to a directly-mapped square): the flattened

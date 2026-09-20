@@ -75,6 +75,10 @@ pub struct BuildStats {
     /// `relation_square_unchainable`) — appended onto the main cleaning log
     /// by `run_study_on`, same as every other rule's rows.
     pub square_log: Vec<LogRow>,
+    /// Step 2b #5: MEASURE ONLY — per-square area/compactness/zero-entrance/
+    /// edge-sharing/distance-to-nearest-kept-line, for a reporting tool.
+    /// Never read by `run_study`/`run_study_on`, never a rule.
+    pub square_census: Vec<squares::SquareCensusRow>,
 }
 
 /// V1/V1b result: a piece survives only by clearing BOTH a length floor and
@@ -279,10 +283,21 @@ impl Net {
     pub fn from_extract(ex: &Extract, params: &Params, zone: UtmZone) -> (Net, BuildStats) {
         let node_pos: HashMap<i64, Pt> =
             ex.nodes.iter().map(|n| (n.id, zone.project(n.lat, n.lon))).collect();
-        // S3/change H: flatten every multipolygon relation into one
-        // synthetic ring way, once, here — nothing downstream (Pass 0/1/2,
-        // any fetch tool) ever sees a relation, only the extra RawWay this
-        // produces.
+        // S3/change H, pedestrian only (step 2b #2): a square is a void for
+        // cars, so a vehicular build must never even LOOK at `relations` —
+        // not just skip the resulting Area ways in Pass 2, but skip
+        // assembling them at all, so a malformed relation never produces an
+        // `R-AREA relation_square_unchainable` row in a car study's log.
+        if params.variant != GraphVariant::Pedestrian {
+            return Net::from_ways(node_pos, params, zone, |cb| {
+                for w in &ex.ways {
+                    cb(w);
+                }
+            });
+        }
+        // Flatten every multipolygon relation into synthetic ring ways,
+        // once, here — nothing downstream (Pass 0/1/2, any fetch tool) ever
+        // sees a relation, only the extra RawWays this produces.
         let needed = squares::needed_member_way_ids(&ex.relations);
         let way_nodes: HashMap<i64, Vec<i64>> = if needed.is_empty() {
             HashMap::new()
@@ -321,6 +336,7 @@ impl Net {
     ) -> Result<(Net, BuildStats, crate::model::ExtractMeta), String> {
         use crate::model::stream_extract;
         let mut node_pos: HashMap<i64, Pt> = HashMap::new();
+        let ped = params.variant == GraphVariant::Pedestrian;
         let mut relations: Vec<crate::model::RawRelation> = Vec::new();
         let meta = stream_extract(
             path,
@@ -328,13 +344,20 @@ impl Net {
                 node_pos.insert(n.id, zone.project(n.lat, n.lon));
             },
             |_w| {},
-            |r| relations.push(r),
+            // Step 2b #2: a vehicular build never even collects relations —
+            // not just skips their Area ways later — so a malformed one can
+            // never surface in a car study's log.
+            |r| {
+                if ped {
+                    relations.push(r);
+                }
+            },
         )?;
 
-        // S3/change H: a second, cheap pass collects ONLY the member ways a
-        // candidate square relation actually needs (node-id lists, no
-        // coordinates) — everything else about relation assembly happens
-        // once, right here, before the graph builder ever runs.
+        // S3/change H (pedestrian only): a second, cheap pass collects ONLY
+        // the member ways a candidate square relation actually needs
+        // (node-id lists, no coordinates) — everything else about relation
+        // assembly happens once, right here, before the graph builder runs.
         let needed = squares::needed_member_way_ids(&relations);
         let mut way_nodes: HashMap<i64, Vec<i64>> = HashMap::new();
         if !needed.is_empty() {
@@ -499,7 +522,11 @@ impl Net {
                     for nid in &w.nodes[..w.nodes.len().saturating_sub(1)] {
                         *usage.entry(*nid).or_insert(0) += 1;
                     }
-                    areas.push(squares::AreaWay { id: w.id, ring: w.nodes.clone() });
+                    areas.push(squares::AreaWay {
+                        id: w.id,
+                        ring: w.nodes.clone(),
+                        name: w.tags.name.clone(),
+                    });
                 }
             }
         });
@@ -581,10 +608,15 @@ impl Net {
         // against. Every new pass here is pedestrian-only, so the
         // vehicular proof keeps holding untouched.
         let mut square_log: Vec<LogRow> = Vec::new();
-        let sq = if params.variant == GraphVariant::Pedestrian {
-            squares::process_squares(&mut net, &node_pos, &vert_of, &areas, &mut square_log)
+        let (sq, square_census) = if params.variant == GraphVariant::Pedestrian {
+            let sq = squares::process_squares(&mut net, &node_pos, &vert_of, &areas, &mut square_log);
+            // Step 2b #5: MEASURE ONLY — a reporting tool's own read of the
+            // same entries/geometry process_squares just computed; nothing
+            // here feeds back into the network or the log above.
+            let census = squares::census(&net, &node_pos, &vert_of, &areas);
+            (sq, census)
         } else {
-            squares::SquaresResult::default()
+            (squares::SquaresResult::default(), Vec::new())
         };
 
         // Smaller components are NOT dropped here: endpoint healing (R6.4c)
@@ -607,6 +639,7 @@ impl Net {
             square_entries_unjoined: sq.entries_unjoined,
             relations_unchainable: 0,
             square_log,
+            square_census,
         };
         (net, stats)
     }

@@ -133,7 +133,7 @@ void main() {
         '$docs/regions/$regionId/${_testCellName(cellLa, cellLo)}.json.gz');
 
     void writeCell(String regionId, Map<String, dynamic> content) {
-      final d = Directory('$docs/regions/$regionId')..createSync(recursive: true);
+      Directory('$docs/regions/$regionId').createSync(recursive: true);
       cellFile(regionId).writeAsBytesSync(
           gzip.encode(utf8.encode(jsonEncode(content))));
     }
