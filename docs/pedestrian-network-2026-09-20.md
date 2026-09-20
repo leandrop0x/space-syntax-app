@@ -274,10 +274,13 @@ mappers drew** (S1).
   Prove it: two disjoint grids analysed together == each analysed alone,
   bitwise, all measures. Legend, atlas footer and Library card say "N separate
   walkable areas". Vehicular R5.4 unchanged. **Step 1.**
-  *Owner's call, default OFF, not built until he says:* the five gondola
-  traghetti across the Grand Canal (`route=ferry`, named "Traghetto …", found
-  by Overpass — 137 ferry ways within 3 km, the rest vaporetto lines) as
-  walkable links. Vaporetto lines are transit, not space, and stay out.
+  **Ferries stay out — owner's ruling, 20 Sep: *"they are not distinctly spatial
+  affordances."*** The five gondola traghetti across the Grand Canal
+  (`route=ferry`, named "Traghetto …"; 137 ferry ways within 3 km, the rest
+  vaporetto lines) are services, not space: no switch, no download, in any
+  city. The rule it sets for every later question of this kind: the walkable
+  network is continuous public space a person can walk; whatever needs a
+  vessel, a fare or a timetable is not part of it.
 - **V2 — 54 small squares and courts with no drawn line** (50 compact — Campiello
   del Remer, Corte Barbaro, Campo Sant'Isepo…; 4 long and thin), 72 entrances.
   S2's join-to-centre is enough; no centreline extraction is needed — only 4
