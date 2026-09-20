@@ -309,3 +309,28 @@ step 1 rather than "at build time" is correct — what that checklist line guard
 against is bumping BEFORE the owner approves, which is no longer the case. It
 was also right to leave historical "build 39" wording (dated log headings, a
 punchlist DONE title) alone rather than rewrite reviewed history.
+
+**P22 (the Mac update notice) reviewed at `6e75f50`, 21 Sep 06:4x — the work holds; two small things raised.**
+Verified here, not taken from the report: gate on the rebuilt tree — 94 engine tests natively and 94 on the Intel
+slice, analyzer clean, app suite **121 passed / 7 skipped, three runs of three** (106/7 before P22); `analyze.rs`
+still **0 lines against the build-38 commit**; Mac embedded engine `x86_64 arm64` with 9/9 symbols on each slice;
+iOS archive 9/9 symbols; `CFBundleVersion` 40 in both; the `mac-latest` tag does **not** exist yet, correctly.
+`mac_update.dart` reads its own `Info.plist`, makes exactly one HTTPS GET to the fixed manifest, is macOS-gated,
+throttled to 24 hours, silent on failure, and **has no code path that downloads or replaces the app** — the only
+file it writes is its own small state file. The coder also caught itself about to justify the new `open` call by
+claiming `export_share.dart` already used one; it checked, found that false, and corrected the summary. It
+reopened the change summary's approval line rather than carrying the earlier approval forward — correct.
+
+**Both binaries genuinely carry what they should.** Checked with `strings` on the compiled Dart, not by timestamp:
+every P22 string is present in the Mac build and absent from the iOS one, which is right — the feature is
+macOS-only and `Platform.isMacOS` folds at AOT compile time, so none of it ships to a phone. *Two yardstick
+errors of mine on the way, both caught before reporting: a `grep -r` that found nothing even in the control case
+(binary files needed `strings`), and an `App.framework/App` "built Sep 18" that was the symlink's own date — the
+real binaries are 06:27:02 and 06:26:59, after the source at 06:23.*
+
+**Raised, neither blocking:** (1) the download URL comes from the remote manifest and is handed straight to
+`Process.run('open', [url])` with no check of scheme or host — the manifest sits on the owner's own repo so the
+realistic threat is small, but a mistyped or hostile value beginning with `-` would be read by `open` as a flag;
+require `https` and the expected host before the button does anything. (2) `sha256` is parsed off the manifest
+and then never shown or used — dead data, when the handoff's own rule is that a Mac build is identified by its
+sha256; show it beside the download so the person can check what they got, or drop the field.
