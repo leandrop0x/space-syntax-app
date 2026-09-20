@@ -624,3 +624,36 @@ marks:
    square is reported, not faked.
 4. Target on Barcelona's 16: at most 2 left void, each explained by name.
 
+## 14. Step 2d reviewed by the architect, 20 Sep (branch `walkable`, `2949dab`) — accepted; the engine work is done
+
+**Holds, verified independently:** engine 94 tests natively and on the Intel
+slice, analyzer clean (my run), app suite 70/7 three times; `analyze.rs`,
+`app/`, `pubspec.yaml` 0 lines this step; vehicular output byte-identical to
+main's on both files with sorted cleaning logs; the walkable network builds
+identically twice, manifest included.
+
+**The coder's count was right and the architect's yardstick was wrong.** The
+inner-circle proxy used in §12–§13 mis-reads long shapes (a spine's pieces have
+their midpoints far from the centroid). Redone with exact point-in-polygon on
+the real rings, in the architect's own code: before S4, **14** of Barcelona's
+20 largest entrance-less squares were voids (not 16); after step 2d **8 are
+through spaces** — Plaça del Poeta Boscà, Pla de Palau, Plaça de Pau Vila, the
+3,797 m² Plaça de Catalunya ring, the Moll de Barcelona and three unnamed —
+and **6 remain void**, exactly the coder's figures. It reported 8 of 14
+against a target of "at most 2 void" rather than loosening a threshold to hit
+the number. Barcelona overall: 477 squares through, 87 void, 47 too small.
+
+**The six, by the engine's own `square_open_failed` reasons:** the Diagonal
+strip and Plaça de Nemesi Ponsati drew and welded, but sit 3.1 and 2.7 km from
+the pin — at the edge of the 3 km TEST download, where the streets they joined
+are themselves cut-off crumbs; an artefact of the test extract, not of the
+rule. Three (16,844 m² beside Plaça de Catalunya, 6,762 and 3,412 m²) hold a
+drawn path that ends more than 2 m inside the kerb and is dropped as a crumb.
+One (6,420 m²) has no kept line within reach. **Known limit, accepted for v1:**
+a square the rule cannot open says so by name and reason in the cleaning log
+and on the cleanup map, where the analyst can link it by hand; follow-up logged
+(a drawn path stranded INSIDE a square should become the star's hub).
+
+**Steps 0–2 are closed.** Next: step 3 (the app), then step 4 (estimator, user
+guide, punchlist, HANDOFF, PDFs), then the change summary for build 40.
+
