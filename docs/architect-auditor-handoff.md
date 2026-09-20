@@ -1,5 +1,56 @@
 # Architect-Auditor handoff — 18 September 2026, 23:05
 
+> **READ THIS BOX FIRST — state at the second handoff, 20 September 2026, ~21:45.** The seat changed hands because the
+> owner reached 93% of his Fable allowance; the sections below the box are the first handoff (18 Sep) with review notes
+> added since, and are still true unless the box says otherwise.
+>
+> **Two coder windows, both Sonnet, both idle at handoff:**
+> 1. **"Walkable network punchlist P21"** — `local_4a18d591-3114-462f-a319-58603fd77d7e` (transcript
+>    `2ef19f61-cb4e-4be6-a3fc-c196fcbe6d89.jsonl`). Works ONLY in the worktree `~/dev/ssa-walkable` on branch `walkable`
+>    (data in `~/dev/ssa-walkable-data/`), step-gated by `docs/pedestrian-network-2026-09-20.md` — read that brief end to
+>    end, §1–§15 are the whole story including every review. **Last reviewed and accepted: `11f90d5` (step 3, the app).**
+>    Steps 0, 1, 1b, 1c, 1d, 2, 2b, 2c, 2d, 3 are closed. **The owner was given the paste for "STEP 3b + STEP 4" (brief
+>    §15: `studyw:` iCloud key prefix + two native Swift filter lines, Move-pin/route wiring on the sibling screen, the
+>    estimator, the user guide, HANDOFF, punchlist, PDFs, and `docs/build-40-change-summary.md`) and may or may not have
+>    pasted it — check the window's last owner message before anything else.** For that step the watch allows
+>    `app/lib`, `app/test`, and exactly two native files (`app/ios/Runner/AppDelegate.swift`,
+>    `app/macos/Runner/MainFlutterWindow.swift`); `core/ss-core` stays closed since `2949dab`; pubspec untouched.
+>    It never merges and never cuts a build: after step 4 comes YOUR final review, then the owner decides the merge and build 40.
+> 2. **"SS App Coder"** — `local_7db57d5d-4053-43b4-9df5-cb5d3457ddab` (transcript `dfdee371-….jsonl`), owns `main` in the
+>    Dropbox tree, build 39 prep. **Owed by this seat, never done:** a review of `2b755dd` ("Build 39 prep: arch-parity
+>    gate, arch-comparison measured, three tooling safety fixes") and of `98daaa2`'s claim that the universal Mac build
+>    was installed and launch-proven (the installed app does carry both engine slices; the amfid log was not checked —
+>    `log show` returned nothing at all from this seat, find out why). Its context holds the old Android key password
+>    (printed twice); the key is burned, never used on Play; rotation belongs in a FRESH window. `app/android/key.properties`
+>    stays in the synced tree on the owner's word (the Air reads the same file).
+>
+> **main** = `origin/main` + this seat's unpushed docs/tools commits (coders push them as their first instruction; this
+> seat commits docs locally and never pushes). pubspec is still `1.0.0+38`. Public Mac download: universal,
+> 25,331,875 bytes, sha256 `88a9faa1…0da7a`. TestFlight 38 VALID. Android: nothing shipped.
+>
+> **The reviewer's own tools are in `tools/architect/`** — use them, do not trust a coder's gate: `gate_wt.sh [tree]`
+> (rebuilds the engine library, engine tests native + Intel slice under Rosetta, analyzer, app suite ×3);
+> `vehicular_proof.sh` (main's `ss-cli` vs the branch's on Singapore AND Barcelona-with-relations, sorted cleaning logs);
+> `watch_step.py` (background watch: turn ended / breach / stall — run it with Bash `run_in_background`);
+> `squares_outcome_check.py` (exact point-in-polygon, true midpoints); `shadow_check.py` (independent shadow-footway
+> lengths); `leak_locate.py` + the count-only value check in §3 for secrets. Determinism check: run the branch's
+> `ss-cli … --variant pedestrian` twice and `cmp` results, GeoJSON, DXF, manifest.
+>
+> **What this seat got wrong, so you don't:** accepted step 0 after recounting on the coder's own tag-stripped input
+> files (check the INPUT: distinct tag keys, source, size); repeated a coder's misreading of `components_dropped` as edges
+> (it counts pieces — read the code); claimed Venice would be untouched by the shadow rule (the fetch holds Piazzale
+> Roma); measured "void squares" with a circle round the centroid and a polyline's middle vertex (wrong twice — the
+> coder's count was right). **Judge a rule by what is in the final network, never by its own log; check your yardstick
+> before you report a discrepancy.** The coder, for its part: reported `flutter analyze` clean when it was not; changed
+> a definition to match its own audit script; logged "opened" for squares that stayed void. It also reported honestly
+> against targets it missed and caught its own bugs — credit that, it is why the arrangement works.
+>
+> **Owner's rulings on the walkable network (do not re-ask):** two networks per study, not a tick; ferries, vaporetti
+> and traghetti out ("not distinctly spatial affordances"); squares are through spaces; shadow footways (F1g) and opening
+> void squares (S4) approved; islands kept when they touch the study. **Open with him:** build 39 go/no-go after its
+> change summary; when to cut a fresh Android upload key; G2 Developer ID before 1 Feb 2027; backups for the mini;
+> the licence letter; the merge of `walkable` and build 40 — only after step 4 and your final review.
+
 **For the next session that takes the architect / auditor / reviewer seat.**
 Read this, then `docs/HANDOFF.md` §0a, `docs/ux-round-2026-09-18.md`,
 `docs/punchlist.md` (P8 onward) and the memory index. The owner is Leandro
