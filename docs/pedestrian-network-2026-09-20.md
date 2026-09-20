@@ -775,3 +775,84 @@ everything consolidates into build 40. Every post-38 commit on `main` is already
 an ancestor of `walkable`, so nothing more has to be merged, but the only
 user-visible app change among them, **M1's live ETA** (`740c841`,
 `device_budget.dart` + `pipeline.dart`), is not in the summary and must be.
+
+## 17. Step 4b, and the FINAL review of the whole `walkable` branch (architect, 20 Sep, `e86daf3`)
+
+**Step 4b did what was asked, and the estimator was tested by outcome, not by
+its own account.** `keptWayStats` now counts real junction-to-junction segments
+in the pass that already sums kept length: a node splits the ways through it
+wherever its raw sub-edge DEGREE, summed over every kept way, is anything but
+2 — which correctly refuses to treat one street drawn as several way objects
+meeting end to end as a junction. The coder's first version split at any node
+two way OBJECTS referenced, ran 50–140% high, and was caught by a test it wrote
+for that exact case before it shipped.
+
+**Measured by this seat**, running the coder's own Dart function over the four
+real extracts and comparing against what the engine actually builds
+(`ss-cli … --variant pedestrian`, whole-extract `network:` count):
+
+| | estimator | engine | error | the old constant would have said |
+|---|---|---|---|---|
+| Venice | 8,751 | 7,009 | **+25%** | 2,505 — **2.8× too few** |
+| Barcelona | 11,574 | 11,027 | **+5%** | |
+| Tokyo | 18,708 | 17,351 | **+8%** | |
+| Singapore | 215,358 | 122,745 | **+76%** | |
+
+Every city now errs HIGH — the safe direction, since an over-warning costs a
+shrug and an under-warning costs a run that cannot finish. Venice's kept length
+comes out at 263 km against the 260 km measured independently in §6, which is
+the check that the length half is right too. Singapore's +76% is Singapore's own
+duplicate-heavy mapping, which the engine's dedup and stub trimming remove and
+this figure does not replicate; the coder reported it plainly rather than
+loosening a tolerance, and both paths now carry their own caveat text (the
+`_diskSegments == null` guard that had hidden the caveat on the map path is
+gone). **The three record fixes are done**: the ship-gate box now says the
+vehicular proof was freshly re-measured (it was — re-run again here at
+`e86daf3`, still identical on both cities), the 21 September dates are corrected
+throughout, and the change summary carries M1's live ETA and the no-build-39
+sweep including the `1.0.0+38 → 1.0.0+40` line.
+
+**One instruction the coder did NOT follow, and was right not to.** It was told
+to make the no-map fallback use the most conservative measured figure, 39
+m/segment. It reported back that the fallback estimates by AREA DENSITY, not by
+length, so converting needs a pedestrian/vehicular kept-km ratio nobody has
+measured — and left the existing density×3 alone rather than invent one. That
+is the correct call and the right way to push back. *One correction to its
+reasoning for the record:* its claim that ×3 "sits above every usable measured
+ratio" holds for Barcelona (2.67×), Tokyo (1.23×) and Singapore (1.19×) but not
+for Venice, whose vehicular network is 13 segments — ×3 is nowhere near it. The
+no-map path is therefore still weak in a historic core; it is a pre-fetch guess,
+it says so in its caveat, and the real count replaces it after Load. Accepted
+for v1, logged here rather than left implicit.
+
+### The final review — the whole branch against `main`
+
+- **Scope:** 67 files. Engine (`osm`, `graph`, `clean`, `geo`, `squares`,
+  `model`, `export`, `lib`), `ss-cli`, `ss-ffi`, the app, 8 new test files,
+  docs and two audit scripts.
+- **`analyze.rs`: not touched by a single commit on the branch**, not merely
+  zero in the final diff — checked with `git log main..origin/walkable --
+  analyze.rs`, empty. Every stored number is computed by the same code as
+  build 38.
+- **Vehicular output byte-identical** to a `ss-cli` built from `main` on 18
+  September, before any of this existed — Singapore and Barcelona-with-
+  relations, results/GeoJSON/DXF/summary identical, sorted cleaning logs
+  identical hash for hash. Re-run at this tip.
+- **Nine exported FFI symbols on both sides** (`main` 9, branch 9), so the
+  existing ship gate's symbol count still applies unchanged.
+- **`pubspec.yaml`, `android/`, `tools/build-*` untouched**; `ios/` and
+  `macos/` changed by exactly one functional line each.
+- **Gate at `e86daf3`:** 94 engine tests natively and 94 on the Intel slice
+  under Rosetta, `flutter analyze` clean, app suite 106 passed / 7 skipped,
+  three runs of three. Pedestrian determinism verified at `3be42cf` and still
+  standing — `core/` did not change in step 4b.
+- **It merges into `main` with no conflicts** (`git merge-tree --write-tree`,
+  clean; nothing in either tree was touched to find out).
+- **Every ticked box in `docs/build-40-change-summary.md` was independently
+  re-measured here**, and the open boxes are the right ones: merge, rebuild the
+  engine libraries, bump to `1.0.0+40`, a real device build, click-through on
+  both networks, and the owner's go-ahead.
+
+**Verdict: the branch is ready to merge, and the change summary is an honest
+account of it.** Both decisions are the owner's. Nothing is built, installed,
+uploaded or published until he approves the summary.
