@@ -387,3 +387,37 @@ street's. Reported in km; on by default; a per-study switch turns it off. Venice
 is untouched by construction (it has no motor streets to shadow). Would be
 step 1c, before squares, with the same proofs.
 
+## 9. Step 1c (F1g, shadow footways) reviewed by the architect, 20 Sep (branch `walkable`, `43fe7aa`) — accepted with one correction
+
+Owner approved F1g the same day. **Holds:** gate green in the worktree (58
+engine tests natively and on the Intel slice, analyzer clean, 67/7 three
+times); `analyze.rs` and `app/` 0 lines; vehicular output byte-identical to
+main's on Singapore. The rule lives in the builder (a pass that indexes motor
+streets before footways are classified), not in `classify()`. **Corroborated
+by the architect's own code** (a separate, cruder implementation with no level
+matching — `shadow_check.py`, scratchpad): engine 1.9 / 24.7 / 31.8 / 2,778 km
+for Venice / Barcelona / Tokyo / Singapore against 2.0 / 26.9 / 33.8 / 2,817.
+
+**The brief was wrong about Venice and the coder was right to say so rather
+than bend the rule:** the 3 km fetch holds Piazzale Roma and the Ponte della
+Libertà — real motor streets — so F1g does fire there (1.9 km, 53 footways).
+
+**The correction — the shadowed street must itself be IN the walkable
+network.** The coder's first version required that, found it "undercounted"
+against the audit script, and switched to a tag-class test (`is_motor_street`
+= the vehicular class list). That makes a footway beside a motorway, a
+`foot=no` trunk, or a bus-only road a "shadow" of a street that is not there
+to stand for it: Piazzale Roma's roadways are `access=no`, so the walkable
+network drops them — and the rule then drops their pavements too, leaving the
+gateway to Venice a void; 6b cannot reconnect what hung off them because
+there is no street to weld to. The justification for F1g is that a street's
+centreline stands for its whole space; where there is no centreline, the
+footway IS the space. Measured by the architect: 0.4 km of Venice's 2.0, 3.9 of
+Barcelona's 26.9, 3.0 of Tokyo's 33.8 and 87 of Singapore's 2,817 km are
+footways whose street is not in the network. **Step 1d:** index only motor-class
+ways that the walkable selection keeps (`classify() == Include` under the
+study's own `include_private_roads`); the audit script takes the same
+definition; expect about 1.6 / 23.0 / 30.7 / 2,730 km. A test: a footway
+beside an `access=no` road is KEPT, and beside the same road without the
+restriction is excluded.
+
