@@ -696,3 +696,82 @@ results file's trailer does not carry it); sidewalk and shadow exclusions show
 as kilometres in the cleaning sheet, not as marks on the map (the engine logs
 no position for them — an `ss-core` follow-up).
 
+
+## 16. Step 3b + step 4 reviewed by the architect, 20 Sep (branch `walkable`, `3be42cf`) — accepted; one thing back before the merge
+
+**Holds, verified independently (not the coder's gate):** only allowed paths
+changed — `app/lib`, `app/test`, the two permitted Swift files and docs;
+`core/ss-core` **0 files** since `2949dab`, `analyze.rs` **0 lines** against
+`main`, `pubspec.yaml` 0 lines; engine **94 tests natively and 94 on the Intel
+slice**, `flutter analyze` clean (my run), app suite **101 passed / 7 skipped,
+three runs of three** (was 89/7). Vehicular byte-identity **re-run by this seat
+rather than inherited**: main's own pre-walkable `ss-cli` (built 18 Sep, before
+any of this existed) against the branch's, on Singapore AND Barcelona-with-
+relations — results CSV, GeoJSON, DXF and summary identical on both, sorted
+cleaning logs identical hash for hash. Pedestrian **determinism**: Venice run
+twice through the branch's `ss-cli`, results/GeoJSON/DXF/summary/manifest all
+identical. Secrets: the old key password's VALUE occurs **0** times in the
+branch's git objects (counted, never displayed).
+
+**The two native lines are exactly what was allowed**, one functional line in
+each file, and the prefix semantics are right: `"studyw:"` does NOT satisfy
+`hasPrefix("study:")`, so a build ≤ 39 never reads a walkable pin. The Dart
+side tests `studyw:` before `study:` and ignores a prefix it does not know
+rather than guessing.
+
+**The `dart format` disclosure is true, and checking it is the point.** The
+coder reported that it accidentally reformatted the whole of
+`results_screen.dart` — a 3,046-line diff for a small change — and flagged it
+rather than letting it pass. Verified by normalising both revisions through the
+same formatter and again ignoring indentation: the real change is **210 content
+lines**, every one of them the described work (the sibling's own
+`onMovePin`/`onPrepareRoute` built from its own `meta.json`, the re-run sheet
+wrapped in a `SingleChildScrollView`, the action bar scrolling, the title `Row`
+becoming a `Wrap`). Nothing numeric, nothing in the results path. The
+disclosure was honest and the diff is what it says it is.
+
+**Sent back as step 4b — the estimator under-predicts exactly the cities this
+whole feature is for.** `device_budget.dart:429` divides kept metres by ONE
+global constant, `_meanSegmentLenPedestrianM = 105.0`, taken as a mean across
+the four measured cities weighted by network size — so Singapore, whose figure
+is 119.5 m/segment, sets it. The coder's own per-city table gives **Venice
+39.0, Barcelona 61.4, Tokyo 53.1**. The estimate is therefore **1.7× to 2.7×
+too FEW segments** in every dense core, and the pre-run cost of Rn goes with
+the square of the count, so the work is understated by roughly 3–7×. Measured
+against the real thing: this seat's own Venice pedestrian run builds **7,009
+segments**, where 105 m/segment over the same map implies about 2,600 — and
+§6's independently measured 260 km of Venice walkable line says the same. Worse,
+this is the `fromMap: true` path, presented to the analyst as a real count from
+his own map with **no caveat attached** (the caveat string is only set on the
+no-map guess), and it feeds the ok / tight / too-big verdict directly
+(`pin_screen.dart:199`). Brief §5 asked for this estimator precisely so a
+historic core could not be started blind; a confident number that is optimistic
+by 2.7× on Venice is worse than the honest guess it replaced.
+
+*The fix, and it is small.* Do not use a constant at all on the map path: the
+estimator already parses every node and way to sum kept length, so in the same
+pass count how many ways use each node and split each kept way at its shared
+nodes — the count of junction-to-junction pieces IS what the engine produces
+(its own Venice log records 3,014 segments that are "not straight", i.e. it
+keeps polylines and does not split at bends, so the two definitions agree).
+Keep a constant only for the no-map fallback, and make it the most conservative
+measured figure (39 m/segment), never the mean: this estimate's failure is
+asymmetric — too big only wastes a warning, too small starts a run that cannot
+finish. Carry a short caveat on the map path too.
+
+**Three smaller things, with it:** the ship-gate list in
+`docs/build-40-change-summary.md` ticks vehicular byte-identity `[x]` although
+the report says plainly it was not re-run this stop and holds "by
+construction" — it is in fact true (this seat re-ran it), but a ticked box must
+mean measured, which is the whole reason the gate exists; `docs/HANDOFF.md`,
+`docs/punchlist.md` and the change summary are dated **2026-09-21** when the
+work was done on the 20th at 22:5x; and the committed `results_screen.dart` is
+still not `dart format`-clean (the formatter changes it again), so the next
+person will get another noisy diff.
+
+**The change summary also has to grow, and that is not the coder's fault.**
+The owner ruled after this step was sent that there will be **no build 39** —
+everything consolidates into build 40. Every post-38 commit on `main` is already
+an ancestor of `walkable`, so nothing more has to be merged, but the only
+user-visible app change among them, **M1's live ETA** (`740c841`,
+`device_budget.dart` + `pipeline.dart`), is not in the summary and must be.
