@@ -1,7 +1,7 @@
 //! ss-cli — desktop front door for the engine: fetch an OSM extract, run a study,
 //! write the outputs. Doubles as the validation harness driver (spec §12).
 
-use ss_core::model::{Extract, RawNode, RawWay};
+use ss_core::model::{Extract, GraphVariant, RawNode, RawWay};
 use ss_core::{export, StudyConfig};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -156,6 +156,16 @@ fn main() {
             if args.contains_key("include-private") {
                 cfg.params.include_private_roads = true;
             }
+            // Step 0 measurement only (docs/pedestrian-network-2026-09-20.md):
+            // run the engine's existing GraphVariant::Pedestrian selection as
+            // it stands today, so the audit reports what the six fixes still
+            // have to change. Not exposed anywhere but this CLI flag.
+            let variant = arg(&args, "variant").unwrap_or_else(|| "vehicular".into());
+            cfg.params.variant = match variant.as_str() {
+                "vehicular" => GraphVariant::Vehicular,
+                "pedestrian" => GraphVariant::Pedestrian,
+                other => panic!("--variant must be 'vehicular' or 'pedestrian', got '{other}'"),
+            };
             // Calibration overrides (spec §0.1: params are the only knobs).
             // Setting a threshold to 0 disables its rule.
             if args.contains_key("merge-twins") {
@@ -238,8 +248,8 @@ fn main() {
                 res.summary.private_excluded_share * 100.0
             );
 
-            export::write_csv(&outdir.join("results_vehicular.csv"), &res.segs, &res.analysis, &res.in_study, "vehicular").unwrap();
-            export::write_geojson(&outdir.join("results_vehicular.geojson"), &res.segs, &res.analysis, &res.in_study, res.zone, "vehicular").unwrap();
+            export::write_csv(&outdir.join(format!("results_{variant}.csv")), &res.segs, &res.analysis, &res.in_study, &variant).unwrap();
+            export::write_geojson(&outdir.join(format!("results_{variant}.geojson")), &res.segs, &res.analysis, &res.in_study, res.zone, &variant).unwrap();
             export::write_summary(&outdir.join("summary_stats.csv"), &res.analysis, &res.in_study).unwrap();
             export::write_cleaning_log(&outdir.join("cleaning_log.csv"), &res.log).unwrap();
             // Segment map as DXF for the depthmapX oracle rig (spec 12.1).
@@ -321,7 +331,7 @@ fn main() {
             );
         }
         _ => {
-            eprintln!("usage:\n  ss-cli fetch --lat L --lon L --radius-m R --out extract.json\n  ss-cli run --extract extract.json --lat L --lon L --study-m S [--radii 400,800,...] [--rn] [--straight] [--include-private] [--render-radius 2000] --out dir");
+            eprintln!("usage:\n  ss-cli fetch --lat L --lon L --radius-m R --out extract.json\n  ss-cli run --extract extract.json --lat L --lon L --study-m S [--radii 400,800,...] [--rn] [--straight] [--include-private] [--variant vehicular|pedestrian] [--render-radius 2000] --out dir");
             std::process::exit(2);
         }
     }
