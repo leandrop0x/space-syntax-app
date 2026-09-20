@@ -79,6 +79,62 @@ void main() {
     test('a manifest with no url is ignored', () {
       expect(parseManifest('{"build": 41}'), isNull);
     });
+
+    test('a manifest with no sha256 still parses, sha256 empty', () {
+      final info = parseManifest(
+          '{"build": 41, "url": "https://example.com/x.dmg", "notes": "n"}');
+      expect(info, isNotNull);
+      expect(info!.sha256, isEmpty);
+    });
+  });
+
+  group('isTrustedDownloadUrl', () {
+    const good =
+        'https://github.com/leandrop0x/ss-extracts/releases/download/mac-41/SpaceSyntaxApp-41.dmg';
+
+    test('a genuine ss-extracts release asset is trusted', () {
+      expect(isTrustedDownloadUrl(good), isTrue);
+    });
+
+    test('http (not https) is not trusted', () {
+      expect(isTrustedDownloadUrl(good.replaceFirst('https', 'http')), isFalse);
+    });
+
+    test('a file:// url is not trusted', () {
+      expect(isTrustedDownloadUrl('file:///etc/passwd'), isFalse);
+    });
+
+    test('a wrong host is not trusted', () {
+      expect(
+          isTrustedDownloadUrl(
+              'https://not-github.com/leandrop0x/ss-extracts/releases/download/mac-41/x.dmg'),
+          isFalse);
+    });
+
+    test('a look-alike host is not trusted', () {
+      expect(
+          isTrustedDownloadUrl(
+              'https://github.com.evil.example/leandrop0x/ss-extracts/x'),
+          isFalse);
+    });
+
+    test('the right host but a different repo is not trusted', () {
+      expect(
+          isTrustedDownloadUrl(
+              'https://github.com/someone-else/other-repo/releases/download/x/y.dmg'),
+          isFalse);
+    });
+
+    test('a leading-dash value is not trusted, before it ever reaches open',
+        () {
+      expect(isTrustedDownloadUrl('-exec'), isFalse);
+      expect(isTrustedDownloadUrl('--reveal'), isFalse);
+    });
+
+    test('garbage that fails to parse as a URL is not trusted, not a crash',
+        () {
+      expect(isTrustedDownloadUrl(''), isFalse);
+    });
   });
 
   group('checkForUpdate', () {

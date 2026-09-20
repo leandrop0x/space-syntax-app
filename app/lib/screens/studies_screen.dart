@@ -1124,14 +1124,14 @@ class _StudiesScreenState extends State<StudiesScreen> {
     );
   }
 
-  /// The top of the Library when a run was cut short (P9): the most recent
-  /// interrupted study, what it got to, and Continue. One tap — no pin
-  /// screen, no typing.
   /// P22: a newer Mac build exists. Never shown on iOS — [_updateInfo] is
   /// only ever set from a macOS-only check.
   Widget _updateBanner() {
     final info = _updateInfo;
     if (info == null) return const SizedBox.shrink();
+    // info.url is remote data reaching Process.run('open', ...) directly —
+    // no button at all beats a best-effort open of something unexpected.
+    final canDownload = isTrustedDownloadUrl(info.url);
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
@@ -1140,48 +1140,64 @@ class _StudiesScreenState extends State<StudiesScreen> {
         border: Border.all(color: _teal),
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Row(children: [
-        const Icon(Icons.system_update, size: 18, color: _teal),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Build ${info.build} is available',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontSize: 13.5, fontWeight: FontWeight.w600, color: _text)),
-            if (info.notes.isNotEmpty)
-              Text(info.notes,
-                  maxLines: 2,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.system_update, size: 18, color: _teal),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Build ${info.build} is available',
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11.5, color: _dim, height: 1.3)),
-          ]),
-        ),
-        const SizedBox(width: 8),
-        TextButton(
-          onPressed: () {
-            skipUpdate(_docs, info.build);
-            setState(() => _updateInfo = null);
-          },
-          child: const Text('Skip this build', style: TextStyle(fontSize: 12.5, color: _dim)),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: _text,
-            foregroundColor: _bg,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+                  style: const TextStyle(
+                      fontSize: 13.5, fontWeight: FontWeight.w600, color: _text)),
+              if (info.notes.isNotEmpty)
+                Text(info.notes,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, color: _dim, height: 1.3)),
+            ]),
           ),
-          onPressed: () async {
-            try {
-              await Process.run('open', [info.url]);
-            } catch (_) {}
-          },
-          child: const Text('Download', style: TextStyle(fontWeight: FontWeight.w600)),
-        ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () {
+              skipUpdate(_docs, info.build);
+              setState(() => _updateInfo = null);
+            },
+            child: const Text('Skip this build', style: TextStyle(fontSize: 12.5, color: _dim)),
+          ),
+          if (canDownload)
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: _text,
+                foregroundColor: _bg,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+              ),
+              onPressed: () async {
+                try {
+                  await Process.run('open', [info.url]);
+                } catch (_) {}
+              },
+              child: const Text('Download', style: TextStyle(fontWeight: FontWeight.w600)),
+            ),
+        ]),
+        // The project's own rule for identifying a Mac build is its sha256,
+        // not its version number — shown so the person can check what they
+        // downloaded against it.
+        if (info.sha256.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 28),
+            child: Text('sha256 ${info.sha256}',
+                style: const TextStyle(
+                    fontSize: 10.5, color: _dim, fontFamily: 'monospace')),
+          ),
       ]),
     );
   }
 
+  /// The top of the Library when a run was cut short (P9): the most recent
+  /// interrupted study, what it got to, and Continue. One tap — no pin
+  /// screen, no typing.
   Widget _continueBanner(List<StudyEntry> studies) {
     final live = studies.where((e) => e.status == StudyStatus.running).toList();
     final stopped = studies.where((e) => e.status == StudyStatus.interrupted).toList()

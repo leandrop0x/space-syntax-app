@@ -9,6 +9,12 @@ day, at your request. Everything under "the walkable network" is unchanged
 from what you already approved; everything about the update notice is new
 since then and needs its own look — see the ship-gate list.
 
+**Revised again the same day**, after independent review of the update
+notice found two gaps before anything could be signed: the Download button
+would have opened whatever URL the manifest said, unchecked, and the
+sha256 the manifest already carries was parsed but never shown. Both are
+fixed below and the whole notice was rebuilt and re-gated a third time.
+
 ## What changes for you
 
 A new choice on the pin screen, beside *Include gated / private roads*:
@@ -63,11 +69,24 @@ the Mac app now tells you when it is out of date (P22, your request today,
 update themselves through TestFlight; the Mac app had no way to do this at
 all until now. On launch, at most once a day, it quietly asks a small file
 on GitHub whether a newer build exists. If one does, the Library screen
-shows a banner: the new build number, a one-line note, a **Download** button
-that opens the download page in your browser, and **Skip this build** if
-you'd rather not be asked again about that particular one (a later build
-still tells you). Offline, or if anything about the check goes wrong, it
-says nothing at all — this must never look like an error or get in your way.
+shows a banner: the new build number, a one-line note, its **sha256** in the
+same short monospace form the release notes already use — so you can check
+what you downloaded against it, the project's own rule for identifying a
+Mac build — a **Download** button that opens the download page in your
+browser, and **Skip this build** if you'd rather not be asked again about
+that particular one (a later build still tells you). Offline, or if
+anything about the check goes wrong, it says nothing at all — this must
+never look like an error or get in your way.
+
+**The Download button only ever opens a link to this project's own releases.**
+The manifest is a remote file, and its `url` was originally going to be
+handed straight to the command that opens it — a wrong host, a non-`https`
+link, or a value crafted to be misread as a command flag would all have
+gone through unchecked. It now has to be an `https` link to `github.com`
+under this project's own `ss-extracts` releases before the button appears
+at all; anything else and the rest of the banner still shows (the build
+number, the note, Skip), just with no Download button, silently, the same
+as any other failure this notice is built to shrug off.
 
 **It does not install anything for you, on purpose.** The banner only opens
 the download page; you still drag the app to Applications yourself, exactly
@@ -122,12 +141,13 @@ automatically.
   shipping pipeline (parked since the toolchain work — nothing Android has
   reached a release build yet), so it gets no rebuilt engine library this
   cycle; it simply keeps whatever it already has.
-- **The Mac app and the iOS archive, a second time.** Both were already
-  built once this round before the update notice was added; since that
-  notice lives in shared Dart, both had to be thrown away and rebuilt so it
-  is actually in what ships. The engine library itself did not need
-  rebuilding for this — `cargo build` confirmed nothing under `core/`
-  changed, so the same engine binary is embedded in both fresh builds.
+- **The Mac app and the iOS archive, three times over.** Once for the
+  walkable merge, again once the update notice was added, and a third time
+  once independent review found the two gaps fixed above — each time
+  because the change lives in shared Dart, not because the engine changed.
+  The engine library itself never needed rebuilding after the merge —
+  `cargo build` confirmed nothing under `core/` changed on either later
+  round, so the same engine binary is embedded in all three.
 
 ## The ship-gate list
 
@@ -136,9 +156,9 @@ automatically.
 - [x] `pubspec.yaml`: `1.0.0+38` → `1.0.0+40` (there is no build 39; nothing
       is cut at 39) — `95ae2cf`
 - [x] Engine: 94 tests, native and the Intel slice (`--target
-      x86_64-apple-darwin`) — confirmed again after the update notice was
-      added; `cargo build` shows nothing under `core/` changed, so this is
-      the same engine binary both times
+      x86_64-apple-darwin`) — reconfirmed on every later rebuild; `cargo
+      build` shows nothing under `core/` changed since the merge, so this
+      is the same engine binary all three times
 - [x] `git diff` against the build-38 commit itself (not just pre-merge
       `main`) on `core/ss-core/src/analyze.rs`: 0 lines — the strongest form
       of the guarantee: the analysis code shipping in 40 is the code already
@@ -152,27 +172,32 @@ automatically.
       tree — done once for the merge; not repeated for the update notice
       since nothing engine-side changed
 - [x] `flutter analyze`: clean
-- [x] `flutter test`: **121 passed** / 7 pre-existing skips (fixture gaps,
-      unchanged), three runs, no flakes. 15 of the 121 are the update
+- [x] `flutter test`: **130 passed** / 7 pre-existing skips (fixture gaps,
+      unchanged), three runs, no flakes. 24 of the 130 are the update
       notice's own, all offline: reading the app's own build number from a
       real-shaped `Info.plist`; a manifest with a higher / equal / lower
       build than installed; truncated JSON, a mistyped key and a
-      non-numeric `build` all ignored with no crash; no network handled
-      silently; *Skip this build* suppressing only that build and not a
-      later one; the 24-hour throttle.
+      non-numeric `build` all ignored with no crash; a missing `sha256`
+      still parses, just empty; no network handled silently; *Skip this
+      build* suppressing only that build and not a later one; the 24-hour
+      throttle; and, for the two fixes below, a genuine release URL trusted
+      while an `http` link, a `file://` link, a look-alike host, a
+      different repo on the right host, and a value starting with `-` are
+      all rejected with no button and no crash.
 - [x] A real device build (not just typechecked) with the two Swift lines
-      in, and — after the update notice was added — rebuilt a second time
-      with that feature in too: Mac universal dylib `x86_64 arm64`, 9/9
-      symbols on each slice both times, embedded copy also `x86_64 arm64`;
-      iOS archive `CFBundleVersion` 40, ship gate `xcrun dyld_info -exports`
-      = 9/9 named symbols, both times
+      in, rebuilt twice more as the update notice was added and then fixed:
+      Mac universal dylib `x86_64 arm64`, 9/9 symbols on each slice each
+      time, embedded copy also `x86_64 arm64`; iOS archive
+      `CFBundleVersion` 40, ship gate `xcrun dyld_info -exports` = 9/9
+      named symbols, every time. `strings` on the final build confirms the
+      update notice's own text lives in the Mac binary and not the iOS one.
 - [ ] Click-through on a real device, both networks, at least one study per
       platform you ship
 - [ ] **Your review of this revised summary and the go-ahead to cut the
       build.** Your earlier approval was for the walkable-network version of
-      this document; the update notice (P22) was designed and built after
-      that approval, so it has not itself been approved yet — this line was
-      reopened rather than carried over as done.
+      this document; the update notice (P22), and the two fixes to it below,
+      were designed and built after that approval, so none of it has been
+      approved yet — this line stays open until you look at all of it.
 
 ## Known limits, going in with eyes open
 

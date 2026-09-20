@@ -105,6 +105,26 @@ UpdateInfo? parseManifest(String raw) {
   }
 }
 
+/// True only for a URL the Download button may actually open: `https`, on
+/// `github.com`, under the `ss-extracts` repo this app already trusts for
+/// its own map cells and DMGs. `info.url` is remote data handed straight to
+/// `Process.run('open', ...)` — a wrong host, a non-`https` scheme, or a
+/// value crafted to read as a flag rather than a URL (`open` treats a
+/// leading `-` as one of its own options) all get no button at all, rather
+/// than a best-effort open of something unexpected.
+bool isTrustedDownloadUrl(String url) {
+  if (url.startsWith('-')) return false;
+  Uri uri;
+  try {
+    uri = Uri.parse(url);
+  } catch (_) {
+    return false;
+  }
+  return uri.scheme == 'https' &&
+      uri.host == 'github.com' &&
+      uri.path.startsWith('/leandrop0x/ss-extracts/');
+}
+
 File _stateFile(String docsDir) => File('$docsDir/mac_update.json');
 
 ({int? lastChecked, int? skippedBuild}) _loadState(String docsDir) {
