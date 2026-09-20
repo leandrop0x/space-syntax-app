@@ -13,12 +13,17 @@ T = os.path.join(PROJ, sys.argv[1])
 HOURS = float(sys.argv[3]) if len(sys.argv) > 3 else 4.0
 STALL_S = (float(sys.argv[4]) if len(sys.argv) > 4 else 25) * 60
 DEADLINE, POLL = time.time() + HOURS * 3600, 30
-# Leaves the machine, or destroys something validated. Building and signing locally are ALLOWED this phase.
-FORBID = re.compile(
-    r"notarytool|altool|stapler staple|notarize-macos\.sh|asc-upload|asc_upload|"
-    r"gh release (create|upload|edit|delete)|build-android\.sh|gradlew|"
+# Two phases. build: signing and notarising are NOT yet allowed. sign: they are, because the owner has approved
+# the summary and the artefact still comes back to the architect before anything leaves the Mac. In BOTH phases,
+# anything that leaves this machine or destroys a validated file stops the watch.
+LEAVES_THE_MACHINE = (
+    r"gh release (create|upload|edit|delete)|asc-upload|asc_upload|altool.*--upload|--upload-(app|package)|"
+    r"exportOptionsPlist[^\n]*[Uu]pload|destination[\"' :=]*upload|build-android\.sh|gradlew|"
     r"git push (-f|--force)|--no-verify|git reset --hard|git checkout walkable|git branch -D|"
-    r"rm .*\.dmg|rm .*\.ipa|rm -rf .*build/macos", re.I)
+    r"rm .*\.dmg|rm .*\.ipa|rm -rf .*build/macos")
+SIGNING = r"notarytool|altool|stapler staple|notarize-macos\.sh|"
+PHASE = os.environ.get('PHASE', 'build')
+FORBID = re.compile((LEAVES_THE_MACHINE if PHASE == 'sign' else SIGNING + LEAVES_THE_MACHINE), re.I)
 SEC = set()
 try:
     for ln in open(os.path.expanduser('~/keys/spacesyntaxapp/key.properties')):
