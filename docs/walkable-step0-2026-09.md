@@ -27,13 +27,23 @@ to steps 1 and 3:
    `core/ss-core`, outside step 0's allowed diff.
 2. **"km dropped by the largest-component rule" is not something the engine
    can report today.** `keep_largest_component()` (`graph.rs:289`) returns
-   an edge count (`components_dropped`); the km of what it drops is never
-   computed or logged anywhere in the pipeline, unlike every other cleaning
-   rule (twin merges log `twin_length_merged_m`, welds log their gap in
-   metres). Getting an actual km figure would mean summing edge length
-   inside `keep_largest_component` before it drops them — an
-   `core/ss-core` change, out of scope for step 0. Reported below as the
-   edge count that exists today, not a km figure.
+   `ncomp - 1` — a count of PIECES (connected components) dropped, not an
+   edge count — and the km of what it drops is never computed or logged
+   anywhere in the pipeline, unlike every other cleaning rule (twin merges
+   log `twin_length_merged_m`, welds log their gap in metres). Getting an
+   actual km figure would mean summing edge length inside
+   `keep_largest_component` before it drops them — an `core/ss-core`
+   change, out of scope for step 0. Reported below as the piece count that
+   exists today, not a km figure.
+   **Correction, 20 Sep, architect review:** this report first described
+   `components_dropped` as an edge count in the table below and in the
+   sentence above. It is a PIECE count — `graph.rs:289` returns `ncomp - 1`,
+   the number of connected components dropped, however many edges each one
+   held. The per-city numbers themselves are unchanged; only the label was
+   wrong. See `docs/pedestrian-network-2026-09-20.md` §5 for the
+   architect's re-derivation and the one figure it withdrew as a result
+   (an edges-stranded percentage that does not exist under the correct
+   reading).
 
 ---
 
@@ -62,7 +72,7 @@ to steps 1 and 3:
 |---|---|---|
 | segments (network / in study) | 109 / 13 | 7,087 / 4,911 |
 | network km (buffered / in study) | 14.6 / 0.4 | 195.4 / 130.1 |
-| components dropped (**edges**, not km — see note above) | 4 | 79 |
+| pieces dropped (a PIECE count, not km — see note above) | 4 | 79 |
 | junctions induced at induce-r **12 m** (today's default) | 2 | 197 |
 | junctions induced at induce-r **3 m** | 0 | 39 |
 | private excluded | 44.0% | 6.8% |
@@ -157,7 +167,7 @@ unbuilt).
 |---|---|---|
 | segments (network / in study) | 4,398 / 953 | 33,510 / 7,088 |
 | network km (buffered / in study) | 396.6 / 78.3 | 1,100.2 / 220.8 |
-| components dropped (**edges**, not km) | 34 | 125 |
+| pieces dropped (a PIECE count, not km) | 34 | 125 |
 | junctions induced at induce-r **12 m** (today) | 19 | 417 |
 | junctions induced at induce-r **3 m** | 1 | 148 |
 | private excluded | 8.2% | 5.0% |
@@ -238,7 +248,7 @@ lane endings of the three.
 |---|---|---|
 | segments (network / in study) | 13,593 / 2,061 | 26,730 / 5,266 |
 | network km (buffered / in study) | 846.4 / 129.0 | 1,106.4 / 189.5 |
-| components dropped (**edges**, not km) | 22 | 77 |
+| pieces dropped (a PIECE count, not km) | 22 | 77 |
 | junctions induced at induce-r **12 m** (today) | 83 | 361 |
 | junctions induced at induce-r **3 m** | 2 | 94 |
 | private excluded | 0.4% | 0.7% |
@@ -329,7 +339,7 @@ service — omitted here; see `audit/singapore.txt` for the full table.)
 |---|---|---|
 | segments (network / in study) | 74,655 / 1,067 | 194,805 / 2,504 |
 | network km (buffered / in study) | 6,638.1 / 71.0 | 10,017.0 / 123.0 |
-| components dropped (**edges**, not km) | 1,173 | 5,208 |
+| pieces dropped (a PIECE count, not km) | 1,173 | 5,208 |
 | junctions induced at induce-r **12 m** (today) | 329 | 4,672 |
 | junctions induced at induce-r **3 m** | 9 | 851 |
 | private excluded | 14.5% | 12.5% |
