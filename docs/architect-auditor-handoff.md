@@ -9,12 +9,15 @@
 >    `2ef19f61-cb4e-4be6-a3fc-c196fcbe6d89.jsonl`). Works ONLY in the worktree `~/dev/ssa-walkable` on branch `walkable`
 >    (data in `~/dev/ssa-walkable-data/`), step-gated by `docs/pedestrian-network-2026-09-20.md` — read that brief end to
 >    end, §1–§15 are the whole story including every review. **Last reviewed and accepted: `11f90d5` (step 3, the app).**
->    Steps 0, 1, 1b, 1c, 1d, 2, 2b, 2c, 2d, 3 are closed. **The owner was given the paste for "STEP 3b + STEP 4" (brief
->    §15: `studyw:` iCloud key prefix + two native Swift filter lines, Move-pin/route wiring on the sibling screen, the
->    estimator, the user guide, HANDOFF, punchlist, PDFs, and `docs/build-40-change-summary.md`) and may or may not have
->    pasted it — check the window's last owner message before anything else.** For that step the watch allows
->    `app/lib`, `app/test`, and exactly two native files (`app/ios/Runner/AppDelegate.swift`,
->    `app/macos/Runner/MainFlutterWindow.swift`); `core/ss-core` stays closed since `2949dab`; pubspec untouched.
+>    Steps 0, 1, 1b, 1c, 1d, 2, 2b, 2c, 2d, 3 are closed. **The owner pasted "STEP 3b + STEP 4" at 22:05 on 20 Sep and the coder was RUNNING it at handoff** (it had pushed
+>    `main` to `6d35e84` and merged; branch tip `0d0a78b`, work in progress). The step (brief §15): walkable iCloud pins
+>    under a `studyw:` key prefix + the two native Swift filter lines that accept it, Move-pin/route wiring on the
+>    sibling screen, the estimator, the user guide, HANDOFF, punchlist, PDFs, and `docs/build-40-change-summary.md`.
+>    **No watch is armed — arm one first** (from the repo root, Bash `run_in_background`):
+>    `APP_ALLOWED='^app/((lib|test)/[A-Za-z0-9_./-]+|ios/Runner/AppDelegate\.swift|macos/Runner/MainFlutterWindow\.swift)$' FROZEN_PATH=core/ss-core FROZEN_SINCE=2949dab python3 tools/architect/watch_step.py 11f90d5 docs/build-40-change-summary.md 6 none 30`
+>    Then review on STEP_DONE exactly as §2 says, plus: the two Swift lines typechecked not built, a walkable pin
+>    serialises under `studyw:` and a vehicular one under `study:`, the estimator's per-network mean segment lengths
+>    are reported, the user guide says what the brief decided, and the change summary promises nothing unverified.
 >    It never merges and never cuts a build: after step 4 comes YOUR final review, then the owner decides the merge and build 40.
 > 2. **"SS App Coder"** — `local_7db57d5d-4053-43b4-9df5-cb5d3457ddab` (transcript `dfdee371-….jsonl`), owns `main` in the
 >    Dropbox tree, build 39 prep. **Owed by this seat, never done:** a review of `2b755dd` ("Build 39 prep: arch-parity
