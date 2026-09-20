@@ -19,7 +19,9 @@ narrative is lost without these."*
   (`app/lib/overpass.dart:55`, `:148`) — every street, lane, path and stair.
   The pre-built Philippine cells keep every highway way too
   (`ss-extracts/build_cells.py:50`). **Nothing needs re-downloading**, for any
-  region or study already on a device.
+  region or study already on a device — with one exception found later the
+  same day: squares mapped as relations never arrive (§2, S3); they get a
+  small top-up, not a re-download.
 - **The engine throws them away on purpose**, at its first step:
   `core/ss-core/src/osm.rs` `classify()` keeps the vehicular list (`INCLUDE`,
   line 5) — no `pedestrian`, `footway`, `path`, `steps`, `track`. A
@@ -91,19 +93,54 @@ Six selection fixes, **all in the pedestrian branch only**:
    street stopping short of a wide road; in Venice it welds a dead-end calle to
    the fondamenta across a 10 m canal — a bridge that does not exist.
 
-**Squares.** `area=yes` is dropped before anything else (`osm.rs:44`). Lanes
-that end on a campo's edge become dead ends, and the largest-component rule
-then deletes whatever they were holding on. **Measure first (step 0); if the
-stranded share exceeds 1% in any of the four cities, bridge them in the same
-build:** for each pedestrian area, every ring node shared with a kept line is
-an *entry*; join each entry to the polygon's interior point (centroid, or the
-ring node nearest it when the centroid falls outside). k segments per square,
-deterministic (entries sorted by node id), synthetic way id = −(area's id),
-logged as rule `R-AREA`, drawn distinctly in the cleanup stage, editable like
-any other segment. The builder streams ways in two passes — the ring must be
-counted in pass 1 and the star emitted in pass 2. *The star is a modelling
-choice the owner may overrule (entry-to-entry sight lines are the alternative);
-ask before building the alternative, not before building this.*
+**Squares are through spaces — owner's ruling, 20 Sep** (*"plazas and squares
+should have their paths kept - trafalgar square appears as a void but in
+reality it is an important through space"*). Not conditional on step 0.
+
+*What the map holds* (audited in the London cell on the mini, 110 m around
+Trafalgar Square): the vehicular network keeps 1,423 m of road around the
+square and nothing else — the void he saw. Discarded with the rest: **17
+`highway=pedestrian` lines named "Trafalgar Square" (684 m) and 49 footways
+(950 m) that mappers drew ACROSS it, and 15 flights of steps** — 20 of them pass
+within 45 m of the centre. Also there: 8 pedestrian area polygons, and 2,072 m
+of separately drawn sidewalk against 1,423 m of street (fix 1 is not optional).
+Asked of OpenStreetMap directly: Venice's historic centre has **586 squares
+drawn as plain areas and 81 as multipolygon relations**; Barcelona's core 285
+and 84; Shibuya–Shinjuku 289 and 102. **The relations are not downloaded** —
+the query is `way[highway]`, and a relation's outer ring carries no highway tag.
+They are the big squares with fountains and monuments in them.
+
+Three rules, walkable network only (for cars a square IS a void, correctly):
+
+- **S1 — keep every path drawn across a square.** The walkable selection
+  already does; nothing to add. Trafalgar Square needs no invention at all.
+- **S2 — where a square's entrances are not joined by drawn paths, join them.**
+  `area=yes` is dropped before anything else today (`osm.rs:44`), so lanes that
+  end on a campo's edge become dead ends and the largest-component rule deletes
+  what they were holding. For each pedestrian area: an *entry* is a ring node
+  shared with a kept line outside it; an *interior line* is a kept line with a
+  node inside the polygon or running between two ring nodes. An entry touched
+  by an interior line is served — leave it alone. Each unserved entry gets ONE
+  synthetic segment: to the nearest node of the interior lines, or, when the
+  square has no interior line at all, to the polygon's interior point
+  (centroid, or the ring node nearest it when the centroid falls outside) — a
+  star. Never a line where a mapped path already serves. Deterministic (entries
+  sorted by node id), synthetic way id = −(area's id), logged as rule `R-AREA`,
+  drawn distinctly in the cleanup stage, editable like any other segment. The
+  builder streams ways in two passes — count the ring in pass 1, emit in pass 2.
+  *The star is a modelling choice the owner may overrule (entrance-to-entrance
+  sight lines are the alternative); ask before building the alternative, not
+  before building this.*
+- **S3 — download the squares that are relations.** Query becomes
+  `(way[highway];relation[highway=pedestrian][type=multipolygon];);(._;>;);out body;`
+  and the FETCH step flattens each relation's outer ring into a closed way
+  tagged `highway=pedestrian`, `area=yes`, id = −(relation id), so the engine's
+  extract format does not change. `ss-extracts/build_cells.py` likewise.
+  Regions already on a device get a **top-up, not a re-download**: one small
+  query per region for the relations alone, merged into its cells; the manifest
+  records `squares: 1` so the app knows which regions have them, and the Regions
+  card offers *Update squares*. A walkable study over a region without them
+  says so on the pin screen rather than silently missing San Marco.
 
 **Study identity.** Vehicular ids do not change (transfer, iCloud pins and
 every study on every device stay valid). A walkable study's id is
@@ -129,7 +166,9 @@ time goes with the square of that; the size verdict must say so before the run.
 ## 3. Done means
 
 Venice, Barcelona's Ciutat Vella and a Tokyo ward each run as a walkable
-study whose map shows the lanes, stairs and bridges; squares connect; no
+study whose map shows the lanes, stairs and bridges; Trafalgar Square, a
+Venetian campo and Plaça Reial read as through spaces, by their drawn paths
+where mappers drew them; no
 phantom canal crossings among the induced welds (owner eyeballs the 20
 longest); the same pin holds both studies side by side; every screen, atlas
 page and export says which network it is.
@@ -148,7 +187,7 @@ confirm the depthmapX match holds on this kind of network.
    Tokyo ward with `ss-cli fetch`; per city report km by class (the Singapore
    table), stranded km in pedestrian mode with and without the six fixes,
    induced welds at 12 m vs 3 m, segment count vs vehicular. Show the owner.
-1. Engine selection + tags + tests (1 day). 2. Squares, if step 0 says so
-(1 day). 3. App plumbing, id suffix, re-run entry, tests (1.5 days).
+1. Engine selection + tags + tests (1 day). 2. Squares S2 + S3, with the
+region top-up (2 days). 3. App plumbing, id suffix, re-run entry, tests (1.5 days).
 4. Estimator factor, user guide ("Which network?"), punchlist, HANDOFF, PDFs
 (half a day). Then a change summary for build 40.
