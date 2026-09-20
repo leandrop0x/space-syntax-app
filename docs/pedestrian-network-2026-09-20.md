@@ -339,3 +339,51 @@ and will fall. *The app is not affected — it stores Overpass's raw JSON.*
    count — yes, now, as `tools/parallel-footway-audit.py` (not engine code): it
    is the number that says how many untagged sidewalks fix 1 cannot see.
 
+## 8. Step 1b reviewed by the architect, 20 Sep (branch `walkable`, `b426dab`) — accepted
+
+**The inputs first, this time:** the re-fetched files carry 171 (Venice), 354
+(Barcelona) and 260 (Tokyo) distinct tag keys, with their `footway=` subtypes
+(Barcelona 6,017 sidewalks and 4,781 crossings; Tokyo 1,471 and 1,367; Venice
+44 and 33); the 13-tag files are kept beside them. Then: every figure in the
+corrected reports recounted from the run outputs and matched; gate green in
+the worktree (54 engine tests natively and on the Intel slice, analyzer clean,
+67/7 three times); `analyze.rs` and `app/` 0 lines; vehicular output
+byte-identical to main's on Singapore (results, GeoJSON, DXF, summary; sorted
+cleaning log identical; manifest gains 7 fields, changes none).
+
+| walkable, study 1,200 m, weld 3 m | in-study segments | drawn sidewalks + crossings excluded | paths reconnected (6b) | pieces kept / outside the study |
+|---|---|---|---|---|
+| Venice | 4,771 (vehicular: 13) | 3.7 km | 11 | 2 / 12 (59 km — Murano, the mainland, the Lido) |
+| Barcelona, Ciutat Vella | 2,936 (953) | 521 km | 1,498 | 2 / 6 |
+| Tokyo, Shibuya | 2,905 (2,061) | 211 km | 461 | 2 / 2 |
+| Singapore | 2,091 (1,067) | 605 km | 2,015 | 1 / 252 (2,760 km — Johor, Batam) |
+
+Barcelona's walkable count fell from 7,088 to 2,936 and Tokyo's from 5,266 to
+2,905 once the rules could see the sidewalks: the first measurement had been
+counting three lines per street. **V1b's consequence, to say in the guide:** an
+island wholly outside the study circle is left out — it cannot change a study
+number; a study large enough to reach it includes it.
+
+**New finding — the sidewalks nobody tagged** (`tools/parallel-footway-audit.py`:
+a kept footway with no subtype that runs within 15 m of a MOTOR street for more
+than 70% of its own length):
+
+| | km | share of the kept plain footways |
+|---|---|---|
+| Venice | 2.6 | 5.9% |
+| Barcelona | 27.9 | 18.6% |
+| Tokyo | 41.0 | 32.8% |
+| Singapore | 2,887 | **63.9%** |
+
+Where mappers draw sidewalks as plain footways — most of Asia — the tag rule
+leaves the network tripled along most streets. "Count it and show the number"
+(fix 1's known limit) is honest and not enough. **Proposed, owner to rule — F1g,
+shadow footways:** in the walkable network a plain footway that shadows a motor
+street by that same test IS that street's sidewalk, tagged or not — a street's
+centreline stands for its whole space, pavements included. Excluded exactly as
+fix 1 excludes tagged ones, with 6b reconnecting what hung off them. Exempt:
+anything on a bridge or in a tunnel, steps, and ways with `layer` ≠ the
+street's. Reported in km; on by default; a per-study switch turns it off. Venice
+is untouched by construction (it has no motor streets to shadow). Would be
+step 1c, before squares, with the same proofs.
+

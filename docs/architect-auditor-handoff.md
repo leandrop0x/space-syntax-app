@@ -123,7 +123,7 @@ already in hand.
 `local_4a18d591-3114-462f-a319-58603fd77d7e` ("Walkable network punchlist P21", Sonnet) works ONLY in the
 worktree `~/dev/ssa-walkable` on branch `walkable` (data in `~/dev/ssa-walkable-data/`), step-gated by
 `docs/pedestrian-network-2026-09-20.md`; it never merges — the architect reviews, the owner approves.
-**Last reviewed: `0fef481` (step 1: code accepted, measurements sent back — `ss-cli fetch` strips tags to the
+**Last reviewed: `b426dab` (step 1b, accepted — inputs checked first this time; brief §8; open: owner's ruling on F1g, shadow footways). Before that `0fef481` (step 1: code accepted, measurements sent back — `ss-cli fetch` strips tags to the
 engine's 13, so three of four cities were measured blind; brief §7). Before that `952fe4f` (step 0) — accepted,
 and wrongly so on one point: the recount used the coder's own stripped files. LESSON: when re-deriving a coder's
 numbers, check the INPUT too (distinct tag keys, size, source), not only that the same script gives the same table.** Its report matched the disk on every number checked
