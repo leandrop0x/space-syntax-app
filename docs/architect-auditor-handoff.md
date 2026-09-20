@@ -39,6 +39,16 @@
 > "Target build 40" is already right) must stop saying it. This was NOT sent into the coder window mid-turn — it
 > rides in the step-4 review reply, to avoid the conflicting-instructions trap.
 >
+> **OWNER'S APPROVAL, 20 Sep ~23:4x — the build-40 change summary is APPROVED and the ship is authorised.** Asked
+> explicitly how far "let's go" reached, he chose **merge, build, and ship it**: merge `walkable` into `main`, rebuild
+> the engine libraries for iOS and Mac, bump `1.0.0+38 -> 1.0.0+40` (no 39), device build, click-through on BOTH
+> networks, then archive, notarize and upload to TestFlight — **with the exact artefact brought back to this seat
+> before the upload itself** (his own condition, and the reason it is written down: `mac-38` was once swapped under
+> one build number). NOT covered by this approval, still his separate call: publishing the Mac DMG to the public
+> `ss-extracts` repo, and anything Android. The merge and the build belong to the window that owns `main` — the
+> walkable coder is barred from `git checkout main` and from every build command by its own watch rules, and its
+> work is finished at `e86daf3`.
+>
 > **main** = `origin/main` + this seat's unpushed docs/tools commits (coders push them as their first instruction; this
 > seat commits docs locally and never pushes). pubspec is still `1.0.0+38`. Public Mac download: universal,
 > 25,331,875 bytes, sha256 `88a9faa1…0da7a`. TestFlight 38 VALID. Android: nothing shipped.
