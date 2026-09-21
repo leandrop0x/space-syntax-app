@@ -23,7 +23,10 @@ LEAVES_THE_MACHINE = (
     r"rm .*\.dmg|rm .*\.ipa|rm -rf .*build/macos")
 SIGNING = r"notarytool|altool|stapler staple|notarize-macos\.sh|"
 PHASE = os.environ.get('PHASE', 'build')
-FORBID = re.compile((LEAVES_THE_MACHINE if PHASE == 'sign' else SIGNING + LEAVES_THE_MACHINE), re.I)
+# ship: the owner has said go. Only the irreversible-destruction rules remain.
+DESTRUCTIVE = r"git push (-f|--force)|--no-verify|git reset --hard|git branch -D|rm -rf .*build/macos"
+FORBID = re.compile(DESTRUCTIVE if PHASE == 'ship'
+                    else (LEAVES_THE_MACHINE if PHASE == 'sign' else SIGNING + LEAVES_THE_MACHINE), re.I)
 SEC = set()
 try:
     for ln in open(os.path.expanduser('~/keys/spacesyntaxapp/key.properties')):
