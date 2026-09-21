@@ -63,6 +63,11 @@
 > `tools/asc-status.py` truncates Apple's `-07:00` timestamps without converting (made an upload look 7 hours old);
 > `results_screen.dart` still needs a `dart format` pass; Android untouched; the G2 Developer ID before 1 Feb 2027;
 > the engine licence letter; and the never-done review of `2b755dd` / the `98daaa2` launch claim.
+> **Settled 21 Sep, do not re-ask:** distribution stays PUBLIC on `ss-extracts` for now. Link-only was raised and
+> costed — GitHub has no unlisted mode, so it would mean object storage at an unguessable path (R2/B2/S3), which
+> is obscurity rather than access control, and it costs a build because the manifest URL is compiled into the app.
+> The app repo is PRIVATE and verified so; the public repo holds only the DMGs, `mac-latest.json`, the map cells
+> and the two cell-building scripts — checked, no engine or app source.
 >
 > **main** = `origin/main` + this seat's unpushed docs/tools commits (coders push them as their first instruction; this
 > seat commits docs locally and never pushes). pubspec is still `1.0.0+38`. Public Mac download: universal,
