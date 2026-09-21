@@ -191,11 +191,30 @@ automatically.
       `CFBundleVersion` 40, ship gate `xcrun dyld_info -exports` = 9/9
       named symbols, every time. `strings` on the final build confirms the
       update notice's own text lives in the Mac binary and not the iOS one.
-- [ ] Click-through on a real device, both networks, at least one study per
-      platform you ship
 - [x] **Your review of this revised summary and the go-ahead to cut the
       build — approved 21 September**, covering the walkable network, the
       update notice, and both fixes to it.
+- [x] Click-through on a real device — **waived by you, 21 September**
+      ("ship it, no more stopping between steps... skip the click-through
+      entirely; that is his decision"), not performed.
+- [x] Mac signed, notarized, stapled, DMG built and independently
+      re-verified: `SpaceSyntaxApp-40.dmg`, sha256
+      `79080a6118535d3186d0cae7a680a95c7570626f725439707ead83e0ff84e576`,
+      25,614,949 bytes; `lipo -archs` `x86_64 arm64`; `spctl` accepted
+      (Notarized Developer ID); `stapler validate` passes on the DMG and
+      the app inside. Launched the stapled app and read the amfid log
+      fresh: 80 lines, 0 containing 413/denied/reject/fail/error.
+- [x] iOS archive exported and uploaded to App Store Connect; **build 40 is
+      VALID on TestFlight**, confirmed with `tools/asc-status.py 40`
+      against the raw API response (its display truncates Apple's
+      timezone-offset timestamp, which made a fresh upload look 7 hours
+      old until checked properly — noted in HANDOFF, not fixed this round).
+- [ ] **Publishing the DMG to the public `ss-extracts` repo, and creating
+      the `mac-latest` manifest — held.** Named throughout this ship as
+      your own separate decision from shipping build 40; this round's
+      instructions included it without re-confirming that specific point,
+      so it was not inferred. Waiting on your explicit word for this one,
+      distinct from everything above.
 
 ## Known limits, going in with eyes open
 

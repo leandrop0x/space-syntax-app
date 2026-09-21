@@ -12,6 +12,60 @@ tests on real devices quickly, sends screenshots.
 
 ## 0a. CURRENT STATE — end of 2026-08-23 (read this first)
 
+> **Jump to 2026-09-21 below for build 40** — the walkable network and the
+> Mac update notice, both on TestFlight now. This box is left as it was;
+> see the dated entry, not this line, for what is actually current.
+
+### 2026-09-21 — BUILD 40 shipped: walkable network + Mac update notice, TestFlight VALID, Mac DMG built and NOT YET published
+
+Merged `walkable` into `main` (`a40fdac`); `analyze.rs` is 0 lines against
+the build-38 commit itself, not just pre-merge `main` — the analysis code
+shipping in 40 is the code already on TestFlight. Added the Mac
+update-notice the same day, owner-requested mid-ship ("i want the mac app
+to update automatically"): a fixed manifest the app checks once a day,
+macOS only, silent on any failure, no Sparkle, no new package. Independent
+review found two gaps before signing — the Download URL was unvalidated
+remote data reaching `Process.run('open', ...)` directly, and the
+manifest's own `sha256` was parsed but never shown — both fixed. See
+`docs/mac-auto-update-2026-09-21.md` and `docs/build-40-change-summary.md`
+for the full account.
+
+Ship gate, every rebuild (four, over the course of this ship — merge, +P22,
++its two fixes, +notarizing): engine 94 native + 94 Intel; `flutter
+analyze` clean; `flutter test` 130 passed / 7 pre-existing skips, three
+runs, no flakes; Mac universal dylib (`x86_64 arm64`), 9/9 symbols per
+slice and in the iOS archive.
+
+**iOS: build 40 uploaded and VALID on TestFlight.** Confirmed with
+`tools/asc-status.py 40`. One wrinkle worth recording: Apple's own
+`uploadedDate` came back as `2026-09-20T17:32:43-07:00` (Pacific time, with
+an explicit offset) but `asc-status.py` truncates the string for display
+and silently drops the offset, printing it as if it were a bare timestamp —
+made a fresh upload look 7 hours older than it was until checked against
+the raw API response. Converted properly, it lines up with the actual
+upload to within a minute. The tool's display is worth a small fix; not
+done this round, flagged here instead.
+
+**Mac: signed, notarized, stapled, DMG built, independently verified.**
+`app/build/macos/SpaceSyntaxApp-40.dmg`, sha256
+`79080a6118535d3186d0cae7a680a95c7570626f725439707ead83e0ff84e576`,
+25,614,949 bytes. `lipo -archs`: `x86_64 arm64`. `spctl -a -t open
+--context context:primary-signature -vv`: accepted, Notarized Developer
+ID. `xcrun stapler validate` passes on both the DMG and the app inside.
+Launched the stapled app and read the amfid log fresh (`log show
+--predicate 'process == "amfid"' --last 5m`): 80 lines, 0 containing
+413/denied/reject/fail/error, process stayed up — the check `codesign`,
+`notarytool` and `spctl` cannot do on their own (see §3 lesson on `-413`).
+
+**NOT done, on purpose: publishing this DMG to the public `ss-extracts`
+repo, and creating the `mac-latest` manifest.** Both were named repeatedly,
+from the very start of this ship, as the owner's own separate decision
+from shipping build 40 — not something "ship it" alone covers. This
+round's instructions included the publish step without re-confirming that
+specific point, so it was held rather than inferred; asked the owner to
+confirm it explicitly. The device click-through was also skipped this
+round — the owner's own explicit call, not an oversight.
+
 **Build 25 is VALID on TestFlight** (uploaded 2026-08-23, ship gate 9/9, owner
 approved the change summary). Invite: https://testflight.apple.com/join/PHDjM1YS
 
