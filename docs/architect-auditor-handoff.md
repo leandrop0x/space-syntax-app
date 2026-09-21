@@ -49,6 +49,21 @@
 > walkable coder is barred from `git checkout main` and from every build command by its own watch rules, and its
 > work is finished at `e86daf3`.
 >
+> **BUILD 40 SHIPPED, 21 September 2026 — this supersedes every build/distribution line below.** TestFlight **40
+> VALID**. Public Mac download is **`mac-40`**: `SpaceSyntaxApp-40.dmg`, **25,614,949 bytes**, sha256
+> **`79080a6118535d3186d0cae7a680a95c7570626f725439707ead83e0ff84e576`** — this seat verified that exact file before
+> publication (stapled on the DMG and on the app inside, `spctl` Notarized Developer ID, `lipo` `x86_64 arm64`,
+> 9 symbols per slice, `CFBundleVersion` 40, amfid clean on a real launch) and confirmed after publication that
+> GitHub's own digest equals it. **`mac-latest`** carries `mac-latest.json` whose sha256 equals the published
+> asset's digest and whose url points at it, so **from build 41 on the Mac app announces its own updates** (P22).
+> The five map-cell tags are intact. `analyze.rs` is **0 lines against the build-38 commit**, so build 40's numbers
+> are build 38's numbers; vehicular output was proved byte-identical against a pre-walkable `ss-cli` at every step.
+> **The owner waived the device click-through explicitly** — recorded as his decision, not an oversight; he is
+> testing in the field this week instead. **Open, none of it blocking:** iOS/Mac click-through in real use;
+> `tools/asc-status.py` truncates Apple's `-07:00` timestamps without converting (made an upload look 7 hours old);
+> `results_screen.dart` still needs a `dart format` pass; Android untouched; the G2 Developer ID before 1 Feb 2027;
+> the engine licence letter; and the never-done review of `2b755dd` / the `98daaa2` launch claim.
+>
 > **main** = `origin/main` + this seat's unpushed docs/tools commits (coders push them as their first instruction; this
 > seat commits docs locally and never pushes). pubspec is still `1.0.0+38`. Public Mac download: universal,
 > 25,331,875 bytes, sha256 `88a9faa1…0da7a`. TestFlight 38 VALID. Android: nothing shipped.
