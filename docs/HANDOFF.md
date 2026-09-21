@@ -57,14 +57,25 @@ Launched the stapled app and read the amfid log fresh (`log show
 413/denied/reject/fail/error, process stayed up — the check `codesign`,
 `notarytool` and `spctl` cannot do on their own (see §3 lesson on `-413`).
 
-**NOT done, on purpose: publishing this DMG to the public `ss-extracts`
-repo, and creating the `mac-latest` manifest.** Both were named repeatedly,
-from the very start of this ship, as the owner's own separate decision
-from shipping build 40 — not something "ship it" alone covers. This
-round's instructions included the publish step without re-confirming that
-specific point, so it was held rather than inferred; asked the owner to
-confirm it explicitly. The device click-through was also skipped this
-round — the owner's own explicit call, not an oversight.
+**Publishing the DMG and the manifest were held for a separate, explicit
+confirmation** — both were named repeatedly, from the very start of this
+ship, as the owner's own decision distinct from shipping build 40, and one
+round's instructions listed the publish step without re-confirming that
+specific point. The owner then confirmed it explicitly, independently
+re-quoting the DMG's own sha256 and size back rather than just saying go.
+**Published**, same day: DMG at
+https://github.com/leandrop0x/ss-extracts/releases/tag/mac-40 (live
+asset's digest and size checked with `gh release view mac-40 --json
+assets` against the numbers above — match, not asserted); manifest at
+https://github.com/leandrop0x/ss-extracts/releases/tag/mac-latest,
+`mac-latest.json` built from that same verified digest and fetched back
+from the real URL end-to-end to confirm it. The
+`extracts-b5`/`-b10`/`-b15`/`extracts`/`extracts-overture` tags were
+checked untouched before and after. One slip caught: creating the
+`mac-latest` release took over GitHub's "Latest" badge from `mac-40` on
+the releases page (cosmetic — the app reads fixed tags, not that flag) —
+reset with `gh release edit mac-40 --latest`. The device click-through was
+skipped this round — the owner's own explicit call, not an oversight.
 
 **Build 25 is VALID on TestFlight** (uploaded 2026-08-23, ship gate 9/9, owner
 approved the change summary). Invite: https://testflight.apple.com/join/PHDjM1YS

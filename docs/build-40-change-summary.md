@@ -209,12 +209,21 @@ automatically.
       against the raw API response (its display truncates Apple's
       timezone-offset timestamp, which made a fresh upload look 7 hours
       old until checked properly — noted in HANDOFF, not fixed this round).
-- [ ] **Publishing the DMG to the public `ss-extracts` repo, and creating
-      the `mac-latest` manifest — held.** Named throughout this ship as
-      your own separate decision from shipping build 40; this round's
-      instructions included it without re-confirming that specific point,
-      so it was not inferred. Waiting on your explicit word for this one,
-      distinct from everything above.
+- [x] **Published, on your explicit separate confirmation.** DMG:
+      https://github.com/leandrop0x/ss-extracts/releases/tag/mac-40 —
+      `gh release view mac-40 --json assets` confirms the live asset's own
+      digest (`79080a6118535d3186d0cae7a680a95c7570626f725439707ead83e0ff84e576`)
+      and size (25,614,949 bytes) match what was verified above, not just
+      asserted. The `extracts-b5`/`-b10`/`-b15`/`extracts`/`extracts-overture`
+      tags are untouched — checked before and after. Manifest:
+      https://github.com/leandrop0x/ss-extracts/releases/tag/mac-latest,
+      `mac-latest.json` built from that same verified digest and fetched
+      back end-to-end from the real URL the app uses, byte-identical to
+      what was published. One cosmetic slip caught and fixed: creating the
+      `mac-latest` release took over GitHub's own "Latest" badge from
+      `mac-40` on the releases page (no effect on the app, which reads
+      fixed tags, but confusing for a person browsing there) — reset with
+      `gh release edit mac-40 --latest`.
 
 ## Known limits, going in with eyes open
 
@@ -258,12 +267,12 @@ automatically.
   want a true one-click, silent install later, Sparkle is still the
   standard answer; it stays on the punchlist as a later option, not
   something this build attempts a lighter version of.
-- **Publishing gains one step.** After the DMG for whichever build is next
-  is up, `mac-latest.json` needs uploading to the fixed `mac-latest` tag on
-  `ss-extracts`, with a `sha256` that equals the published asset's own
-  digest — checked with `gh release view --json assets`, the same rule the
-  handoff already uses for every other published asset, not asserted.
-  Nobody sees a banner until that step happens.
+- **Publishing gains one step, done for the first time with this build.**
+  `mac-latest.json` is now live, uploaded after the DMG with a `sha256`
+  checked against the published asset's own digest rather than asserted
+  (see the ship-gate line above). The same step applies to every build
+  after this one: nobody sees a banner until the next `mac-latest.json`
+  points past whatever they already have.
 
 Full technical detail: `docs/pedestrian-network-2026-09-20.md` (engine),
 `docs/walkable-step3-2026-09.md` and `docs/walkable-step3b-and-4-2026-09.md`
