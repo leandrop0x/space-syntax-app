@@ -635,3 +635,94 @@ are put to him before its implementation step is written.
 **Next — step 4b, docs only:** the design amended with the four corrections and
 these rulings; the punchlist. The build-41 change summary waits until build
 41's scope is final.
+
+## Review — step 4b (architect, 24 Sep, `round41` at `a472a21`) — ACCEPTED
+
+Docs only (the design and the punchlist; nothing outside `docs/` since `31021b1`).
+The four corrections and the four rulings are in, in the review's own terms: the
+seed locks at 30 intersections so the ladder nests; "longer than the region"
+is the greatest network distance in the clipped network; `studyb:` is the
+fourth prefix; the moat explanation and the per-km figures in §4.2 and §4.4,
+credited. P27 is marked accepted, implementation round 42.
+
+## OWNER'S RULINGS, 24 Sep — the onboarding tutorial (P29) goes into build 41
+
+*"Yes to all"* — to the three choices in
+`docs/onboarding-tutorial-design-2026-09-24.md` §5 (the fourth, NAIN, was
+settled by P31):
+1. **The architect drafts the card text from the papers; the owner rewrites or
+   approves every card.** Draft: `docs/onboarding-cards-draft.md` (to come, on
+   `main`). No card ships unapproved.
+2. **Bundled samples: Barcelona's Ciutat Vella and Intramuros**, walkable,
+   study 800 m, R400 + R800.
+3. **The deformed wheel is an optional card**, off the default path.
+
+## Step 5 — the onboarding tutorial (P29), for build 41
+
+**The spec is the design study** (`docs/onboarding-tutorial-design-2026-09-24.md`
+§3–4); this section settles what it left open. App work only.
+
+1. **Cards are data** — `app/assets/onboarding/cards.json`: per card an id,
+   title, body, source line, the control it points at (a named anchor on the
+   results screen), what the screen shows (measure and radius; depth from the
+   guessed street; satellite strength; the "high in both" highlight), the
+   question, and `optional`. If the architect's draft is on `main` when you
+   start, use it; otherwise the design's §3 table. Either way every card carries
+   `"approved": false` until the owner has approved it — the app ignores the
+   field; the change summary reports it.
+2. **Entry.** It replaces today's one-screen onboarding on first run (that
+   screen's words become the first card), is re-openable from Credits
+   (*Tutorial*), and is never shown again once finished or skipped — the
+   existing `Documents/onboarded` flag, so people who already have it are not
+   interrupted.
+3. **Location.** One plain sentence before the system prompt, the policy's own
+   words (the coordinate stays on the device; the map around it is downloaded,
+   as for any study), then `currentLatLon()`. Granted: a normal **walkable pin
+   study at that spot — study 800 m, R400 + R800, no Rn** — through the normal
+   pipeline, the real download and progress screens; card 1 is taught while the
+   map comes in. Declined, failed, or no network: the **sample chooser**, saying
+   why. The privacy policy (`docs/play/privacy-policy.md`) describes location
+   only for the location *button*: add the tutorial to that sentence. Do not
+   publish it.
+4. **Samples.** Two finished walkable studies, bundled as transfer zips
+   (`app/assets/samples/`) and installed with `transfer.dart`'s import — the
+   code AirDrop already uses — the first time the tutorial needs one. **Made by
+   the app's own pipeline code, headless** (a tool test or script, never the
+   GUI), from fixed extracts, never the owner's app folder: Intramuros at the
+   owner's study pin 14.5908, 120.9762 from the published Manila cells
+   (`~/Dropbox/LRP48GBMiniWorking/ss-extracts/cells`, the app's own input for
+   the Philippines); Ciutat Vella at Plaça de Sant Jaume, about 41.3826, 2.1771
+   (confirm by the street names around it) from
+   `~/dev/ssa-walkable-data/barcelona.json`, which covers the 1.6 km reach.
+   Engine at this branch, so NAIN is (NC + 2)^1.2 / TD and stamped;
+   OpenStreetMap's ODbL credit travels in the zip and shows on screen. The
+   generator stays in the repo so a sample can be rebuilt. **Report each zip's
+   size; if either is over 3 MB, stop and report before bundling.**
+   **A sample never overwrites a study the analyst has** (an Intramuros walkable
+   study at that pin is plausible for this owner): choose how a sample's id
+   avoids that, and say how it syncs — not to iCloud unless it is kept.
+5. **The guided layer** sits on the real results screen, phone and wide
+   layouts both, pointing at the real controls: Next, Back, *Skip tutorial* on
+   every card. Card 1's tapped street is remembered and marked on cards 2 and
+   4. Card 6 switches NACH and NAIN over the satellite at the existing strength
+   control — **no side-by-side view**. Card 7's "high in both" is the segments
+   in the **top class of both NACH R400 and NAIN R400 by the legend's own
+   quantile code** (`AtlasData`) — the one new drawing, tutorial-only. The
+   deformed wheel sits after the last card as *One more idea*. At the end:
+   *Keep this study* / *Delete it* / *Drop your own pin*.
+6. **Tests:** every card's anchor exists in both layouts (390×844 and
+   1600×1000); next / back / skip; finishing sets the flag and it does not come
+   back; re-open from Credits; location declined → sample chooser; fetch
+   failure → sample, with the reason; the guessed street survives to card 4;
+   "high in both" equals `AtlasData`'s top classes; no overflow at 390×844 with
+   text scale 1.3 (step 1's lesson); a sample import never overwrites an
+   existing study; nothing reads the owner's app folder.
+
+**Rules:** `core/` 0 files (`analyze.rs` keeps only `nain()`); no native
+changes (geolocator is already in); `pubspec.yaml` gains only its assets
+entries — version NOT bumped; nothing built, installed or published; no GUI;
+gate: analyzer clean, app suite three times. Report in
+`docs/round41-step5.md`: the sample sizes, the bytes the app grows by, and
+anything you could not verify without a device (the location prompt itself).
+Then step 5b swaps in the owner-approved text; then the build-41 change
+summary.

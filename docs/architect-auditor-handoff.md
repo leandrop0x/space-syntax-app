@@ -8,9 +8,11 @@
 > hunks in `nain()` and its test). **Step 4 — the P27 boundary DESIGN DOCUMENT — ACCEPTED 24 Sep** (`docs/boundary-design-2026-09.md`; four
 > corrections and four owner decisions at the brief's end; the reviewer's no-triangulation yardstick and tracing
 > scripts are in `tools/architect/percolation/`). **The owner answered all four ("yes" — recorded at the brief's end). Next: step 4b** (the design amended
-> with the corrections and his rulings, the punchlist — docs only). **He then asked for the onboarding tutorial (P29)
-> in build 41** — its three §5 choices are with him; its implementation step is written after he answers, and the
-> build-41 change summary is finished after that. Then: the owner's decisions on the P29 onboarding design
+> with the corrections and his rulings, the punchlist — docs only). **Step 4b ACCEPTED (`a472a21`).** **The onboarding
+> tutorial (P29) is IN build 41** — the owner said yes to all three §5 choices (architect drafts the cards, owner
+> approves each; samples Ciutat Vella + Intramuros; deformed wheel optional). **Next: step 5, the tutorial** (brief's
+> end), then 5b (the approved card text), then the build-41 change summary. **Owed by this seat:** the card drafts,
+> `docs/onboarding-cards-draft.md`, from the papers in the course mirror — read, not recalled. Then: the owner's decisions on the P29 onboarding design
 > (`docs/onboarding-tutorial-design-2026-09-24.md` §5), the build-41 change summary (the coder has a draft on the
 > branch), merge, build 41 — nothing built or published without his approval of that summary.
 >
