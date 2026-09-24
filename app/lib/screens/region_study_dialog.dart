@@ -147,6 +147,23 @@ class _RegionStudyDialogState extends State<RegionStudyDialog> {
               key: const ValueKey('region-estimate'),
               style: const TextStyle(color: _text, fontSize: 12.5, height: 1.4),
             ),
+            const SizedBox(height: 10),
+            // Step 3b: the estimate above is the analysis. Before it, a whole
+            // region's network is cleaned on one core, and on a large region
+            // that is most of the run — measured on the owner's Paris region
+            // (about 220,000 streets): about 11 minutes of cleaning on the
+            // Mac mini, then about a minute of analysis. One large region is
+            // too little to fit a formula to (cleaning grows much faster
+            // than the street count), so this says so plainly instead.
+            const Text(
+              'Before the analysis, the whole region\'s network is cleaned, and '
+              'that is not in the estimate above. On a large region it is most '
+              'of the run: the Paris region (about 220,000 streets) took about '
+              '11 minutes to clean on a Mac, then about a minute to analyse. '
+              'A phone takes longer.',
+              key: ValueKey('region-cleaning-note'),
+              style: TextStyle(color: Color(0xFFE8A28A), fontSize: 12.5, height: 1.4),
+            ),
             if (widget.alreadyStudied) ...[
               const SizedBox(height: 10),
               const Text(

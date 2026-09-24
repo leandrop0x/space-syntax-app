@@ -101,9 +101,16 @@ header line.)
 Python assembly give the same counts. Run:
 
 ```
-ss-cli run --extract paris_region.json --lat 48.875 --lon 2.3 --radii 400,800,1200,2000 \
-  --variant pedestrian --region-box 48.75,2.15,49.0,2.45 --out region_runN
+ss-cli run --extract paris_region.json --lat 48.875 --lon 2.3 --study-m 0 \
+  --radii 400,800,1200,2000 --variant pedestrian --region-box 48.75,2.15,49.0,2.45 \
+  --out region_runN
 ```
+
+*(Corrected in step 3b. This is the command as it was actually run; the
+first version of this report left out `--study-m 0`, and without it the step-3
+`ss-cli` panicked. Since step 3b, `--study-m` defaults to the largest radius
+when `--region-box` is given, so it may be left out. A region's in-study test
+never reads it.)*
 
 **Result.** 219,101 segments, of which 165,582 are in study; the rest are in
 the 2 km band, faded. Run twice:
