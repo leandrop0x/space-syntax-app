@@ -774,3 +774,28 @@ way out. Its Library card gets *Keep this study* / *Delete it*.
 **Not verifiable without a device, for the change summary:** the location
 prompt, the hand-over from the progress screen to the tutorial, satellite tiles
 on card 6, phone timing.
+
+## Review — step 6 (architect, 25 Sep, `round41` at `67e7b84`) — ACCEPTED; the change summary goes to the owner
+
+Gated on the exact commit in a separate checkout: engine 194 tests native +
+Intel, analyzer clean, app suite **249 passed / 7 skipped, three runs of
+three**. Nothing frozen touched (`core/`, native, `app/assets`, `pubspec.yaml`
+0 files since step 5).
+
+**The held tutorial study:** its Library card is marked *TUTORIAL — NOT KEPT*;
+the long-press menu offers *Keep this study* (lifts the hold, so it syncs like
+any study) and *Delete it*, which refuses any study the tutorial did not make.
+The menu now scrolls (it overflowed a 390 × 844 phone by 18 px with the two
+extra rows). Two tests.
+
+**`docs/build-41-change-summary.md`, read against every review above:** the
+NAIN figures (32% / 9.6% / 4.7% / under 2% / none; 77.5% and 98.5% of the top
+tenth), the samples (1,686,323 and 2,670,580 bytes; 0 of 11,950 values changed
+by the cut), the squares (326; 42,056 → 43,070), depthmapX 8 of 8 within
+1e-4, the Paris region's 12 minutes — all as reviewed. Two claims checked in
+the code rather than taken: the atlas and the exports name the NAIN formula;
+the region dialog says before it runs that cleaning is not in its estimate.
+What is not in build 41 and what no device has checked are stated plainly.
+The coder disclosed that it briefly emptied the summary with a bad shell
+command and rewrote it in full before committing; the committed file is
+complete.
