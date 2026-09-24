@@ -150,12 +150,16 @@ class _ResultsScreenState extends State<ResultsScreen>
 
   /// What the faded streets of a region study are: the band along its edge
   /// as wide as its largest radius, where catchments are cut by the edge.
-  String get _regionNote {
+  double get _regionBandM {
     final finite = [
       for (final r in res.radii)
         if (r != 'n') double.parse(r),
     ];
-    final rmax = finite.isEmpty ? 0.0 : finite.reduce(math.max);
+    return finite.isEmpty ? 0.0 : finite.reduce(math.max);
+  }
+
+  String get _regionNote {
+    final rmax = _regionBandM;
     return 'Whole region - streets within ${_distance(rmax)} of its edge are '
         'faded: their catchment is cut by the edge';
   }
@@ -2202,6 +2206,7 @@ class _ResultsScreenState extends State<ResultsScreen>
           pinLat: res.pinLat,
           pinLon: res.pinLon,
           studyM: widget.studyM,
+          regionBandM: isRegion ? _regionBandM : null,
           satOpacity: satOpacity,
           date: today,
           osmDate: (osm == null || osm == 'unknown') ? null : osm,
@@ -2346,6 +2351,7 @@ class _ResultsScreenState extends State<ResultsScreen>
         studyName: name,
         epsg: epsg,
         studyM: widget.studyM,
+        regionBandM: isRegion ? _regionBandM : null,
         measures: choice.measures,
         radii: choice.radii,
         foregroundSection: choice.foreground,
