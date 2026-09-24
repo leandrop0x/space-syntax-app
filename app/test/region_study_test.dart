@@ -726,15 +726,26 @@ void main() {
     });
 
     test('the owner\'s Paris region against the engine (this machine only)', () {
-      const docs =
-          '/Users/lrplocalai/Library/Containers/dev.leandrop0x.foreground/Data/Documents';
-      const paris = (south: 48.75, west: 2.15, north: 49.0, east: 2.45);
-      if (!File('$docs/regions/r_48.87_2.30/region.json').existsSync()) {
-        markTestSkipped('no Paris region on this machine');
+      // A COPY of the owner's Paris region cells, never the app's live
+      // folder: the OS can hold that folder while the app is open, and a
+      // test reading it hung the whole suite (step 3b). Copied once with
+      //   cp -p <app container>/Documents/regions/r_48.87_2.30/{c*.json.gz,region.json} \
+      //     ~/dev/ssa-walkable-data/paris_region/
+      final src = Directory(
+          '${Platform.environment['HOME']}/dev/ssa-walkable-data/paris_region');
+      if (!File('${src.path}/region.json').existsSync()) {
+        markTestSkipped('no copy of the Paris region at ${src.path}');
         return;
       }
+      const paris = (south: 48.75, west: 2.15, north: 49.0, east: 2.45);
+      final docs = Directory('${root.path}/paris_docs');
+      final dest = Directory('${docs.path}/regions/r_48.87_2.30')
+        ..createSync(recursive: true);
+      for (final f in src.listSync().whereType<File>()) {
+        f.copySync('${dest.path}/${f.uri.pathSegments.last}');
+      }
       final e = estimateSegmentsForRegion(
-        docs: docs,
+        docs: docs.path,
         box: paris,
         isPedestrian: true,
         includePrivate: false,
@@ -855,6 +866,12 @@ void main() {
           find.textContaining('within 2 km of the region'),
           findsOneWidget,
         );
+        // step 3b: the cleaning time is said before the run, plainly
+        expect(
+          find.byKey(const ValueKey('region-cleaning-note')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('11 minutes to clean'), findsOneWidget);
         expect(find.textContaining('12'), findsWidgets);
         // drop 2 km: the band narrows to the new largest radius
         await t.tap(find.byKey(const ValueKey('region-radius-2000')));

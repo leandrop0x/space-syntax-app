@@ -3,8 +3,12 @@
 // force-quit (2026-09-05). This builds that same atlas under the chooser's
 // default selection and reports what it costs, so the fix is measured.
 //
-//   ATLAS_STUDY=$HOME/Library/Containers/dev.leandrop0x.foreground/Data/\
-//     Documents/studies/34.0578_-118.2454 flutter test test/atlas_la_test.dart
+//   ATLAS_STUDY=/path/to/a/COPY/of/studies/34.0578_-118.2454 \
+//     flutter test test/atlas_la_test.dart
+//
+// Point it at a copy of the study folder, never the app's live container:
+// the OS can hold that folder while the app is open, and a test reading it
+// hangs (round 41, step 3b).
 
 import 'dart:convert';
 import 'dart:io';
