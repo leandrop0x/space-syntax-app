@@ -623,9 +623,15 @@ proofs, and its usability waits on P30's 12-minute cleaning).
 3. **The design's three defaults stand:** download 10 km vehicular / 5 km
    walkable first; each outline's severed-street count shown in the picker and
    printed on the atlas; seed distance 250 m (locked per correction 1).
-4. **Build 41 ships without the P27 implementation.** P27 is built in round 42;
-   build 41 carries steps 0–3c, with P27 and P29 as designs only.
+4. **Build 41 ships without the P27 implementation.** P27 is built in round 42.
+
+**Same evening, the owner:** *"Can we include 41 with the onboarding tutorial for
+the next build"* — the onboarding tutorial (P29) in build 41. The architect's
+answer: it fits (app work only, no engine number touched); its three open
+choices (`docs/onboarding-tutorial-design-2026-09-24.md` §5 — who writes the
+cards, which samples, the deformed wheel; the fourth, NAIN, is settled by P31)
+are put to him before its implementation step is written.
 
 **Next — step 4b, docs only:** the design amended with the four corrections and
-these rulings; the punchlist; the build-41 change summary brought up to date
-for the owner's approval.
+these rulings; the punchlist. The build-41 change summary waits until build
+41's scope is final.
