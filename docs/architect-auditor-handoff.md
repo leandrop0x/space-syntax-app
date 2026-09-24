@@ -1,3 +1,37 @@
+> **READ THIS BOX FIRST — THIRD HANDOFF, 24 September 2026 ~18:15. It supersedes every box below it.**
+>
+> **Round 41 (target build 41)** — brief `docs/review-round-2026-09-24.md` (the owner's nine testing notes, P23–P31,
+> every review so far at its end). Branch `round41`, worktree `~/dev/ssa-round41`. **Last reviewed and accepted:
+> `da79068` (step 3c).** Accepted so far: step 0 (the owed walkable oracle run — 8/8), 1 (wide layouts P23, quantile
+> legend P25), 2 (search P24, privacy policy text), 3 + 3b (walkable 2 km cap and region studies P26; squares now reach
+> region-built pin studies), 3c (**NAIN = (NC + 2)^1.2 / TD** — owner's ruling P31, the only `analyze.rs` change, two
+> hunks in `nain()` and its test). **Next: step 4 — the P27 boundary DESIGN DOCUMENT, no code** (brief note 9; the
+> architect's percolation scripts and figures are in `tools/architect/percolation/` and `docs/figures/`; set the coder
+> window to HIGH effort for it). Then: the owner's decisions on the P29 onboarding design
+> (`docs/onboarding-tutorial-design-2026-09-24.md` §5), the build-41 change summary (the coder has a draft on the
+> branch), merge, build 41 — nothing built or published without his approval of that summary.
+>
+> **Coder window:** "SS Coder 41" (Opus 5.5, medium), transcript `d804efae-c66b-4209-a95a-3cc6698230af.jsonl`, near
+> the end of its context — the owner is opening a fresh one; its first paste is in the brief's review of step 3c's
+> successor, or write one from this box. **Watch it** with `tools/architect/watch_step.py` and
+> `WORKTREE=~/dev/ssa-round41 BRANCH=round41 CODER_TRANSCRIPT=<new transcript>`. `analyze.rs` now legitimately differs
+> from `main` (the NAIN change): pass its diff hash as the 4th argument (`git diff main -- core/ss-core/src/analyze.rs |
+> shasum | cut -c1-12` — it was `1703d18b8469`) so only a FURTHER change fires. **Your own commits on `main` trip the
+> watch's main-tree guard** — hold them while a watch runs, or re-arm after.
+>
+> **Open with the owner:** a switch to exclude motorways from the vehicular network (Paris Rn is dominated by the
+> Périphérique — brief note 5); where to publish the privacy policy (App Store Connect has no URL); the onboarding
+> decisions (who writes the card text — proposed: architect drafts, owner rewrites; which samples; the deformed wheel);
+> whole-region cleaning speed (P30, 12 min on Paris). **Shelved by him:** results sync across devices.
+>
+> **What bit this seat today, so it doesn't bite you:** `strings` cannot see Swift strings of 15 bytes or fewer (a
+> control string that had been there for weeks came back 0); `stat` on `App.framework/App` gives the symlink's date
+> (use `stat -L`); an entitlement check that counts the key, not its value; a shell loop whose `set -- $c` did not split
+> in zsh; `ss-cli --region-box` needed `--study-m` before 3b; reading the owner's live app container can block on the OS
+> — never let a test or a gate depend on it. Each was caught by its control before it was reported. The course papers
+> are in `~/Dropbox/UCL-SSAC-MOODLE FILE MIRROR/` (the owner made them local on 24 Sep); the 2012 NACH/NAIN paper is at
+> `core.ac.uk/download/16255392.pdf`. My local docs commits on `main` are unpushed — the coder pushes them first.
+>
 # Architect-Auditor handoff — 18 September 2026, 23:05
 
 > **READ THIS BOX FIRST — state at the second handoff, 20 September 2026, ~21:45.** The seat changed hands because the
@@ -68,6 +102,15 @@
 > is obscurity rather than access control, and it costs a build because the manifest URL is compiled into the app.
 > The app repo is PRIVATE and verified so; the public repo holds only the DMGs, `mac-latest.json`, the map cells
 > and the two cell-building scripts — checked, no engine or app source.
+>
+> **ROUND 41 (build 41), from 24 Sep** — brief `docs/review-round-2026-09-24.md` (P23–P28). Coder window **"SS Coder 41"**,
+> Opus 5.5 medium, transcript `d804efae-c66b-4209-a95a-3cc6698230af.jsonl`, worktree `~/dev/ssa-round41`, branch `round41`.
+> **Last reviewed `2d87569` — steps 0 and 1 ACCEPTED** (walkable oracle 8/8, reproduced here on two cases; atlas
+> fingerprint-identical to build 40 on three real studies; cleanup report was unreachable on iPad/Mac in build 40, now
+> fixed). Watch it with `watch_step.py` and `WORKTREE=~/dev/ssa-round41 BRANCH=round41 CODER_TRANSCRIPT=d804efae…`.
+> **RULED 24 Sep: NAIN = (NC + 2)^1.2 / TD** (Hillier & Yang 2012 eq. 3, found on CORE), superseding 21 Aug; the old
+> formulas stay as exported alternatives; `nain()` in analyze.rs is the ONE permitted change (step 3c).
+> OPEN with the owner: a switch to exclude motorways from the vehicular network (Paris Rn finding, brief note 5).
 >
 > **main** = `origin/main` + this seat's unpushed docs/tools commits (coders push them as their first instruction; this
 > seat commits docs locally and never pushes). pubspec is still `1.0.0+38`. Public Mac download: universal,

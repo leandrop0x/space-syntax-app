@@ -127,6 +127,11 @@ cause: `NC^1.2/(TD+2)` (owner's ruling 21 Aug) vs `NC^1.2/TD` differ by a
 negligible amount at Rn's total depths, and depthmapX does not compute NAIN at
 all — it is derived from NC and TD, which the oracle rig has verified.
 
+**UPDATE, same day — the primary source was found** (CORE; Hillier & Yang, JOSS 3(2) Appendix 2, p. 191): NAIN =
+(NC + 2)^1.2 / TD, which is neither of the engine's columns, and at R400 on a walkable study the choice moves 32% of
+segments to another colour class. "Negligible" above holds at Rn only. Decision P31;
+`docs/onboarding-tutorial-design-2026-09-24.md` §6.
+
 **OPEN — the owner to rule:** a switch that excludes motorways and their links
 from the vehicular network (like *Include private roads*). **Not in scope for
 this round until he rules.**
@@ -279,3 +284,246 @@ does not agree, stop and report; that outranks everything else here.
 Each step: commit, push the branch, write a short report in `docs/`, **stop**.
 Report what you did, what you did not do, and every number — and when a number
 misses its target, report the miss rather than moving the target.
+
+---
+
+## Review — steps 0 and 1 (architect, 24 Sep, branch `round41` at `2d87569`) — ACCEPTED
+
+**Step 0, the walkable oracle run (P28) — CLOSED, and it holds.** 8 of 8
+accepted: Venice and Barcelona's core, walkable, R400/800/1200/2000, every
+segment matched by geometry, NC exact, TD and CH within 1e-4 with Spearman 1.0.
+**Re-run independently by this seat** with the pinned oracle (depthmapXcli
+0.9.1, sha256 `070ffa04…`, as HANDOFF records): Barcelona R800 and Venice R2000
+reproduce the coder's figures exactly — 35,334 and 16,902 segments, TD 4.998e-08
+and 6.400e-05, CH 0 and 5.886e-08. Venice's 6.4e-5 is one segment of total depth
+1/256 written to six decimals (0.003906 against 0.00390625 — the arithmetic
+checks). The walkable network now has the depthmapX proof the walkable brief
+required and this seat accepted the branch without.
+
+**Step 1 — verified here, not taken from the report:** gate green (analyzer
+clean; app suite **165 passed / 7 skipped, three runs of three**, was 130/7;
+engine tests unchanged); files touched only `app/lib`, `app/test`,
+`tools/asc-status.py` and docs — `core/`, `pubspec.yaml`, `ios/`, `macos/` 0
+files. **The printed atlas is unchanged from build 40**: the quantile code was
+refactored into one shared function, and the coder's own test proves only
+screen = atlas on the new branch, so this seat fingerprinted `AtlasData`'s
+classes and ranges for every key on three of the owner's real studies in both
+trees — Alabang walkable (34,696 segments × 30 keys), Manila (246,398 × 55),
+Paris (306,084 × 55): identical, class for class and range for range.
+
+**The coder corrected this brief twice, and was right both times.** Pin and
+Pipeline already switched to a wide layout at 700 px on `main`
+(`pin_screen.dart:506`, `pipeline_screen.dart:444`) — the brief listed their
+phone branches' caps as if they were the whole screen. And `results_screen.dart`
+was already `dart format`-clean on `main` (exit 0 in-tree); the brief carried a
+note that went stale when walkable step 4b fixed it. It declined to make an
+empty "formatting" commit rather than invent one.
+
+**A real bug in build 40, found by the coder's tests:** the cleanup report's
+only entrance was tapping the floating legend, and the legend lives only in the
+phone layout (`_buildCompact`, `results_screen.dart:1479` on `main`) — **on iPad
+and Mac the cleanup report has been unreachable.** Fixed: its own control in
+both layouts.
+
+**Sent on with step 2 (small):** the phone Onboarding page overflows by 357 px
+in the test font and the coder ran that one test at 390×1400 instead of 390×844,
+disclosing it. The page is built on Spacers and cannot scroll, so large
+accessibility text on a small phone would overflow for real: make it scroll and
+put the test back to 390×844. And give `tools/oracle-run.sh` a variant argument,
+so the walkable check can be repeated without a hand-edited copy.
+
+## Review — step 2 (architect, 24 Sep, `round41` at `4e1b2de`) — ACCEPTED
+
+**Verified here:** gate green (analyzer clean; **184 passed / 7 skipped, three
+runs of three**; 188 engine tests native + Intel); `core/` and `pubspec.yaml` 0
+files; native changes purely additive (0 lines removed) and the search class
+identical in both `Runner` files; **both Swift files typecheck clean on this
+seat's own run** against the real iOS and macOS SDKs (exit 0, no warnings).
+
+**Privacy, traced in the code rather than taken from the tests:**
+`place_index.dart` has no network code of any kind. Apple's channel is reached
+from exactly one place — the search field's typed-text handler
+(`place_search_field.dart` `_changed`), only after two letters and a 350 ms
+pause — and `resolve` only when the analyst taps an Apple result. What is sent
+is the typed text, the map's centre and a fixed 50 km span. The policy's new
+lines say exactly that: *what you type, together with the area the map is
+showing*. The coder widened the brief's wording to say the map area is sent too,
+because it is — correct, and the more honest sentence. It also fixed a code
+comment that claimed the policy says *"location never leaves the device"*, which
+the policy never said.
+
+**Finding for the owner: the privacy policy is not published anywhere.** App
+Store Connect's app record (read with the stored API key, read-only) has
+`privacyPolicyUrl = null`; the app has only ever gone to TestFlight. No GitHub
+Pages site exists on any of the owner's repositories. Hosting it and entering
+the URL are the owner's decisions, needed before any App Store or Play
+submission.
+
+**Accepted as disclosed:** Apple's live answers are unverified until a build
+(first run: try a query on the Mac, where the sandbox must let MapKit out); one
+intermediate commit fails two tests on its own (the tip passes all).
+
+## Review — step 3 (architect, 24 Sep, `round41` at `7992452`) — the engine work ACCEPTED; four things back as step 3b
+
+**Verified here:** `analyze.rs` 0 lines; engine 84 + 13 tests natively and on
+the Intel slice (194 across both); analyzer clean; **vehicular byte-identity**
+against the pre-walkable reference, Singapore and Barcelona-with-relations,
+identical with sorted cleaning logs; **walkable pin studies unchanged** —
+Venice, this seat's own run of a fresh `main` build against the branch, results,
+GeoJSON, DXF and summary identical; **region mode deterministic** (Barcelona,
+box 41.365–41.400 N × 2.150–2.200 E, run twice, every output identical);
+and **the in-study rule measured independently**: of 11,186 segments, this
+seat's own box-minus-800 m test (true along-length midpoints) agrees on 11,179;
+the 7 others lie within 3 m of the threshold, the precision of this seat's
+flat-earth yardstick against the engine's projection. App suite **207 passed /
+7 skipped, three runs of three**, with one test excluded (below).
+
+**The coder was right about the proof script.** Its reference is the 18
+September pre-walkable build, not current `main`. For vehicular that is the
+stricter reference; for walkable it is the wrong one. The script now says so
+and takes `REF=`; the coder built `main` fresh for the walkable comparison, and
+that is the right method.
+
+**Back as step 3b:**
+1. **A test reads the owner's live app folder and hangs the gate.** *"the
+   owner's Paris region against the engine (this machine only)"* reads
+   `~/Library/Containers/dev.leandrop0x.foreground/…/regions/r_48.87_2.30`. On
+   this seat's runs it blocked for over two minutes, twice, at ~3% CPU; the
+   estimator it calls takes 1.9 s. A plain `ls` of that folder then blocked
+   too — the operating system was holding the folder (a pending privacy prompt
+   or a sync provider; not visible from here). The code is not at fault; the
+   test is: a default-suite test must never depend on the owner's live data.
+   Copy the Paris region's cells once into `~/dev/ssa-walkable-data/` and read
+   them there.
+2. **Fix the dropped squares for pin studies — a build-40 bug, confirmed on
+   `main`.** `cellsToExtractJson` (`regions.dart:393`) writes nodes and ways
+   only; *Update squares* puts relation squares into the cells, so every
+   walkable pin study built from a downloaded region has been missing them.
+   Carry `relations` through `regionCellsForBox` and `cellsToExtractJson`.
+   Changing pin-study results is the point here; vehicular must stay
+   byte-identical (it ignores relations — prove it again).
+3. **The atlas wording for region studies** — no circle; name the band along
+   the box. Pin-study wording unchanged.
+4. **`ss-cli --region-box` without `--study-m` panics**, and the report's
+   reproduction command omits it. Default `study_m` to the largest radius when
+   a box is given.
+
+**Correction to what the owner was told.** A whole-region walkable run is not
+"under a minute" at Paris scale. Singapore's 150,030 segments took 44.5 s, but
+the Paris region's 219,101 took **12 minutes**, almost all of it
+single-threaded cleaning (`heal_endpoints`, `rebuild_adj`) before the analysis
+starts — and `main` takes the same on the same map, so it is the cleaning, not
+region mode. The region dialog's time estimate must include it. Speeding up
+cleaning is engine work under the byte-identity rule and gets its own item
+(P30).
+
+## OWNER'S RULING, 24 Sep — NAIN follows the paper (P31) — step 3c
+
+*"agree lets do it"* — after seeing the formulas compared on his own Alabang
+walkable study. **This supersedes the ruling of 21 August (issue #3).**
+
+**NAIN = (NC + 2)^1.2 / TD** — Hillier & Yang, JOSS 3(2) 2012, Appendix 2,
+equation (3), p. 191: the reciprocal of normalised angular total depth, the +2
+on the node count as the paper's guard against Depthmap's NC = −1. The two
+conventions used until now are **kept as exported alternatives**:
+`NC^1.2/(TD+2)` (QGIS Space Syntax Toolkit and the training platform — the
+app's NAIN up to build 40) and `NC^1.2/TD` (the paper's main text; depthmapX
+`docs/howdoi.md`). NACH is unchanged: equation (2), log(CH+1)/log(TD+3), is
+already exactly what the engine computes.
+
+**Found while scoping it:** the methods spec (§8.2) says exports *"carry both
+columns — NAIN_Rr and NAIN_alt_Rr"*. The code never did — `export.rs` and
+`ss-ffi` write one NAIN only. This step delivers what the spec promised.
+
+**Also found:** every finished study stores `NC_Rr` and `TD_Rr` for every
+segment and radius, so NAIN on existing studies can be **recomputed from what
+is stored**, with no engine re-run.
+
+**Step 3c, for the coder:**
+1. **`analyze.rs` — the one permitted change, by the owner's ruling:** the body
+   of `nain()` and its unit test, nothing else. Define what a segment that
+   reaches nothing gets (TD ≤ 0): read what the engine gives such a segment's
+   NC and TD today and what NAIN it gets, and keep the same *no value* meaning.
+2. **Exports:** `NAIN_Rr` is the paper's formula; add `NAIN_tk_Rr` =
+   NC^1.2/(TD+2) and `NAIN_mt_Rr` = NC^1.2/TD to the CSV and GeoJSON, and
+   `nain_formula` to the manifest. The on-screen map, legend and atlas show NAIN
+   only.
+3. **The proof, restated for a change that is meant to happen:** on Singapore
+   and Barcelona, vehicular and walkable, against a fresh build of `main`:
+   every column other than NAIN **byte-identical**; the new NAIN **equal to
+   (NC + 2)^1.2 / TD applied to main's own NC and TD**; `NAIN_tk` **equal to
+   main's old NAIN**, bit for bit.
+4. **Existing studies:** stamp `nain_formula` in `meta.json`; a study without it
+   was computed with NC^1.2/(TD+2). Recompute its NAIN from its stored NC and TD
+   when it is opened (or on an explicit *Update NAIN — no re-run*), and
+   **measure** how close that comes to a fresh engine run of the same study —
+   stored values may carry less precision than the engine's doubles; report the
+   largest difference rather than assume none. *Add radii* must never merge
+   NAIN values made by two formulas.
+5. **Say which formula** on the legend's footnote, the atlas footer and
+   `REPRODUCE.txt`.
+6. **The oracle rig** applies the declared formula (`oracle-rig.py`); the
+   **methods spec §8.2** is rewritten: the primary source found, this ruling,
+   the dual export now real. The **user guide** names the source.
+7. The **build-41 change summary** says plainly that NAIN maps at short radii
+   change — on the Alabang walkable study, 32% of streets change colour at R400,
+   under 2% at R2000, none at Rn — and that NACH does not.
+
+## Review — step 3b (architect, 24 Sep, `round41` at `db93ff8`) — ACCEPTED
+
+Gated on the exact commit in a separate checkout, because the coder's worktree
+was already mid-way through step 3c: engine 194 tests native + Intel, analyzer
+clean, app suite **214 passed / 7 skipped, three runs of three — no hang**, the
+Paris estimator test included and now reading its copy; vehicular output
+identical to the pre-walkable reference, sorted logs included. No test reads the
+owner's app folder any more (the only remaining matches are mocked channel
+names).
+
+**The squares fix, confirmed and wider than asked:** relations are carried
+through `regionCellsForBox`, `cellsToExtractJson` **and** `fetchMissingCells` —
+a third drop the brief had not named. On a Châtelet walkable study built from
+cells topped up with the app's own `topUpSquares` (a copy, not the owner's
+region): 0 → 326 relation squares reach the map, walkable segments 42,056 →
+43,070; the same maps run vehicular are byte-identical. A map with no squares
+is written exactly as build 40 wrote it. **Existing walkable studies built from
+downloaded regions need a re-run to gain their squares** — for the change
+summary.
+
+**Step 3c's zero-depth rule, checked on real data before review:** `nain()`
+returns no value where total depth is zero. On the owner's studies those
+segments are almost all genuinely isolated (Alabang walkable: 1 at R400; Paris
+vehicular: 195 at R400, 30 at R800, 5 at R1200 — and one, at R400, reaching a
+single other segment at zero depth). The rule is right; how a no-value street
+is drawn is still to check.
+
+## Review — step 3c (architect, 24 Sep, `round41` at `da79068`) — ACCEPTED
+
+Gated on the exact commit in a separate checkout: engine 194 tests native +
+Intel, analyzer clean, app suite **223 passed / 7 skipped, three runs of
+three**. `analyze.rs` differs from `main` only in `nain()`, its doc comment and
+its unit test (two hunks) — the change the owner ruled.
+
+**Reproduced here, not taken from the report** — Barcelona walkable, R400/800,
+a `main`-built `ss-cli` against the branch's: the 17 columns other than NAIN
+identical in every one of 11,027 rows; all 22,052 new NAIN values equal
+(NC + 2)^1.2 / TD applied to **main's** NC and TD (TD snapped to its exact
+1/256 step); the 2 zero-depth cells left blank; `NAIN_tk` equal, as exported
+text, to main's NAIN in every cell. The coder's four-case proof (Singapore and
+Barcelona, vehicular and walkable) and its oracle runs with the declared
+formula stand with it.
+
+**The brief's premise was wrong and the coder caught it.** It said to keep the
+existing "no value" meaning for a segment that reaches nothing; build 40 had
+none — such a segment got NC^1.2/2 (0.5 for an isolated one). The coder
+stopped and asked the owner, who chose **no value** (NaN; empty in CSV, null in
+GeoJSON, left out of the legend's ranges). Credit it: that is the rule working.
+
+**Existing studies update exactly.** Engine TD is always a whole number of 1/256
+steps, so a stored six-decimal TD snaps back to the exact value; on four studies
+the updated NAIN equals a fresh run bit for bit (without the snap it would have
+been up to 7.1e-6 relative). No engine re-run, no network, idempotent; Add radii
+updates first and never mixes formulas.
+
+**Carried forward, not blocking:** a no-value street is still drawn in the
+lowest colour, which reads as "least integrated" rather than "not measured" —
+worth a neutral grey later.
