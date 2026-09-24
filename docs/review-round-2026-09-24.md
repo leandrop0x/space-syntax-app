@@ -468,3 +468,30 @@ is stored**, with no engine re-run.
 7. The **build-41 change summary** says plainly that NAIN maps at short radii
    change — on the Alabang walkable study, 32% of streets change colour at R400,
    under 2% at R2000, none at Rn — and that NACH does not.
+
+## Review — step 3b (architect, 24 Sep, `round41` at `db93ff8`) — ACCEPTED
+
+Gated on the exact commit in a separate checkout, because the coder's worktree
+was already mid-way through step 3c: engine 194 tests native + Intel, analyzer
+clean, app suite **214 passed / 7 skipped, three runs of three — no hang**, the
+Paris estimator test included and now reading its copy; vehicular output
+identical to the pre-walkable reference, sorted logs included. No test reads the
+owner's app folder any more (the only remaining matches are mocked channel
+names).
+
+**The squares fix, confirmed and wider than asked:** relations are carried
+through `regionCellsForBox`, `cellsToExtractJson` **and** `fetchMissingCells` —
+a third drop the brief had not named. On a Châtelet walkable study built from
+cells topped up with the app's own `topUpSquares` (a copy, not the owner's
+region): 0 → 326 relation squares reach the map, walkable segments 42,056 →
+43,070; the same maps run vehicular are byte-identical. A map with no squares
+is written exactly as build 40 wrote it. **Existing walkable studies built from
+downloaded regions need a re-run to gain their squares** — for the change
+summary.
+
+**Step 3c's zero-depth rule, checked on real data before review:** `nain()`
+returns no value where total depth is zero. On the owner's studies those
+segments are almost all genuinely isolated (Alabang walkable: 1 at R400; Paris
+vehicular: 195 at R400, 30 at R800, 5 at R1200 — and one, at R400, reaching a
+single other segment at zero depth). The rule is right; how a no-value street
+is drawn is still to check.
