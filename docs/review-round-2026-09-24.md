@@ -844,3 +844,10 @@ the app at exec.
 **Open with the owner:** the device check (Credits → Tutorial, on a phone and
 on the Mac, the location prompt and the hand-over); publishing the Mac DMG
 and `mac-latest.json`; the privacy policy's home; the motorway switch; P30.
+
+**OWNER'S APPROVAL, 25 Sep — publish the Mac build:** *"Publish the Mac also"*.
+Covers: release `mac-41` on `leandrop0x/ss-extracts` with the verified
+`SpaceSyntaxApp-41.dmg` (sha256 `ea6291e8…1e43`), then `mac-latest.json` on
+`mac-latest` pointing at it — which makes every build-40 Mac announce build
+41. Order: the DMG first, its GitHub digest checked equal to the verified
+file, only then the manifest. `mac-40`, `mac-38` and the map-cell tags stay.
