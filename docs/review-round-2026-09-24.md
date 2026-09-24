@@ -669,7 +669,12 @@ settled by P31):
    question, and `optional`. If the architect's draft is on `main` when you
    start, use it; otherwise the design's §3 table. Either way every card carries
    `"approved": false` until the owner has approved it — the app ignores the
-   field; the change summary reports it.
+   field; the change summary reports it. **Update, 24 Sep ~19:30 — the owner
+   approved the architect's drafts provisionally, all cards** (*"Approved
+   provisionally"* — *"For all"*): use `docs/onboarding-cards-draft.md` as
+   written, every card `"approved": "provisional"`; its three open choices stay
+   as drafted (dual city out, NACH shop levels out, no *Social Logic of Space*
+   credit). Step 5b is only needed if he rewrites a card.
 2. **Entry.** It replaces today's one-screen onboarding on first run (that
    screen's words become the first card), is re-openable from Credits
    (*Tutorial*), and is never shown again once finished or skipped — the

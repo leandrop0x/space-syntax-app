@@ -11,8 +11,8 @@
 > with the corrections and his rulings, the punchlist — docs only). **Step 4b ACCEPTED (`a472a21`).** **The onboarding
 > tutorial (P29) is IN build 41** — the owner said yes to all three §5 choices (architect drafts the cards, owner
 > approves each; samples Ciutat Vella + Intramuros; deformed wheel optional). **Next: step 5, the tutorial** (brief's
-> end), then 5b (the approved card text), then the build-41 change summary. **Owed by this seat:** the card drafts,
-> `docs/onboarding-cards-draft.md`, from the papers in the course mirror — read, not recalled. Then: the owner's decisions on the P29 onboarding design
+> end), then 5b (the approved card text), then the build-41 change summary. The card drafts (`docs/onboarding-cards-draft.md`, every
+> claim with its page) were **approved provisionally by the owner, all cards** — step 5 builds with them. Then: the owner's decisions on the P29 onboarding design
 > (`docs/onboarding-tutorial-design-2026-09-24.md` §5), the build-41 change summary (the coder has a draft on the
 > branch), merge, build 41 — nothing built or published without his approval of that summary.
 >

@@ -1,4 +1,8 @@
-# Tutorial cards — DRAFT for the owner, 24 September 2026
+# Tutorial cards — APPROVED PROVISIONALLY by the owner, 24 September 2026
+
+> **Owner, 24 Sep ~19:30:** *"Approved provisionally"* — *"For all"*. Every card below ships in build 41 as
+> written, marked provisional; he may rewrite any of them later (a data change, no code). The three choices at
+> the end stay as drafted: the dual city out, the NACH shop levels out, *The Social Logic of Space* not credited.
 
 **For Leandro to rewrite or approve, card by card.** Drafted by the architect
 from the sources themselves, read for this draft from the UCL course mirror
