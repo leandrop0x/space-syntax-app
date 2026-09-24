@@ -279,3 +279,50 @@ does not agree, stop and report; that outranks everything else here.
 Each step: commit, push the branch, write a short report in `docs/`, **stop**.
 Report what you did, what you did not do, and every number — and when a number
 misses its target, report the miss rather than moving the target.
+
+---
+
+## Review — steps 0 and 1 (architect, 24 Sep, branch `round41` at `2d87569`) — ACCEPTED
+
+**Step 0, the walkable oracle run (P28) — CLOSED, and it holds.** 8 of 8
+accepted: Venice and Barcelona's core, walkable, R400/800/1200/2000, every
+segment matched by geometry, NC exact, TD and CH within 1e-4 with Spearman 1.0.
+**Re-run independently by this seat** with the pinned oracle (depthmapXcli
+0.9.1, sha256 `070ffa04…`, as HANDOFF records): Barcelona R800 and Venice R2000
+reproduce the coder's figures exactly — 35,334 and 16,902 segments, TD 4.998e-08
+and 6.400e-05, CH 0 and 5.886e-08. Venice's 6.4e-5 is one segment of total depth
+1/256 written to six decimals (0.003906 against 0.00390625 — the arithmetic
+checks). The walkable network now has the depthmapX proof the walkable brief
+required and this seat accepted the branch without.
+
+**Step 1 — verified here, not taken from the report:** gate green (analyzer
+clean; app suite **165 passed / 7 skipped, three runs of three**, was 130/7;
+engine tests unchanged); files touched only `app/lib`, `app/test`,
+`tools/asc-status.py` and docs — `core/`, `pubspec.yaml`, `ios/`, `macos/` 0
+files. **The printed atlas is unchanged from build 40**: the quantile code was
+refactored into one shared function, and the coder's own test proves only
+screen = atlas on the new branch, so this seat fingerprinted `AtlasData`'s
+classes and ranges for every key on three of the owner's real studies in both
+trees — Alabang walkable (34,696 segments × 30 keys), Manila (246,398 × 55),
+Paris (306,084 × 55): identical, class for class and range for range.
+
+**The coder corrected this brief twice, and was right both times.** Pin and
+Pipeline already switched to a wide layout at 700 px on `main`
+(`pin_screen.dart:506`, `pipeline_screen.dart:444`) — the brief listed their
+phone branches' caps as if they were the whole screen. And `results_screen.dart`
+was already `dart format`-clean on `main` (exit 0 in-tree); the brief carried a
+note that went stale when walkable step 4b fixed it. It declined to make an
+empty "formatting" commit rather than invent one.
+
+**A real bug in build 40, found by the coder's tests:** the cleanup report's
+only entrance was tapping the floating legend, and the legend lives only in the
+phone layout (`_buildCompact`, `results_screen.dart:1479` on `main`) — **on iPad
+and Mac the cleanup report has been unreachable.** Fixed: its own control in
+both layouts.
+
+**Sent on with step 2 (small):** the phone Onboarding page overflows by 357 px
+in the test font and the coder ran that one test at 390×1400 instead of 390×844,
+disclosing it. The page is built on Spacers and cannot scroll, so large
+accessibility text on a small phone would overflow for real: make it scroll and
+put the test back to 390×844. And give `tools/oracle-run.sh` a variant argument,
+so the walkable check can be repeated without a hand-edited copy.

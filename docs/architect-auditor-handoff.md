@@ -69,6 +69,13 @@
 > The app repo is PRIVATE and verified so; the public repo holds only the DMGs, `mac-latest.json`, the map cells
 > and the two cell-building scripts — checked, no engine or app source.
 >
+> **ROUND 41 (build 41), from 24 Sep** — brief `docs/review-round-2026-09-24.md` (P23–P28). Coder window **"SS Coder 41"**,
+> Opus 5.5 medium, transcript `d804efae-c66b-4209-a95a-3cc6698230af.jsonl`, worktree `~/dev/ssa-round41`, branch `round41`.
+> **Last reviewed `2d87569` — steps 0 and 1 ACCEPTED** (walkable oracle 8/8, reproduced here on two cases; atlas
+> fingerprint-identical to build 40 on three real studies; cleanup report was unreachable on iPad/Mac in build 40, now
+> fixed). Watch it with `watch_step.py` and `WORKTREE=~/dev/ssa-round41 BRANCH=round41 CODER_TRANSCRIPT=d804efae…`.
+> OPEN with the owner: a switch to exclude motorways from the vehicular network (Paris Rn finding, brief note 5).
+>
 > **main** = `origin/main` + this seat's unpushed docs/tools commits (coders push them as their first instruction; this
 > seat commits docs locally and never pushes). pubspec is still `1.0.0+38`. Public Mac download: universal,
 > 25,331,875 bytes, sha256 `88a9faa1…0da7a`. TestFlight 38 VALID. Android: nothing shipped.
