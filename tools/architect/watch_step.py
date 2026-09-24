@@ -103,5 +103,5 @@ while True:
         out('STOPPED_WITHOUT_DELIVERABLE: turn ended; ' + BR + ' %s (%s new commits), %s NOT changed — a question or a blocker' % (tip, n, MUST_TOUCH))
     if moved and quiet > STALL_S: out('STALLED: coder silent for %d min with a command outstanding (last=%s) — likely a permission prompt' % (quiet // 60, last_kind))
     if not moved and quiet > STALL_S: out('NOT_STARTED: the coder window has not moved since the watch began (%d min)' % (quiet // 60))
-    if time.time() > DEADLINE: out('DEADLINE: %.1f h passed; walkable at %s; window quiet %ds' % (HOURS, sh('git','rev-parse','--short','walkable',cwd=REPO).stdout.strip(), quiet))
+    if time.time() > DEADLINE: out('DEADLINE: %.1f h passed; ' + BR + ' at %s; window quiet %ds' % (HOURS, sh('git','rev-parse','--short',BR,cwd=REPO).stdout.strip(), quiet))
     time.sleep(POLL)
