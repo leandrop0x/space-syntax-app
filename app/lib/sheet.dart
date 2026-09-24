@@ -27,6 +27,7 @@ import 'atlas_pdf.dart'
         atlasLegendRows,
         atlasLegendTitle,
         atlasMapNoteFor,
+        atlasNainNote,
         atlasMapTitle,
         atlasPointsPerGroundMetre,
         atlasRampHex,
@@ -55,6 +56,9 @@ class SheetSpec {
   /// P26: a region study's faded band (its largest radius); null for a pin
   /// study, whose footer wording is unchanged.
   final double? regionBandM;
+
+  /// P31: the study's NAIN formula, named when the frame shows NAIN.
+  final String nainFormula;
   final double satOpacity;
   final String date; // yyyy-mm-dd
   final String? osmDate; // the OpenStreetMap snapshot, when known
@@ -67,6 +71,7 @@ class SheetSpec {
     required this.pinLon,
     required this.studyM,
     this.regionBandM,
+    this.nainFormula = '(NC+2)^1.2/TD',
     required this.satOpacity,
     required this.date,
     this.osmDate,
@@ -85,7 +90,9 @@ class SheetSpec {
     final osm = osmDate == null ? '' : ' OpenStreetMap data of $osmDate.';
     return '${atlasSampledNote(choiceSampled)}Frame "${frame.name}": $size around '
         '${frame.lat.toStringAsFixed(5)}, ${frame.lon.toStringAsFixed(5)}. '
-        '${atlasMapNoteFor(regionBandM: regionBandM)}${atlasAttribution(date)}$osm';
+        '${atlasMapNoteFor(regionBandM: regionBandM)}'
+        '${atlasNainNote(frame.measure, nainFormula: nainFormula)}'
+        '${atlasAttribution(date)}$osm';
   }
 
   String get pageLabel => [

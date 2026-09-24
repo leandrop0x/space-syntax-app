@@ -85,6 +85,16 @@ String atlasMapNoteFor({double? regionBandM}) => regionBandM == null
         'each of those streets\' catchment lies beyond the map, so their values '
         'are incomplete. ';
 
+/// P31: on a NAIN page, which formula the values are. [nainFormula] is the
+/// study's own (meta.json `nain_formula`; nain.dart). Empty on other pages,
+/// whose footers are unchanged.
+String atlasNainNote(String measure, {String nainFormula = '(NC+2)^1.2/TD'}) {
+  if (measure != 'NAIN') return '';
+  return nainFormula == '(NC+2)^1.2/TD'
+      ? 'NAIN = (NC + 2)^1.2 / TD (Hillier & Yang 2012, JOSS 3(2), Appendix 2, eq. 3). '
+      : 'NAIN = NC^1.2 / (TD + 2), the formula before build 41. ';
+}
+
 /// The cover's sentence about the faded streets, for either kind of study.
 /// A pin study's is the sentence the atlas has always printed.
 String atlasCoverFadeNote({double? regionBandM}) => regionBandM == null
@@ -158,6 +168,8 @@ Future<String> buildAtlasPdf({
   // P26: a region study's faded band (its largest radius); null for a pin
   // study, whose wording is unchanged
   double? regionBandM,
+  // P31: the NAIN formula the study's values carry; named on NAIN pages
+  String nainFormula = '(NC+2)^1.2/TD',
   List<String>? measures,
   List<String>? radii,
   bool foregroundSection = true,
@@ -176,6 +188,7 @@ Future<String> buildAtlasPdf({
           satOpacity: satOpacity,
           studyM: studyM,
           regionBandM: regionBandM,
+          nainFormula: nainFormula,
           measures: measures,
           radii: radii,
           foregroundSection: foregroundSection,
@@ -210,6 +223,7 @@ Future<String> _buildSync({
   double satOpacity = 0.62,
   double? studyM,
   double? regionBandM,
+  String nainFormula = '(NC+2)^1.2/TD',
   List<String>? measures,
   List<String>? radii,
   bool foregroundSection = true,
@@ -476,7 +490,9 @@ Future<String> _buildSync({
                 ),
               ),
               pw.SizedBox(height: 4),
-              _footer('$sampledNote${atlasMapNoteFor(regionBandM: regionBandM)}$attribution',
+              _footer(
+                  '$sampledNote${atlasMapNoteFor(regionBandM: regionBandM)}'
+                  '${atlasNainNote(measure, nainFormula: nainFormula)}$attribution',
                   myPage, totalPages),
             ],
           );

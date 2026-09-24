@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foreground/atlas_pdf.dart';
 import 'package:foreground/engine.dart' as engine;
+import 'package:foreground/export_share.dart';
 import 'package:foreground/frames.dart';
 import 'package:foreground/sheet.dart';
 
@@ -123,4 +124,58 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 3)),
   );
+
+  // ---- P31: which NAIN, named wherever NAIN is printed ----------------------
+
+  test(
+    'the atlas and picture footers name the NAIN formula on NAIN pages only',
+    () {
+      expect(atlasNainNote('NAIN'), contains('(NC + 2)^1.2 / TD'));
+      expect(atlasNainNote('NAIN'), contains('Hillier & Yang 2012'));
+      expect(atlasNainNote('NACH'), isEmpty);
+      expect(
+        atlasNainNote('NAIN', nainFormula: 'NC^1.2/(TD+2)'),
+        contains('before build 41'),
+      );
+      SheetSpec frame(String measure) => SheetSpec(
+        frame: StudyFrame(
+          name: 'F',
+          measure: measure,
+          radius: '400',
+          lat: 14.42,
+          lon: 121.02,
+          widthM: 800,
+          heightM: 600,
+        ),
+        studyName: 'Irregular',
+        pinLat: 14.42,
+        pinLon: 121.02,
+        studyM: 400,
+        satOpacity: 0.6,
+        date: '2026-09-24',
+      );
+      expect(frame('NAIN').footer(null), contains('(NC + 2)^1.2 / TD'));
+      // a NACH picture's footer is main's, word for word
+      expect(frame('NACH').footer(null), isNot(contains('NC + 2')));
+      expect(frame('NACH').footer(null), contains(_mainMapNote));
+    },
+  );
+
+  test('REPRODUCE.txt explains NAIN, and the Rn flag follows the study', () {
+    final paper = reproduceNoteForTest(false);
+    expect(paper, contains('NAIN_Rr = (NC + 2)^1.2 / TD'));
+    expect(paper, contains('Appendix 2, equation 3'));
+    expect(paper, contains('NAIN_tk_Rr = NC^1.2 / (TD + 2)'));
+    expect(paper, contains('NAIN_mt_Rr = NC^1.2 / TD'));
+    expect(paper, contains(' --rn'));
+    final old = reproduceNoteForTest(false, nainPaper: false);
+    expect(old, contains('written before build 41'));
+    final walkable = reproduceNoteForTest(
+      false,
+      graphVariant: 'pedestrian',
+      includeRn: false,
+    );
+    expect(walkable, isNot(contains(' --rn')));
+    expect(walkable, contains('--variant pedestrian'));
+  });
 }

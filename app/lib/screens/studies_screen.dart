@@ -24,6 +24,7 @@ import '../share_anchor.dart';
 import 'credits_screen.dart';
 import 'breakpoints.dart';
 import 'nav.dart';
+import '../nain.dart';
 import 'walkable_cap_dialog.dart';
 import 'regions_screen.dart';
 import 'onboarding_screen.dart';
@@ -517,6 +518,34 @@ class _StudiesScreenState extends State<StudiesScreen> {
 
   /// Open whatever results the study has on disk.
   Future<void> _openResults(StudyEntry e) async {
+    // P31: a study computed before the owner's ruling carries NAIN as
+    // NC^1.2/(TD+2); it is brought to the paper's formula from its own NC
+    // and TD — no re-run — once, the first time it is opened.
+    if (studyNainFormula(e.meta) != nainFormulaPaper) {
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const AlertDialog(
+          backgroundColor: _surface,
+          content: Row(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: _text)),
+            SizedBox(width: 16),
+            Flexible(
+              child: Text('Updating NAIN to the paper\'s formula - no re-run…',
+                  style: TextStyle(color: _text)),
+            ),
+          ]),
+        ),
+      );
+      try {
+        await ensurePaperNain(e.dir, rebuildSidecars: buildStudySidecars);
+      } catch (_) {
+        // the study opens with the NAIN it has; the legend names which
+      } finally {
+        if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      }
+      if (!mounted) return;
+    }
     final path = '${e.dir}/engine_out.json';
     // read + decode off the UI thread: big studies are 25-100 MB of JSON
     final results =

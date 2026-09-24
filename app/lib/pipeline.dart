@@ -28,6 +28,7 @@ import 'continued_processing.dart';
 import 'engine.dart' as engine;
 import 'mercator.dart' as merc;
 import 'models.dart';
+import 'nain.dart' show nainFormulaPaper;
 import 'regions.dart';
 import 'study_names.dart';
 import 'study_store.dart';
@@ -370,6 +371,8 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
       'exclude_shadow_footways': p.excludeShadowFootways,
       'radii': p.radii,
       'include_rn': p.includeRn,
+      // P31: the NAIN these numbers carry (absent = NC^1.2/(TD+2), build 40)
+      'nain_formula': nainFormulaPaper,
       if (p.studyBox != null) 'study_box': studyBoxToJson(p.studyBox!),
       if (p.regionName != null) 'region_name': p.regionName,
       'gates': gates.length,
@@ -949,6 +952,7 @@ class StudyRun extends ChangeNotifier {
         'exclude_shadow_footways': params.excludeShadowFootways,
         'radii': params.radii,
         'include_rn': params.includeRn,
+        'nain_formula': nainFormulaPaper,
         if (params.studyBox != null) 'study_box': studyBoxToJson(params.studyBox!),
         if (params.regionName != null) 'region_name': params.regionName,
         'gates': gates.length,

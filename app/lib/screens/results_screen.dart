@@ -40,6 +40,7 @@ import '../models.dart';
 import '../tiles.dart';
 import 'breakpoints.dart';
 import 'nav.dart';
+import '../nain.dart';
 import 'walkable_cap_dialog.dart';
 
 /// The classic space syntax spectrum, lowest to highest. Seven equal-count
@@ -272,6 +273,14 @@ class _ResultsScreenState extends State<ResultsScreen>
   /// Frames: named views of this study, kept in its meta.json.
   late final String _studyDir = '$appDocs/studies/$_studyId';
   late List<StudyFrame> frames = readFrames(_studyDir);
+
+  /// P31: the NAIN formula this study's values carry (meta.json; absent is
+  /// the formula before build 41). A study with no saved folder yet — a live
+  /// run — is this engine's, the paper's.
+  late final String _nainFormula = () {
+    final m = readStudyMeta(_studyDir);
+    return m == null ? nainFormulaPaper : studyNainFormula(m);
+  }();
 
   /// The frame last jumped to; its clip, if any, dims outside it until
   /// another is chosen or it is tapped again.
@@ -2207,6 +2216,7 @@ class _ResultsScreenState extends State<ResultsScreen>
           pinLon: res.pinLon,
           studyM: widget.studyM,
           regionBandM: isRegion ? _regionBandM : null,
+          nainFormula: _nainFormula,
           satOpacity: satOpacity,
           date: today,
           osmDate: (osm == null || osm == 'unknown') ? null : osm,
@@ -2352,6 +2362,7 @@ class _ResultsScreenState extends State<ResultsScreen>
         epsg: epsg,
         studyM: widget.studyM,
         regionBandM: isRegion ? _regionBandM : null,
+        nainFormula: _nainFormula,
         measures: choice.measures,
         radii: choice.radii,
         foregroundSection: choice.foreground,
@@ -3073,6 +3084,18 @@ class _ResultsScreenState extends State<ResultsScreen>
                   ),
                 ),
               ],
+            ),
+          ),
+        // P31: which NAIN — the formula this study's values carry
+        if (measure == 'NAIN')
+          Padding(
+            key: const ValueKey('results-legend-nain-note'),
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(
+              _nainFormula == nainFormulaPaper
+                  ? '$nainFormulaLabel\n$nainSourceLabel'
+                  : 'NAIN = NC^1.2 / (TD + 2), the formula before build 41',
+              style: const TextStyle(fontSize: 8.5, color: _dim, height: 1.3),
             ),
           ),
       ],

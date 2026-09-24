@@ -12,6 +12,7 @@ import 'dart:math' as math;
 import 'acquire.dart';
 import 'device_budget.dart';
 import 'models.dart';
+import 'nain.dart';
 import 'pipeline.dart';
 import 'radii_merge.dart';
 import 'results_bin_io.dart';
@@ -263,7 +264,16 @@ Future<StudyResults> addRadii(
   List<double> newRadii, {
   void Function(int done, int total)? onProgress,
 }) async {
+  // P31: never merge NAIN made by two formulas. A study still carrying
+  // NC^1.2/(TD+2) is brought to the paper's formula first, from its own NC
+  // and TD (no engine run); the radii being added are computed with it.
+  await ensurePaperNain(studyDir, rebuildSidecars: buildStudySidecars);
   final meta = _readMeta(studyDir);
+  if (studyNainFormula(meta) != nainFormulaPaper) {
+    throw const RadiiMergeRefused(
+        'This study\'s NAIN was made with an earlier formula and cannot be '
+        'updated in place. Use Recompute all.');
+  }
   if ((meta['engine_build'] as num?)?.toInt() != engineNumbersBuild) {
     throw const RadiiMergeRefused(
         'This study was computed by an earlier engine. Recompute all first '
