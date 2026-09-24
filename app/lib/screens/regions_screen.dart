@@ -10,12 +10,17 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../mercator.dart' as merc;
+import '../device_budget.dart';
 import '../paths.dart';
+import '../pipeline.dart' show StudyParams, StudyRun;
 import '../regions.dart';
+import '../study_store.dart';
 import '../tiles.dart';
 import 'breakpoints.dart';
 import 'nav.dart';
 import 'pin_screen.dart';
+import 'pipeline_screen.dart' show PipelineScreen, showRunningElsewhere;
+import 'region_study_dialog.dart';
 import 'region_download_screen.dart';
 
 const _bg = Color(0xFF10141A);
@@ -369,6 +374,58 @@ class _RegionsScreenState extends State<RegionsScreen> {
             style: TextStyle(fontSize: 11.5, color: _dim, height: 1.4)),
       ];
 
+  /// P26: region mode. The analyst picks radii (2 km at most — walkable,
+  /// without Rn), sees the size of the run counted from the region's own
+  /// cells, and starts it: every street in the region is analysed, and the
+  /// streets within the largest radius of its edge are shown faded.
+  Future<void> _analyseRegion(Region r) async {
+    final live = StudyRun.active;
+    if (live != null && live.busy) {
+      await showRunningElsewhere(context, live);
+      return;
+    }
+    final box = (south: r.south, west: r.west, north: r.north, east: r.east);
+    final existing = readStudy('$_docs/studies/${regionStudyIdFor(box)}');
+    final radii = await showDialog<List<double>>(
+      context: context,
+      builder: (_) => RegionStudyDialog(
+        region: r,
+        docs: _docs,
+        alreadyStudied: existing != null,
+      ),
+    );
+    if (radii == null || radii.isEmpty || !mounted) return;
+    final budget = await DeviceBudget.read();
+    final segs = await regionSegmentsBg(_docs, box);
+    final per = radiiPerPassFor(segs, radii.length, budget);
+    final p = StudyParams(
+      lat: (r.south + r.north) / 2,
+      lon: (r.west + r.east) / 2,
+      // not used for a region's in-study test (the box is); recorded as the
+      // largest radius, the way a pin study records its own
+      studyM: radii.reduce(math.max),
+      radii: radii,
+      includePrivate: false,
+      docs: _docs,
+      graphVariant: 'pedestrian',
+      name: existing?.name ?? r.name,
+      radiiPerPass: per,
+      maxThreads: workerCapFor(segs, per, budget),
+      studyBox: box,
+      regionName: r.name,
+    );
+    final run = await StudyRun.claim(p);
+    if (!mounted) return;
+    if (run == null) {
+      final other = StudyRun.active;
+      if (other != null) await showRunningElsewhere(context, other);
+      return;
+    }
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => PipelineScreen(run: run)));
+    _refresh();
+  }
+
   Widget _badge(String text, Color color) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
         decoration: BoxDecoration(
@@ -500,6 +557,16 @@ class _RegionsScreenState extends State<RegionsScreen> {
                   icon: const Icon(Icons.push_pin_outlined, size: 16),
                   label: const Text('New study here', style: TextStyle(fontSize: 13)),
                 ),
+                // P26: the whole region, walkable, radii up to 2 km
+                if (r.complete && !r.stub)
+                  TextButton.icon(
+                    key: ValueKey('analyse-region-${r.id}'),
+                    onPressed: () => _analyseRegion(r),
+                    style: TextButton.styleFrom(foregroundColor: _green),
+                    icon: const Icon(Icons.directions_walk, size: 16),
+                    label: const Text('Analyse this region - walkable, up to 2 km',
+                        style: TextStyle(fontSize: 13)),
+                  ),
                 if (!r.complete)
                   TextButton.icon(
                     onPressed: () => r.stub

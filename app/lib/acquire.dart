@@ -10,10 +10,12 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'extracts.dart';
 import 'overpass.dart';
 import 'regions.dart';
+import 'study_store.dart' show StudyBox, studyBoxFromJson, studyBoxToJson;
 
 /// The fetch radius for a study: the practice rule (spec S1) — twice the
 /// largest finite radius, and never less than the study area plus Rmax of
@@ -89,5 +91,60 @@ Future<String> acquireExtract({
   }
   cache.writeAsStringSync(extract);
   writeMeta();
+  return cache.path;
+}
+
+/// Top-level on purpose: an Isolate.run closure made inside an async
+/// function can capture that function's unsendable frame (HANDOFF §4.3).
+Future<RegionExtractStats> _writeRegionExtractBg(
+        String docs, StudyBox box, String out, double lat, double lon) =>
+    Isolate.run(() => writeRegionExtract(docs, box, out, pinLat: lat, pinLon: lon));
+
+/// P26: is the shared extract cache this region study's map?
+bool regionExtractFits(String docs, StudyBox box) {
+  final cache = File('$docs/extract.json');
+  final meta = File('$docs/extract.meta.json');
+  if (!cache.existsSync() || !meta.existsSync()) return false;
+  try {
+    final v = jsonDecode(meta.readAsStringSync()) as Map<String, dynamic>;
+    return studyBoxFromJson(v['study_box']) == box;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// P26: a region study's map — the region's own cells, the whole box, into
+/// Documents/extract.json, where every study's map lives (see
+/// [writeRegionExtract]). Its meta records the box and a fetch radius of -1,
+/// so [sharedExtractFits] never mistakes a whole region for a pin study's map
+/// (a pin study on it would get a different Rn), and [regionExtractFits]
+/// reuses it for the same region.
+Future<String> acquireRegionExtract({
+  required String docs,
+  required StudyBox box,
+  required double lat,
+  required double lon,
+  void Function(String)? onStatus,
+}) async {
+  final cache = File('$docs/extract.json');
+  if (regionExtractFits(docs, box)) {
+    onStatus?.call('Using this region\'s map, already assembled…');
+    return cache.path;
+  }
+  onStatus?.call('Assembling the region\'s map from its downloaded cells…');
+  final tmp = '$docs/extract.json.region.tmp';
+  final stats = await _writeRegionExtractBg(docs, box, tmp, lat, lon);
+  if (stats.cells == 0 || stats.ways == 0) {
+    File(tmp).deleteSync();
+    throw Exception('This region\'s map is not on this device. Download the '
+        'region here first (Regions page), then analyse it.');
+  }
+  File(tmp).renameSync(cache.path);
+  File('$docs/extract.meta.json').writeAsStringSync(jsonEncode({
+    'pin_lat': lat,
+    'pin_lon': lon,
+    'fetch_radius_m': -1,
+    'study_box': studyBoxToJson(box),
+  }));
   return cache.path;
 }

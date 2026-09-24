@@ -31,6 +31,46 @@ String studyIdFor(double lat, double lon, [String graphVariant = 'vehicular']) {
   return graphVariant == 'pedestrian' ? '${base}_ped' : base;
 }
 
+/// P26: every NEW walkable run, and every walkable re-run, uses radii of
+/// 2,000 m or less and no Rn (owner, review round 2026-09-24). A finite
+/// radius costs in proportion to the network, Rn with its square; without Rn
+/// a whole region can be analysed walkable. Studies already on the device
+/// keep the results they have — this governs what runs next, never what was
+/// saved. Vehicular studies are unaffected.
+const walkableMaxRadiusM = 2000.0;
+
+/// The radii a walkable run may use: those of [walkableMaxRadiusM] or less.
+List<double> capWalkableRadii(Iterable<double> radii) =>
+    [for (final r in radii) if (r <= walkableMaxRadiusM) r];
+
+/// A region study's extent (P26): its downloaded region's box, in degrees.
+typedef StudyBox = ({double south, double west, double north, double east});
+
+StudyBox? studyBoxFromJson(Object? v) {
+  if (v is! Map) return null;
+  final s = v['south'], w = v['west'], n = v['north'], e = v['east'];
+  if (s is! num || w is! num || n is! num || e is! num) return null;
+  return (south: s.toDouble(), west: w.toDouble(), north: n.toDouble(), east: e.toDouble());
+}
+
+Map<String, double> studyBoxToJson(StudyBox b) =>
+    {'south': b.south, 'west': b.west, 'north': b.north, 'east': b.east};
+
+/// P26: a region study's id comes from its BOX, not from the region's folder
+/// name (which is chosen per device and survives a rename) — the same region
+/// downloaded on two devices is the same study on both, so sync and transfer
+/// agree. It starts `region_`, which no pin study's id (`lat_lon`, or
+/// `lat_lon_ped`: a number first) can, so the two can never collide. The
+/// `_ped` suffix names the network, as it does for a walkable pin; region
+/// studies are walkable only today.
+String regionStudyIdFor(StudyBox b, [String graphVariant = 'pedestrian']) {
+  String f(double v) => v.toStringAsFixed(3);
+  final base = 'region_${f(b.south)}_${f(b.west)}_${f(b.north)}_${f(b.east)}';
+  return graphVariant == 'pedestrian' ? '${base}_ped' : base;
+}
+
+bool isRegionStudyId(String id) => id.startsWith('region_');
+
 /// A study name as part of a file name: "Makati CBD — Ayala Ave" becomes
 /// "Makati_CBD_Ayala_Ave". Empty when nothing usable is left.
 String fileSafe(String name) {
@@ -208,7 +248,8 @@ class StudyEntry {
   }
 
   String get coords => '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}';
-  String get title => name ?? coords;
+  String get title =>
+      name ?? (isRegion ? 'Region: ${regionName ?? coords}' : coords);
   List<double> get radii => ((meta['radii'] as List?) ?? const [])
       .map((r) => (r as num).toDouble())
       .toList();
@@ -219,6 +260,17 @@ class StudyEntry {
   bool get isPedestrian => graphVariant == 'pedestrian';
   bool get excludeShadowFootways => (meta['exclude_shadow_footways'] as bool?) ?? true;
   double get studyM => (meta['study_m'] as num?)?.toDouble() ?? 2000.0;
+
+  /// P26: a region study's box; null for every pin study.
+  StudyBox? get studyBox => studyBoxFromJson(meta['study_box']);
+  bool get isRegion => studyBox != null;
+
+  /// The downloaded region a region study analyses, by name.
+  String? get regionName => meta['region_name'] as String?;
+
+  /// Whether this study's runs include Rn. Absent means yes: every study
+  /// saved before P26 computed Rn, walkable ones included.
+  bool get includeRn => (meta['include_rn'] as bool?) ?? true;
 
   /// For sorting: when it was computed, or, if it never finished, when it
   /// was started.

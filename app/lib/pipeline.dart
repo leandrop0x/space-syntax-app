@@ -75,6 +75,20 @@ class StudyParams {
   /// — which also caps the speedup at about 4x, since the study circle is a
   /// quarter of the fetched area by the 2xRmax rule.
   final double choiceSample;
+
+  /// P26: a region study's box — every street in the region is analysed and
+  /// in-study is the box less a band as wide as the largest radius. Null for
+  /// a pin study. [regionName] is the downloaded region's name, for display.
+  final StudyBox? studyBox;
+  final String? regionName;
+  bool get isRegion => studyBox != null;
+
+  /// Whether this run computes Rn. By default a walkable run does not (P26:
+  /// walkable radii are capped at 2 km, without Rn) and a vehicular one does,
+  /// as every study always has. Continuing a run that was set up before P26
+  /// passes the value it was saved with, so its own checkpoint still fits.
+  final bool includeRn;
+
   StudyParams({
     required this.lat,
     required this.lon,
@@ -88,27 +102,35 @@ class StudyParams {
     this.radiiPerPass = 0,
     this.maxThreads = 0,
     this.choiceSample = 1.0,
-  });
+    this.studyBox,
+    this.regionName,
+    bool? includeRn,
+  }) : includeRn = includeRn ?? graphVariant != 'pedestrian';
 
-  String get studyId => studyIdOf(lat, lon, graphVariant);
+  String get studyId => studyBox != null
+      ? regionStudyIdFor(studyBox!, graphVariant)
+      : studyIdOf(lat, lon, graphVariant);
   String get studyDir => '$docs/studies/$studyId';
   double get rmax => radii.isEmpty ? 0 : radii.reduce(math.max);
   double get fetchRadius => fetchRadiusFor(rmax, studyM);
 
-  /// [includeRn] defaults on — every study has Rn — but §2's add-radii asks
-  /// for only the finite radii being added: Rn is the costly one (71-91% of
-  /// the bill at scale, HANDOFF 2026-09-18), the study already has it, and
-  /// recomputing it would defeat the point of adding radii cheaply.
+  /// [includeRn] defaults to the study's own [StudyParams.includeRn], but
+  /// §2's add-radii asks for only the finite radii being added: Rn is the
+  /// costly one (71-91% of the bill at scale, HANDOFF 2026-09-18), the study
+  /// already has it, and recomputing it would defeat the point of adding
+  /// radii cheaply.
   String cfgJson(List<Map<String, double>> gates,
           {List<Map<String, dynamic>> edits = const [],
           String? extractPath,
-          bool includeRn = true}) =>
+          bool? includeRn}) =>
       jsonEncode({
         'pin_lat': lat,
         'pin_lon': lon,
         'study_radius_m': studyM,
+        // P26: a region study's box; the engine's in-study test follows it
+        if (studyBox != null) 'study_box': studyBoxToJson(studyBox!),
         'radii': radii,
-        'include_rn': includeRn,
+        'include_rn': includeRn ?? this.includeRn,
         'include_private_roads': includePrivate,
         'graph_variant': graphVariant,
         'exclude_shadow_footways': excludeShadowFootways,
@@ -173,6 +195,17 @@ void saveEdits(String docs, String studyId, List<NetEdit> edits) {
 String studyIdOf(double lat, double lon, [String graphVariant = 'vehicular']) =>
     studyIdFor(lat, lon, graphVariant);
 
+/// A study's map, from wherever it comes: a region study's own region cells
+/// (P26), or a pin study's fetch box (downloaded cells, the cache, pre-built
+/// cells, OpenStreetMap — acquire.dart).
+Future<String> acquireStudyExtract(StudyParams p,
+        {void Function(String)? onStatus}) =>
+    p.isRegion
+        ? acquireRegionExtract(
+            docs: p.docs, box: p.studyBox!, lat: p.lat, lon: p.lon, onStatus: onStatus)
+        : acquireExtract(
+            docs: p.docs, lat: p.lat, lon: p.lon, fetchR: p.fetchRadius, onStatus: onStatus);
+
 /// The build whose engine last changed what the numbers MEAN — build 25's
 /// route-bounded radius (spec §8.1a). Stamped into meta.json when results are
 /// saved; a study with results and a lower stamp (or none, which is every
@@ -214,7 +247,9 @@ Future<void> prepareRouting(StudyParams p, List<Map<String, double>> gates) asyn
   // the cache holds ONE extract — the last one fetched. Routing on someone
   // else's network, or on a smaller map of this one, would draw confident
   // nonsense, so check the pin and the extent first.
-  if (!sharedExtractFits(p.docs, p.lat, p.lon, p.fetchRadius)) {
+  if (p.isRegion
+      ? !regionExtractFits(p.docs, p.studyBox!)
+      : !sharedExtractFits(p.docs, p.lat, p.lon, p.fetchRadius)) {
     throw Exception('The map on this device is for a different study. '
         'Re-run this one to trace routes.');
   }
@@ -226,7 +261,7 @@ Future<void> prepareRouting(StudyParams p, List<Map<String, double>> gates) asyn
     if (v['error'] != null) throw Exception('engine: ${v['error']}');
   }
 
-  final eds = loadEdits(p.docs, studyIdOf(p.lat, p.lon, p.graphVariant));
+  final eds = loadEdits(p.docs, p.studyId);
   check(await engine.stageLoad(
       p.cfgJson(gates,
           edits: eds.map((e) => e.toJson()).toList(), extractPath: cache.path),
@@ -252,7 +287,7 @@ Future<String> runFullPipeline(
     List<NetEdit>? edits,
     String? outDir,
     Object? exportDir = _defaultExportDir,
-    bool includeRn = true}) async {
+    bool? includeRn}) async {
   await StudyRun.releaseIdle();
   await engine.stageFree();
   void check(String out) {
@@ -261,7 +296,7 @@ Future<String> runFullPipeline(
   }
 
   final sdir = Directory(outDir ?? p.studyDir)..createSync(recursive: true);
-  final eds = edits ?? loadEdits(p.docs, studyIdOf(p.lat, p.lon, p.graphVariant));
+  final eds = edits ?? loadEdits(p.docs, p.studyId);
   check(await engine.stageLoad(
       p.cfgJson(gates,
           edits: eds.map((e) => e.toJson()).toList(),
@@ -334,6 +369,9 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
       'graph_variant': p.graphVariant,
       'exclude_shadow_footways': p.excludeShadowFootways,
       'radii': p.radii,
+      'include_rn': p.includeRn,
+      if (p.studyBox != null) 'study_box': studyBoxToJson(p.studyBox!),
+      if (p.regionName != null) 'region_name': p.regionName,
       'gates': gates.length,
       'gate_list': gates,
       'epsg': ?epsg,
@@ -910,6 +948,9 @@ class StudyRun extends ChangeNotifier {
         'graph_variant': params.graphVariant,
         'exclude_shadow_footways': params.excludeShadowFootways,
         'radii': params.radii,
+        'include_rn': params.includeRn,
+        if (params.studyBox != null) 'study_box': studyBoxToJson(params.studyBox!),
+        if (params.regionName != null) 'region_name': params.regionName,
         'gates': gates.length,
         'gate_list': gates,
         'plan': {
@@ -996,11 +1037,8 @@ class StudyRun extends ChangeNotifier {
         case 0:
           Directory(sdir).createSync(recursive: true);
           _writeStartManifest(analysing: false);
-          extractPath ??= await acquireExtract(
-            docs: params.docs,
-            lat: la,
-            lon: lo,
-            fetchR: params.fetchRadius,
+          extractPath ??= await acquireStudyExtract(
+            params,
             onStatus: (s) {
               notes[0] = s;
               notifyListeners();

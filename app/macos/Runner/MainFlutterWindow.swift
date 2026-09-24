@@ -72,7 +72,10 @@ class MainFlutterWindow: NSWindow {
         for (k, v) in store.dictionaryRepresentation {
           // Step 3b: a walkable pin's own key space (`studyw:`) — build ≤39
           // never asks for these, so it never sees a variant it cannot run.
-          if (k.hasPrefix("study:") || k.hasPrefix("studyw:")), let s = v as? String { out[k] = s }
+          // P26: a region study's own key space (`studyr:`), likewise —
+          // build ≤40 never asks for it, so it never sees a region study.
+          if (k.hasPrefix("study:") || k.hasPrefix("studyw:") || k.hasPrefix("studyr:")),
+             let s = v as? String { out[k] = s }
         }
         result(out)
 

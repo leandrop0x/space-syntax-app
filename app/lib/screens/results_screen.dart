@@ -15,7 +15,8 @@ import '../atlas_options.dart';
 import '../export_share.dart';
 import '../share_anchor.dart';
 import '../pipeline.dart' show studyIdOf, StudyParams, prepareRouting;
-import '../study_store.dart' show exportLabel, readStudyMeta;
+import '../study_store.dart'
+    show exportLabel, isRegionStudyId, readStudyMeta, walkableMaxRadiusM;
 import '../frames.dart';
 import '../sheet.dart';
 import '../study_names.dart' show NamedLine, suggestStudyName;
@@ -39,6 +40,7 @@ import '../models.dart';
 import '../tiles.dart';
 import 'breakpoints.dart';
 import 'nav.dart';
+import 'walkable_cap_dialog.dart';
 
 /// The classic space syntax spectrum, lowest to highest. Seven equal-count
 /// classes, matching the printed atlas exactly — a colour has to mean the same
@@ -95,6 +97,12 @@ class ResultsScreen extends StatefulWidget {
   /// Study radius in metres — draws the broken white circle that marks the
   /// edge of the effective analysis area (Rmax inside the 2xRmax fetch).
   final double? studyM;
+
+  /// The study's own id, when the caller knows it. A region study's id comes
+  /// from its region's box, not its centre (P26), so it cannot be rebuilt
+  /// from the pin; a pin study's can, and callers that predate this field
+  /// still get that.
+  final String? studyId;
   const ResultsScreen({
     super.key,
     required this.results,
@@ -106,6 +114,7 @@ class ResultsScreen extends StatefulWidget {
     this.canRoute = false,
     this.onPrepareRoute,
     this.studyM,
+    this.studyId,
   });
 
   @override
@@ -130,6 +139,26 @@ class _ResultsScreenState extends State<ResultsScreen>
   Size _mapSize = Size.zero;
 
   String get key => '${measure}_R$radius';
+
+  /// This study's id: the caller's, or rebuilt from the pin (P26).
+  late final String _studyId =
+      widget.studyId ?? studyIdOf(res.pinLat, res.pinLon, res.graphVariant);
+
+  /// P26: a region study — walkable, the whole region, no pin to move and no
+  /// vehicular sibling.
+  bool get isRegion => isRegionStudyId(_studyId);
+
+  /// What the faded streets of a region study are: the band along its edge
+  /// as wide as its largest radius, where catchments are cut by the edge.
+  String get _regionNote {
+    final finite = [
+      for (final r in res.radii)
+        if (r != 'n') double.parse(r),
+    ];
+    final rmax = finite.isEmpty ? 0.0 : finite.reduce(math.max);
+    return 'Whole region - streets within ${_distance(rmax)} of its edge are '
+        'faded: their catchment is cut by the edge';
+  }
 
   /// Phone: the legend's value rows are folded away until asked for, so the
   /// map keeps its space. The wide layout always shows them.
@@ -237,8 +266,7 @@ class _ResultsScreenState extends State<ResultsScreen>
   // ---------- frames (P13) ----------
 
   /// Frames: named views of this study, kept in its meta.json.
-  late final String _studyDir =
-      '$appDocs/studies/${studyIdOf(res.pinLat, res.pinLon, res.graphVariant)}';
+  late final String _studyDir = '$appDocs/studies/$_studyId';
   late List<StudyFrame> frames = readFrames(_studyDir);
 
   /// The frame last jumped to; its clip, if any, dims outside it until
@@ -673,6 +701,9 @@ class _ResultsScreenState extends State<ResultsScreen>
   /// radii, mirroring _frameMenu's two-step idiom.
   Future<void> _showRerunSheet() async {
     if (widget.onReRun == null && widget.onMovePin == null) return;
+    // P26: a region study has no pin to move and no vehicular sibling
+    final canMove = widget.onMovePin != null && !isRegion;
+    final canSwitch = widget.onReRun != null && !isRegion;
     final choice = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: _surface,
@@ -736,7 +767,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                   onTap: () => Navigator.pop(ctx, 'recompute'),
                 ),
               ],
-              if (widget.onMovePin != null)
+              if (canMove)
                 ListTile(
                   leading: const Icon(Icons.pin_drop_outlined, color: _text),
                   title: const Text(
@@ -750,7 +781,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                   ),
                   onTap: () => Navigator.pop(ctx, 'move'),
                 ),
-              if (widget.onReRun != null)
+              if (canSwitch)
                 ListTile(
                   leading: const Icon(Icons.directions_walk, color: _text),
                   title: Text(
@@ -779,12 +810,17 @@ class _ResultsScreenState extends State<ResultsScreen>
             if (r != 'n') double.parse(r),
         ];
         final studyM = widget.studyM ?? 2000.0;
+        final rmax = existing.isEmpty ? 0.0 : existing.reduce(math.max);
         final picked = await _pickRadii(
           title: 'Add radii',
           candidates: [
             for (final r in PinScreen.allRadii)
               if (!res.radii.contains('${r.round()}') &&
-                  radiusFitsMap(studyM, existing, r))
+                  // P26: walkable radii stop at 2 km; a region study cannot
+                  // exceed its own largest radius (it would widen the faded
+                  // edge band — that is Recompute all)
+                  (!res.isPedestrian || r <= walkableMaxRadiusM) &&
+                  (isRegion ? r <= rmax : radiusFitsMap(studyM, existing, r)))
                 r,
           ],
           confirmLabel: 'Add',
@@ -814,6 +850,14 @@ class _ResultsScreenState extends State<ResultsScreen>
           await _runRerun(RemoveRadii(picked));
         }
       case 'recompute':
+        // P26: a walkable recompute is capped at 2 km, without Rn. A study
+        // saved before that loses those columns — say so before it runs.
+        if (!await _confirmWalkableCap(
+          res.isPedestrian ? 'pedestrian' : 'vehicular',
+          sibling: false,
+        )) {
+          return;
+        }
         await _runRerun(const RecomputeAll());
       case 'move':
         widget.onMovePin!();
@@ -832,6 +876,7 @@ class _ResultsScreenState extends State<ResultsScreen>
   Future<void> _runAsVariant() async {
     if (widget.onReRun == null) return;
     final other = res.isPedestrian ? 'vehicular' : 'pedestrian';
+    if (!await _confirmWalkableCap(other, sibling: true)) return;
     WakelockPlus.enable();
     setState(() {
       recomputing = true;
@@ -909,6 +954,22 @@ class _ResultsScreenState extends State<ResultsScreen>
       if (mounted) setState(() => recomputing = false);
     }
   }
+
+  /// P26: before a walkable run of this study's radii, name what the 2 km
+  /// cap leaves out (radii over 2 km, and Rn) and let the analyst decide.
+  Future<bool> _confirmWalkableCap(
+    String graphVariant, {
+    required bool sibling,
+  }) => confirmWalkableCap(
+    context,
+    radii: [
+      for (final r in res.radii)
+        if (r != 'n') double.parse(r),
+    ],
+    hasRn: res.radii.contains('n'),
+    graphVariant: graphVariant,
+    sibling: sibling,
+  );
 
   /// The same Move pin flow studies_screen.dart's and pipeline_screen.dart's
   /// own `_movePin` implement, parametrised so it can run over the SIBLING's
@@ -1674,6 +1735,14 @@ class _ResultsScreenState extends State<ResultsScreen>
                               _addFrameChip(),
                             ],
                           ),
+                          if (isRegion) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              _regionNote,
+                              key: const ValueKey('region-note'),
+                              style: const TextStyle(fontSize: 11, color: _dim),
+                            ),
+                          ],
                           if (activeFrame?.clip != null &&
                               widget.studyM != null) ...[
                             const SizedBox(height: 6),
@@ -1930,7 +1999,7 @@ class _ResultsScreenState extends State<ResultsScreen>
     setState(() => _sharing = true);
     try {
       final docs = appDocs;
-      final id = studyIdOf(res.pinLat, res.pinLon, res.graphVariant);
+      final id = _studyId;
       await shareExportBundle(
         docs,
         exportLabel(widget.studyName, id),
@@ -2211,7 +2280,7 @@ class _ResultsScreenState extends State<ResultsScreen>
     if (choice == null || !mounted) return;
     setState(() => _sharing = true);
     final docsPath = appDocs;
-    final studyId = studyIdOf(res.pinLat, res.pinLon, res.graphVariant);
+    final studyId = _studyId;
     try {
       final docs = docsPath;
       final id = studyId;
@@ -2905,6 +2974,14 @@ class _ResultsScreenState extends State<ResultsScreen>
           const Text(
             'walkable network - squares, footways and paths kept',
             style: TextStyle(fontSize: 8.5, color: Color(0xFF3FB566)),
+          ),
+        ],
+        if (isRegion) ...[
+          const SizedBox(height: 4),
+          Text(
+            _regionNote,
+            key: const ValueKey('region-note'),
+            style: const TextStyle(fontSize: 8.5, color: _dim),
           ),
         ],
         if (activeFrame?.clip != null && widget.studyM != null) ...[

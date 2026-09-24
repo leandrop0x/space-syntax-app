@@ -24,6 +24,7 @@ import '../share_anchor.dart';
 import 'credits_screen.dart';
 import 'breakpoints.dart';
 import 'nav.dart';
+import 'walkable_cap_dialog.dart';
 import 'regions_screen.dart';
 import 'onboarding_screen.dart';
 import 'pin_screen.dart';
@@ -527,7 +528,10 @@ class _StudiesScreenState extends State<StudiesScreen> {
               place: e.coords,
               studyName: e.name,
               gates: const [],
-              studyM: e.studyM,
+              studyId: e.id,
+              // P26: a region study has no circle — its edge band shows as
+              // faded streets, from the engine's own in-study flags
+              studyM: e.isRegion ? null : e.studyM,
               // L5: routes can be traced on a reopened study — the graph is
               // rebuilt on first use, which needs no analysis
               onPrepareRoute: () => prepareRouting(
@@ -540,11 +544,13 @@ class _StudiesScreenState extends State<StudiesScreen> {
                     graphVariant: e.graphVariant,
                     excludeShadowFootways: e.excludeShadowFootways,
                     docs: _docs,
+                    studyBox: e.studyBox,
+                    regionName: e.regionName,
                   ),
                   const []),
               onReRun: (req, onProgress) =>
                   handleRerun(e.dir, _docs, req, onProgress: onProgress),
-              onMovePin: () => _movePin(e),
+              onMovePin: e.isRegion ? null : () => _movePin(e),
             )));
   }
 
@@ -657,6 +663,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                 style: TextStyle(color: _dim, fontSize: 12)),
             onTap: () => Navigator.pop(ctx, 'recompute'),
           ),
+          // P26: a region study has no pin to move and no vehicular sibling
+          if (!e.isRegion)
           ListTile(
             leading: const Icon(Icons.pin_drop_outlined, color: _text),
             title: const Text('Move pin…', style: TextStyle(color: _text)),
@@ -665,6 +673,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
                 style: TextStyle(color: _dim, fontSize: 12)),
             onTap: () => Navigator.pop(ctx, 'move'),
           ),
+          if (!e.isRegion)
           ListTile(
             leading: const Icon(Icons.directions_walk, color: _text),
             title: Text(
@@ -698,7 +707,12 @@ class _StudiesScreenState extends State<StudiesScreen> {
           candidates: [
             for (final r in PinScreen.allRadii)
               if (!current.contains(r) &&
-                  radiusFitsMap(e.studyM, current, r))
+                  // P26: walkable stops at 2 km; a region study cannot pass
+                  // its own largest radius (that widens its faded band)
+                  (!e.isPedestrian || r <= walkableMaxRadiusM) &&
+                  (e.isRegion
+                      ? r <= current.reduce(math.max)
+                      : radiusFitsMap(e.studyM, current, r)))
                 r
           ],
           confirmLabel: 'Add');
@@ -711,6 +725,12 @@ class _StudiesScreenState extends State<StudiesScreen> {
           title: 'Remove radii', candidates: current, confirmLabel: 'Remove');
     }
     if (choice != 'recompute' && (picked == null || picked.isEmpty)) return;
+    if (!mounted) return;
+    if (choice == 'recompute' &&
+        !await confirmWalkableCap(context,
+            radii: current, hasRn: e.includeRn, graphVariant: e.graphVariant, sibling: false)) {
+      return;
+    }
 
     final req = switch (choice) {
       'add' => AddRadii(picked!),
@@ -746,6 +766,10 @@ class _StudiesScreenState extends State<StudiesScreen> {
   /// study this menu was opened from, so the screen it opens is the new one.
   Future<void> _runAsVariant(StudyEntry e) async {
     final other = e.isPedestrian ? 'vehicular' : 'pedestrian';
+    if (!await confirmWalkableCap(context,
+        radii: e.radii, hasRn: e.includeRn, graphVariant: other, sibling: true)) {
+      return;
+    }
     if (!mounted) return;
     showDialog(
       context: context,
@@ -844,6 +868,38 @@ class _StudiesScreenState extends State<StudiesScreen> {
       case StudyStatus.interrupted:
         // one tap: continue it (or re-attach to it)
         await _continue(e);
+        return;
+      case StudyStatus.fromCloud when e.isRegion:
+        // P26: a region study from another device runs over its region's
+        // own cells, which this device may not have. It is started from the
+        // Regions page, where the region is (or can be) downloaded.
+        final go = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: _surface,
+            title: const Text('A region study from another device',
+                style: TextStyle(color: _text, fontSize: 17)),
+            content: Text(
+                'Its results stay on the device that computed them. To run it '
+                'here, the region${e.regionName == null ? '' : ' "${e.regionName}"'} '
+                'must be downloaded on this device - then choose "Analyse this '
+                'region" on the Regions page.',
+                style: const TextStyle(color: _dim, fontSize: 13.5, height: 1.4)),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Not now', style: TextStyle(color: _dim))),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Open Regions', style: TextStyle(color: _text))),
+            ],
+          ),
+        );
+        if (go == true && mounted) {
+          await Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const RegionsScreen()));
+          if (mounted) setState(() {});
+        }
         return;
       case StudyStatus.fromCloud:
         // A study that arrived from another device carries its pin and
@@ -1018,7 +1074,9 @@ class _StudiesScreenState extends State<StudiesScreen> {
                 Positioned(
                   right: 8,
                   top: 8,
-                  child: _badge('WALKABLE', _green),
+                  // P26: a region study is walkable too; REGION says both
+                  // that and that it covers a whole region, not a circle
+                  child: e.isRegion ? _badge('REGION', _teal) : _badge('WALKABLE', _green),
                 ),
             ]),
           ),
@@ -1098,14 +1156,17 @@ class _StudiesScreenState extends State<StudiesScreen> {
                             color: _text))),
                 if (e.isPedestrian) ...[
                   const SizedBox(width: 6),
-                  _badge('WALKABLE', _green),
+                  e.isRegion ? _badge('REGION', _teal) : _badge('WALKABLE', _green),
                 ],
               ]),
               const SizedBox(height: 3),
               Text(
-                  '${e.studyM ~/ 1000} km - ${e.meta['gates'] ?? 0} gates - '
-                  '${named ? '${e.coords} - ' : ''}$saved'
-                  '${e.includePrivate ? ' - private roads in' : ''}',
+                  e.isRegion
+                      ? '${e.regionName ?? 'Whole region'} - walkable, up to '
+                          '${e.radii.isEmpty ? 2 : (e.radii.reduce(math.max) / 1000).toStringAsFixed(1)} km - $saved'
+                      : '${e.studyM ~/ 1000} km - ${e.meta['gates'] ?? 0} gates - '
+                          '${named ? '${e.coords} - ' : ''}$saved'
+                          '${e.includePrivate ? ' - private roads in' : ''}',
                   style: const TextStyle(fontSize: 12, color: _dim)),
               if (unfinished) ...[
                 const SizedBox(height: 3),

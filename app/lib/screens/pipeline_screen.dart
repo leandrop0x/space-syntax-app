@@ -107,6 +107,12 @@ Future<void> continueStudy(BuildContext context, StudyEntry e) async {
     maxThreads: workerCapFor(segs, per, budget),
     // sampling decides WHICH origins run, so it must be what it was
     choiceSample: (plan['choice_sample'] as num?)?.toDouble() ?? 1.0,
+    // P26: a region study continues over its own region; and a run keeps
+    // the Rn setting it was started with (absent = the pre-P26 default, Rn
+    // included), so its own checkpoint still fits
+    studyBox: e.studyBox,
+    regionName: e.regionName,
+    includeRn: e.includeRn,
   );
   final own = File('${e.dir}/$ownExtractFile');
   final gates = ((m['gate_list'] as List?) ?? const [])
@@ -323,7 +329,8 @@ class _PipelineScreenState extends State<PipelineScreen> {
                 place: _coords,
                 studyName: run.name,
                 gates: run.gates,
-                studyM: run.params.studyM,
+                studyId: run.params.studyId,
+                studyM: run.params.isRegion ? null : run.params.studyM,
               )));
     } catch (e) {
       if (mounted) {
@@ -343,10 +350,12 @@ class _PipelineScreenState extends State<PipelineScreen> {
               studyName: run.name,
               gates: run.gates,
               canRoute: true,
-              studyM: run.params.studyM,
+              studyId: run.params.studyId,
+              // P26: a region study draws no circle and has no pin to move
+              studyM: run.params.isRegion ? null : run.params.studyM,
               onReRun: (req, onProgress) =>
                   handleRerun(run.studyDir, run.params.docs, req, onProgress: onProgress),
-              onMovePin: _movePin,
+              onMovePin: run.params.isRegion ? null : _movePin,
             )));
   }
 

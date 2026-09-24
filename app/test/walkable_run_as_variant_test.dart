@@ -112,6 +112,13 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Run as walkable network…'), findsOneWidget);
     await t.tap(find.text('Run as walkable network…'));
+    // P26: this study has Rn, which a walkable run no longer computes — the
+    // sheet says so before anything runs, and nothing runs until confirmed
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('walkable-cap-dialog')), findsOneWidget);
+    expect(find.textContaining('Rn will not be computed'), findsOneWidget);
+    expect(reRunCalledOn, isEmpty);
+    await t.tap(find.text('Run it'));
     await t.pump(); // enters the recomputing state
     // One pump covering the whole push transition rather than pumpAndSettle:
     // an intermediate transition frame can report a transient overflow that
