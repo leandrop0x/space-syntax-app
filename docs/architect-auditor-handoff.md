@@ -12,7 +12,12 @@
 > tutorial (P29) is IN build 41** — the owner said yes to all three §5 choices (architect drafts the cards, owner
 > approves each; samples Ciutat Vella + Intramuros; deformed wheel optional). **Next: step 5, the tutorial** (brief's
 > end), then 5b (the approved card text), then the build-41 change summary. The card drafts (`docs/onboarding-cards-draft.md`, every
-> claim with its page) were **approved provisionally by the owner, all cards** — step 5 builds with them. Then: the owner's decisions on the P29 onboarding design
+> claim with its page) were **approved provisionally by the owner, all cards** — step 5 builds with them.
+> **At 21:12 the step-5 paste had not been sent** (coder idle since 19:12; no watch running). When it starts, arm:
+> `CODER_TRANSCRIPT=<its .jsonl> MAIN_CODER_TRANSCRIPT=<same> WORKTREE=~/dev/ssa-round41 BRANCH=round41
+> APP_ALLOWED='^app/((lib|test|assets)/[A-Za-z0-9_./-]+|pubspec\.yaml|ios/Runner/AppDelegate\.swift|macos/Runner/MainFlutterWindow\.swift)$'
+> FROZEN_PATH='core app/ios app/macos' FROZEN_SINCE=a472a21 python3 tools/architect/watch_step.py a472a21
+> docs/round41-step5.md 8 1703d18b8469 45` (Bash, `run_in_background`). Then: the owner's decisions on the P29 onboarding design
 > (`docs/onboarding-tutorial-design-2026-09-24.md` §5), the build-41 change summary (the coder has a draft on the
 > branch), merge, build 41 — nothing built or published without his approval of that summary.
 >
