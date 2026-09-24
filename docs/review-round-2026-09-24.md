@@ -357,3 +357,57 @@ submission.
 **Accepted as disclosed:** Apple's live answers are unverified until a build
 (first run: try a query on the Mac, where the sandbox must let MapKit out); one
 intermediate commit fails two tests on its own (the tip passes all).
+
+## Review — step 3 (architect, 24 Sep, `round41` at `7992452`) — the engine work ACCEPTED; four things back as step 3b
+
+**Verified here:** `analyze.rs` 0 lines; engine 84 + 13 tests natively and on
+the Intel slice (194 across both); analyzer clean; **vehicular byte-identity**
+against the pre-walkable reference, Singapore and Barcelona-with-relations,
+identical with sorted cleaning logs; **walkable pin studies unchanged** —
+Venice, this seat's own run of a fresh `main` build against the branch, results,
+GeoJSON, DXF and summary identical; **region mode deterministic** (Barcelona,
+box 41.365–41.400 N × 2.150–2.200 E, run twice, every output identical);
+and **the in-study rule measured independently**: of 11,186 segments, this
+seat's own box-minus-800 m test (true along-length midpoints) agrees on 11,179;
+the 7 others lie within 3 m of the threshold, the precision of this seat's
+flat-earth yardstick against the engine's projection. App suite **207 passed /
+7 skipped, three runs of three**, with one test excluded (below).
+
+**The coder was right about the proof script.** Its reference is the 18
+September pre-walkable build, not current `main`. For vehicular that is the
+stricter reference; for walkable it is the wrong one. The script now says so
+and takes `REF=`; the coder built `main` fresh for the walkable comparison, and
+that is the right method.
+
+**Back as step 3b:**
+1. **A test reads the owner's live app folder and hangs the gate.** *"the
+   owner's Paris region against the engine (this machine only)"* reads
+   `~/Library/Containers/dev.leandrop0x.foreground/…/regions/r_48.87_2.30`. On
+   this seat's runs it blocked for over two minutes, twice, at ~3% CPU; the
+   estimator it calls takes 1.9 s. A plain `ls` of that folder then blocked
+   too — the operating system was holding the folder (a pending privacy prompt
+   or a sync provider; not visible from here). The code is not at fault; the
+   test is: a default-suite test must never depend on the owner's live data.
+   Copy the Paris region's cells once into `~/dev/ssa-walkable-data/` and read
+   them there.
+2. **Fix the dropped squares for pin studies — a build-40 bug, confirmed on
+   `main`.** `cellsToExtractJson` (`regions.dart:393`) writes nodes and ways
+   only; *Update squares* puts relation squares into the cells, so every
+   walkable pin study built from a downloaded region has been missing them.
+   Carry `relations` through `regionCellsForBox` and `cellsToExtractJson`.
+   Changing pin-study results is the point here; vehicular must stay
+   byte-identical (it ignores relations — prove it again).
+3. **The atlas wording for region studies** — no circle; name the band along
+   the box. Pin-study wording unchanged.
+4. **`ss-cli --region-box` without `--study-m` panics**, and the report's
+   reproduction command omits it. Default `study_m` to the largest radius when
+   a box is given.
+
+**Correction to what the owner was told.** A whole-region walkable run is not
+"under a minute" at Paris scale. Singapore's 150,030 segments took 44.5 s, but
+the Paris region's 219,101 took **12 minutes**, almost all of it
+single-threaded cleaning (`heal_endpoints`, `rebuild_adj`) before the analysis
+starts — and `main` takes the same on the same map, so it is the cleaning, not
+region mode. The region dialog's time estimate must include it. Speeding up
+cleaning is engine work under the byte-identity rule and gets its own item
+(P30).
