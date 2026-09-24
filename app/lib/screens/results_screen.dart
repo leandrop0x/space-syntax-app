@@ -37,6 +37,7 @@ import '../engine.dart' as engine;
 import '../mercator.dart' as merc;
 import '../models.dart';
 import '../tiles.dart';
+import 'breakpoints.dart';
 import 'nav.dart';
 
 /// The classic space syntax spectrum, lowest to highest. Seven equal-count
@@ -56,7 +57,6 @@ const _surface = Color(0xFF161B22);
 const _border = Color(0xFF232A33);
 const _text = Color(0xFFEDF1F6);
 const _dim = Color(0xFF8B95A3);
-const _wideBreakpoint = 700.0;
 
 class ResultsScreen extends StatefulWidget {
   final StudyResults results;
@@ -130,6 +130,28 @@ class _ResultsScreenState extends State<ResultsScreen>
   Size _mapSize = Size.zero;
 
   String get key => '${measure}_R$radius';
+
+  /// Phone: the legend's value rows are folded away until asked for, so the
+  /// map keeps its space. The wide layout always shows them.
+  bool legendOpen = false;
+
+  // The legend's rows for [key], recomputed only when the key or the study
+  // changes: ranging sorts every in-study value, which a rebuild per frame of
+  // a pan should not pay for.
+  StudyResults? _legendFor;
+  String? _legendKey;
+  List<({int klass, String range, int count})> _legendRowsCache = const [];
+
+  /// The legend rows the printed atlas would print for this measure and
+  /// radius — the same function, over the same values (P25).
+  List<({int klass, String range, int count})> get legendRows {
+    if (!identical(_legendFor, res) || _legendKey != key) {
+      _legendFor = res;
+      _legendKey = key;
+      _legendRowsCache = atlasLegendRows(res.classRanges(key));
+    }
+    return _legendRowsCache;
+  }
 
   /// Foreground-network filter (issue #13). Off by default.
   ///
@@ -1093,7 +1115,7 @@ class _ResultsScreenState extends State<ResultsScreen>
       title: '$_title — Results',
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final wide = constraints.maxWidth >= _wideBreakpoint;
+          final wide = isWide(constraints);
           return Scaffold(
             backgroundColor: wide ? const Color(0xFF10141A) : _bg,
             body: wide ? _buildWide(context) : _buildCompact(context),
@@ -1525,153 +1547,170 @@ class _ResultsScreenState extends State<ResultsScreen>
                 border: Border(right: BorderSide(color: _border)),
               ),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              // The controls scroll and the study's footer stays put: seven
+              // legend rows and a detail card no longer fit a short window
+              // under a Spacer without overflowing.
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      const BackHome(),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            LayoutBuilder(
-                              builder: (context, constraints) => Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 6,
-                                children: [
-                                  ConstrainedBox(
-                                    // Wrap gives each child its own
-                                    // intrinsic width rather than sharing
-                                    // space the way Flexible/Expanded do —
-                                    // bounding it here is what keeps a long
-                                    // name truncating instead of overflowing
-                                    // whatever room the badge leaves.
-                                    constraints: BoxConstraints(
-                                      maxWidth: res.isPedestrian
-                                          ? math.max(
-                                              0,
-                                              constraints.maxWidth - 76,
-                                            )
-                                          : constraints.maxWidth,
-                                    ),
-                                    child: Text(
-                                      (widget.studyName?.trim() ?? '').isEmpty
-                                          ? 'Study results'
-                                          : widget.studyName!.trim(),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w600,
-                                        color: _text,
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const BackHome(),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    LayoutBuilder(
+                                      builder: (context, constraints) => Wrap(
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        spacing: 6,
+                                        children: [
+                                          ConstrainedBox(
+                                            // Wrap gives each child its own
+                                            // intrinsic width rather than sharing
+                                            // space the way Flexible/Expanded do —
+                                            // bounding it here is what keeps a long
+                                            // name truncating instead of overflowing
+                                            // whatever room the badge leaves.
+                                            constraints: BoxConstraints(
+                                              maxWidth: res.isPedestrian
+                                                  ? math.max(
+                                                      0,
+                                                      constraints.maxWidth - 76,
+                                                    )
+                                                  : constraints.maxWidth,
+                                            ),
+                                            child: Text(
+                                              (widget.studyName?.trim() ?? '')
+                                                      .isEmpty
+                                                  ? 'Study results'
+                                                  : widget.studyName!.trim(),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 17,
+                                                fontWeight: FontWeight.w600,
+                                                color: _text,
+                                              ),
+                                            ),
+                                          ),
+                                          if (res.isPedestrian)
+                                            _walkableBadge(),
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                  if (res.isPedestrian) _walkableBadge(),
-                                ],
+                                    Text(
+                                      widget.place,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontFamily: 'monospace',
+                                        color: _dim,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              _circleButton(
+                                showNames ? Icons.label : Icons.label_off,
+                                () => setState(() => showNames = !showNames),
+                              ),
+                              if (widget.onReRun != null ||
+                                  widget.onMovePin != null) ...[
+                                const SizedBox(width: 8),
+                                _circleButton(Icons.history, _showRerunSheet),
+                              ],
+                              const SizedBox(width: 8),
+                              _shareButton(),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          // scales down rather than overflow a tablet's
+                          // narrower sidebar, as the phone's top bar does
+                          SizedBox(
+                            width: double.infinity,
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: _segmented(),
                               ),
                             ),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Radius',
+                            style: TextStyle(fontSize: 13, color: _dim),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final r in res.radii)
+                                _chip(
+                                  'R$r',
+                                  r == radius,
+                                  () => setState(() => radius = r),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Frames',
+                            style: TextStyle(fontSize: 13, color: _dim),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final f in frames) _frameChip(f),
+                              _addFrameChip(),
+                            ],
+                          ),
+                          if (activeFrame?.clip != null &&
+                              widget.studyM != null) ...[
+                            const SizedBox(height: 6),
                             Text(
-                              widget.place,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontFamily: 'monospace',
-                                color: _dim,
-                              ),
+                              'Values valid within ${_distance(widget.studyM!)} of the pin',
+                              style: const TextStyle(fontSize: 11, color: _dim),
                             ),
                           ],
-                        ),
+                          const SizedBox(height: 16),
+                          _legendRows(),
+                          const SizedBox(height: 10),
+                          _satSlider(width: 170),
+                          const SizedBox(height: 12),
+                          _foregroundFilter(),
+                          const SizedBox(height: 12),
+                          if (selected != null) _detailCard(selected!),
+                        ],
                       ),
-                      _circleButton(
-                        showNames ? Icons.label : Icons.label_off,
-                        () => setState(() => showNames = !showNames),
-                      ),
-                      if (widget.onReRun != null ||
-                          widget.onMovePin != null) ...[
-                        const SizedBox(width: 8),
-                        _circleButton(Icons.history, _showRerunSheet),
-                      ],
-                      const SizedBox(width: 8),
-                      _shareButton(),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: Center(child: _segmented()),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Radius',
-                    style: TextStyle(fontSize: 13, color: _dim),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final r in res.radii)
-                        _chip(
-                          'R$r',
-                          r == radius,
-                          () => setState(() => radius = r),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Frames',
-                    style: TextStyle(fontSize: 13, color: _dim),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final f in frames) _frameChip(f),
-                      _addFrameChip(),
-                    ],
-                  ),
-                  if (activeFrame?.clip != null && widget.studyM != null) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      'Values valid within ${_distance(widget.studyM!)} of the pin',
-                      style: const TextStyle(fontSize: 11, color: _dim),
                     ),
-                  ],
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          height: 6,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(3),
-                            gradient: const LinearGradient(colors: _ramp),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      const Text(
-                        'LOW - HIGH',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontFamily: 'monospace',
-                          color: _dim,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                    ],
                   ),
-                  const SizedBox(height: 10),
-                  _satSlider(width: 170),
-                  const SizedBox(height: 12),
-                  _foregroundFilter(),
-                  const SizedBox(height: 12),
-                  if (selected != null) _detailCard(selected!),
-                  const Spacer(),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const ValueKey('results-cleanup-report'),
+                      onPressed: _showCleaningSheet,
+                      icon: const Icon(
+                        Icons.cleaning_services_outlined,
+                        size: 16,
+                        color: _dim,
+                      ),
+                      label: const Text(
+                        'Cleanup report',
+                        style: TextStyle(fontSize: 12.5, color: _text),
+                      ),
+                    ),
+                  ),
                   Text(
                     '${res.inStudyCount} segments in study area\n${gates.length} gates - '
                     '${res.isPedestrian ? 'walkable' : 'vehicular'} graph - tulip 1024',
@@ -1757,6 +1796,8 @@ class _ResultsScreenState extends State<ResultsScreen>
                       const SizedBox(width: 7),
                       _circleButton(Icons.history, _showRerunSheet),
                     ],
+                    const SizedBox(width: 7),
+                    _cleanupButton(),
                   ],
                 ),
               ),
@@ -2669,7 +2710,9 @@ class _ResultsScreenState extends State<ResultsScreen>
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => Padding(
+      // scrolls: the report is taller than a sheet's share of a phone or a
+      // landscape tablet, and overflowed both
+      builder: (_) => SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 36),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2788,80 +2831,177 @@ class _ResultsScreenState extends State<ResultsScreen>
     ),
   );
 
-  Widget _legend() => GestureDetector(
-    onTap: _showCleaningSheet,
-    child: Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: _surface.withValues(alpha: 0.9),
-        border: Border.all(color: _border),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '$measure - R$radius',
-            style: const TextStyle(
-              fontSize: 10.5,
-              fontFamily: 'monospace',
-              color: _dim,
-              letterSpacing: 1,
-            ),
+  /// The phone's floating legend: measure and radius, then the seven
+  /// quantile classes with their value ranges and segment counts — the
+  /// printed atlas's legend, on screen (P25). Folded to the colour bar until
+  /// tapped, so it does not cover the map it explains.
+  Widget _legend() => Container(
+    key: const ValueKey('results-legend'),
+    padding: const EdgeInsets.all(10),
+    decoration: BoxDecoration(
+      color: _surface.withValues(alpha: 0.9),
+      border: Border.all(color: _border),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          key: const ValueKey('results-legend-toggle'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => legendOpen = !legendOpen),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '$measure - R$radius',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontFamily: 'monospace',
+                      color: _dim,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    legendOpen ? Icons.expand_more : Icons.expand_less,
+                    size: 14,
+                    color: _dim,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (legendOpen)
+                _legendRows()
+              else ...[
+                Container(
+                  width: 120,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(3),
+                    gradient: const LinearGradient(colors: _ramp),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'tap for values',
+                  style: TextStyle(
+                    fontSize: 8.5,
+                    color: _dim,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ],
+            ],
           ),
-          const SizedBox(height: 6),
-          Container(
-            width: 120,
-            height: 6,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(3),
-              gradient: const LinearGradient(colors: _ramp),
-            ),
-          ),
+        ),
+        if (res.isPedestrian) ...[
           const SizedBox(height: 4),
           const Text(
-            'cleanup report',
-            style: TextStyle(fontSize: 8.5, color: _dim, letterSpacing: 0.5),
+            'walkable network - squares, footways and paths kept',
+            style: TextStyle(fontSize: 8.5, color: Color(0xFF3FB566)),
           ),
-          if (res.isPedestrian) ...[
-            const SizedBox(height: 4),
-            const Text(
-              'walkable network - squares, footways and paths kept',
-              style: TextStyle(fontSize: 8.5, color: Color(0xFF3FB566)),
-            ),
-          ],
-          if (activeFrame?.clip != null && widget.studyM != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              'values valid within ${_distance(widget.studyM!)} of the pin',
-              style: const TextStyle(fontSize: 8.5, color: _dim),
-            ),
-          ],
-          // A sampled study must never look like an exact one, so this sits
-          // on the legend, permanently, wherever choice is shown (P5 item 8).
-          if (res.choiceSampled != null) ...[
-            const SizedBox(height: 5),
-            Row(
+        ],
+        if (activeFrame?.clip != null && widget.studyM != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            'values valid within ${_distance(widget.studyM!)} of the pin',
+            style: const TextStyle(fontSize: 8.5, color: _dim),
+          ),
+        ],
+        // A sampled study must never look like an exact one, so this sits
+        // on the legend, permanently, wherever choice is shown (P5 item 8).
+        if (res.choiceSampled != null) ...[
+          const SizedBox(height: 5),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.functions, size: 11, color: Color(0xFFE8A28A)),
+              const SizedBox(width: 4),
+              Text(
+                'CHOICE SAMPLED '
+                '${(((res.choiceSampled!['fraction'] as num?)?.toDouble() ?? 0) * 100).round()}%',
+                style: const TextStyle(
+                  fontSize: 8.5,
+                  letterSpacing: 0.8,
+                  fontFamily: 'monospace',
+                  color: Color(0xFFE8A28A),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    ),
+  );
+
+  /// The seven classes, highest first: swatch, value range, segment count —
+  /// row for row what the atlas prints ([atlasLegendRows]).
+  Widget _legendRows() {
+    final rows = legendRows;
+    return Column(
+      key: const ValueKey('results-legend-rows'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          atlasLegendTitle,
+          style: TextStyle(
+            fontSize: 9.5,
+            fontWeight: FontWeight.w600,
+            color: _dim,
+          ),
+        ),
+        const SizedBox(height: 4),
+        if (rows.isEmpty)
+          const Text(
+            'no values in the study area',
+            style: TextStyle(fontSize: 10, color: _dim),
+          ),
+        for (final r in rows)
+          Padding(
+            key: ValueKey('results-legend-row-${r.klass}'),
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.functions, size: 11, color: Color(0xFFE8A28A)),
-                const SizedBox(width: 4),
+                Container(width: 16, height: 8, color: _ramp[r.klass]),
+                const SizedBox(width: 6),
                 Text(
-                  'CHOICE SAMPLED '
-                  '${(((res.choiceSampled!['fraction'] as num?)?.toDouble() ?? 0) * 100).round()}%',
+                  r.range,
                   style: const TextStyle(
-                    fontSize: 8.5,
-                    letterSpacing: 0.8,
+                    fontSize: 10.5,
                     fontFamily: 'monospace',
-                    color: Color(0xFFE8A28A),
+                    color: _text,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '${r.count}',
+                  style: const TextStyle(
+                    fontSize: 9.5,
+                    fontFamily: 'monospace',
+                    color: _dim,
                   ),
                 ),
               ],
             ),
-          ],
-        ],
-      ),
-    ),
+          ),
+      ],
+    );
+  }
+
+  /// The cleanup report's own control. It used to be the legend itself — tap
+  /// the colour bar — which the legend's new values made untenable, and which
+  /// the wide layout never showed at all.
+  Widget _cleanupButton() => Tooltip(
+    message: 'Cleanup report',
+    child: _circleButton(Icons.cleaning_services_outlined, _showCleaningSheet),
   );
 
   Widget _detailSheet(SegmentResult s) {

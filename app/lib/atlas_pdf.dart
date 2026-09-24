@@ -10,7 +10,7 @@
 //
 // Print conventions: white ground, satellite imagery faded back so the
 // network reads over it, context network beyond the study radius in pale
-// grey, in-study segments in the same five-class quantile ramp the app uses
+// grey, in-study segments in the same seven-class quantile ramp the app uses
 // on screen, stroke weight rising with class so the foreground network
 // carries at print size.
 
@@ -28,8 +28,8 @@ import 'atlas_data.dart';
 
 /// The classic space syntax spectrum, lowest to highest: violet, indigo, blue,
 /// green, yellow, orange, red. Seven equal-count classes, which is how the
-/// field reports and how depthmapX prints, rather than the five the on-screen
-/// map uses. Values are chosen to hold their identity on a darkened aerial —
+/// field reports and how depthmapX prints — the same seven the on-screen map
+/// uses. Values are chosen to hold their identity on a darkened aerial —
 /// pure yellow in particular disappears on a pale ground, so it is pulled down
 /// towards gold.
 const atlasRampHex = [
