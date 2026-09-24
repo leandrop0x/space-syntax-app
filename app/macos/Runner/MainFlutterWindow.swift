@@ -1,8 +1,10 @@
 import Cocoa
 import FlutterMacOS
+import MapKit
 
 class MainFlutterWindow: NSWindow {
   private var cloudChannel: FlutterMethodChannel?
+  private var placeSearch: PlaceSearchChannel?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -16,6 +18,7 @@ class MainFlutterWindow: NSWindow {
     registerCloudChannel(messenger)
     registerDeviceBudgetChannel(messenger)
     registerWindowChannel(messenger)
+    placeSearch = PlaceSearchChannel(messenger: messenger)
 
     super.awakeFromNib()
   }
@@ -156,5 +159,129 @@ class MainFlutterWindow: NSWindow {
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+}
+
+/// P24: Apple's map search, for places not in any downloaded map. The app's
+/// own search (place_index.dart) always runs first, on the device; this is the
+/// section below it, and it is the only part of search that leaves the device
+/// — what the analyst types, with the area the map is showing so suggestions
+/// are nearby ones, goes to Apple. The privacy policy says so. Nothing is sent
+/// until something is typed into the search field.
+///
+/// dev.leandrop0x.foreground/search:
+///   available            -> true (the channel's presence is the answer)
+///   complete {query, lat?, lon?, spanM?}
+///                        -> [{i, title, subtitle}] from MKLocalSearchCompleter;
+///                           a newer query answers the older one with []
+///   resolve {i}          -> {name, lat, lon} for suggestion i of the last
+///                           answer, via MKLocalSearch; null if not found
+final class PlaceSearchChannel: NSObject, MKLocalSearchCompleterDelegate {
+  private let completer = MKLocalSearchCompleter()
+  private var pending: FlutterResult?
+  private var lastResults: [MKLocalSearchCompletion] = []
+  private var activeSearch: MKLocalSearch?
+  private var seq = 0
+
+  init(messenger: FlutterBinaryMessenger) {
+    super.init()
+    completer.delegate = self
+    completer.resultTypes = [.address, .pointOfInterest]
+    let channel = FlutterMethodChannel(
+      name: "dev.leandrop0x.foreground/search", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(nil)
+        return
+      }
+      let args = call.arguments as? [String: Any] ?? [:]
+      switch call.method {
+      case "available":
+        result(true)
+      case "complete":
+        self.complete(args, result)
+      case "resolve":
+        self.resolve(args, result)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func finish(_ value: Any?) {
+    let r = pending
+    pending = nil
+    r?(value)
+  }
+
+  private func answer(_ results: [MKLocalSearchCompletion]) -> [[String: Any]] {
+    return results.prefix(8).enumerated().map { item in
+      ["i": item.offset, "title": item.element.title, "subtitle": item.element.subtitle]
+    }
+  }
+
+  private func complete(_ args: [String: Any], _ result: @escaping FlutterResult) {
+    finish([[String: Any]]()) // a newer query supersedes the one still waiting
+    let q = (args["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard q.count >= 2 else {
+      result([[String: Any]]())
+      return
+    }
+    if let lat = args["lat"] as? Double, let lon = args["lon"] as? Double {
+      let span = (args["spanM"] as? Double) ?? 50_000
+      completer.region = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: lat, longitude: lon),
+        latitudinalMeters: span, longitudinalMeters: span)
+    }
+    if q == completer.queryFragment && !completer.results.isEmpty {
+      // the completer does not call back for an unchanged fragment
+      lastResults = completer.results
+      result(answer(lastResults))
+      return
+    }
+    pending = result
+    seq += 1
+    let mine = seq
+    completer.queryFragment = q
+    // never leave the Dart side waiting: no answer in 6 s is an empty one
+    DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+      guard let self = self, self.seq == mine, self.pending != nil else { return }
+      self.finish([[String: Any]]())
+    }
+  }
+
+  func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+    lastResults = completer.results
+    finish(answer(lastResults))
+  }
+
+  func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+    finish([[String: Any]]())
+  }
+
+  private func resolve(_ args: [String: Any], _ result: @escaping FlutterResult) {
+    guard let i = args["i"] as? Int, i >= 0, i < lastResults.count else {
+      result(nil)
+      return
+    }
+    let chosen = lastResults[i]
+    let search = MKLocalSearch(request: MKLocalSearch.Request(completion: chosen))
+    activeSearch = search
+    search.start { [weak self] response, _ in
+      self?.activeSearch = nil
+      guard let item = response?.mapItems.first else {
+        result(nil)
+        return
+      }
+      let c = Self.coordinate(of: item)
+      result(["name": item.name ?? chosen.title, "lat": c.latitude, "lon": c.longitude])
+    }
+  }
+
+  private static func coordinate(of item: MKMapItem) -> CLLocationCoordinate2D {
+    if #available(iOS 26.0, macOS 26.0, *) {
+      return item.location.coordinate
+    }
+    return item.placemark.coordinate
   }
 }

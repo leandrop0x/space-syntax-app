@@ -15,6 +15,7 @@ import '../regions.dart';
 import '../tiles.dart';
 import 'breakpoints.dart';
 import 'nav.dart';
+import 'place_search_field.dart';
 
 const _bg = Color(0xFF10141A);
 const _mapBg = Color(0xFF0C1015);
@@ -158,6 +159,8 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _header(),
               const SizedBox(height: 12),
+              _search(),
+              const SizedBox(height: 10),
               // picker map
               _pickerMap(height: 240),
               ..._controls(),
@@ -186,12 +189,21 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
                 child: SingleChildScrollView(
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: _controls()),
+                      children: [_search(), ..._controls()]),
                 ),
               ),
             ]),
           ),
         ]),
+      );
+
+  /// P24: find a street, square or place and centre the area on it.
+  Widget _search() => PlaceSearchField(
+        near: () => (lat: _lat, lon: _lon),
+        onPick: (lat, lon, _) => setState(() {
+          _lat = lat;
+          _lon = lon;
+        }),
       );
 
   Widget _header() => Row(children: [

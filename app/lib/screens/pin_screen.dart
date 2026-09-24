@@ -17,6 +17,7 @@ import '../study_store.dart';
 import '../tiles.dart';
 import 'breakpoints.dart';
 import 'nav.dart';
+import 'place_search_field.dart';
 import 'pin_map.dart';
 import 'pipeline_screen.dart';
 import '../location.dart';
@@ -525,6 +526,8 @@ class _PinScreenState extends State<PinScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     ..._header(),
+                    _search(),
+                    const SizedBox(height: 12),
                     SizedBox(height: 240, child: _mapView()),
                     const SizedBox(height: 12),
                     ..._controls(),
@@ -545,7 +548,12 @@ class _PinScreenState extends State<PinScreen> {
             child: SingleChildScrollView(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [..._header(), ..._controls()]),
+                  children: [
+                    ..._header(),
+                    _search(),
+                    const SizedBox(height: 16),
+                    ..._controls(),
+                  ]),
             ),
           ),
         ),
@@ -568,6 +576,16 @@ class _PinScreenState extends State<PinScreen> {
             style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
         SizedBox(height: 16),
       ];
+
+  /// P24: find a street, square or place and put the crosshair on it.
+  Widget _search() => PlaceSearchField(
+        near: () => (lat: _pin.value.$1, lon: _pin.value.$2),
+        onPick: (lat, lon, _) {
+          latCtl.text = lat.toStringAsFixed(5);
+          lonCtl.text = lon.toStringAsFixed(5);
+          _mapKey.currentState?.moveTo(lat, lon);
+        },
+      );
 
   /// Typed coordinates move the map. Without this the binding is one-way
   /// (map -> fields) and entering a far-away place leaves the satellite view

@@ -1,11 +1,13 @@
 // Names for studies and regions, suggested from the map itself (P11, §5).
 //
-// Never from a geocoding service: the privacy policy says location never
-// leaves the device, and the street network already knows what a place is
-// called. A study is named after the most important roads near its pin —
-// "Ayala Avenue · Paseo de Roxas" — prefixed with the downloaded region it
-// sits in, when there is one. The suggestion is only ever a starting point:
-// every name field stays editable.
+// Never from a geocoding service: a name is suggested without the analyst
+// asking for anything, so it must send nothing anywhere, and the street
+// network already knows what a place is called. (The one thing that does
+// reach Apple is the search field, and only what the analyst types into it —
+// P24, and the privacy policy says so.) A study is named after the most
+// important roads near its pin — "Ayala Avenue · Paseo de Roxas" — prefixed
+// with the downloaded region it sits in, when there is one. The suggestion is
+// only ever a starting point: every name field stays editable.
 
 import 'dart:convert';
 import 'dart:io';
