@@ -21,4 +21,5 @@ bool isWide(BoxConstraints constraints) =>
 const readingWidth = 640.0;
 
 /// A wide screen's side panel: the list and controls that sit beside a map.
-const sidePanelWidth = 380.0;
+/// The width the pin and pipeline screens' rails already had.
+const sidePanelWidth = 400.0;

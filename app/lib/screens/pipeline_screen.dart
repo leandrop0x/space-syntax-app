@@ -18,6 +18,7 @@ import '../rerun.dart';
 import '../study_store.dart';
 import '../tiles.dart';
 import 'inspector_screen.dart';
+import 'breakpoints.dart';
 import 'nav.dart';
 import 'pin_screen.dart';
 import 'results_screen.dart';
@@ -441,7 +442,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
           child: LayoutBuilder(builder: (context, c) {
             // Wide screens (Mac, iPad): the map owns the canvas and the stages
             // live in a side rail, the way the pin screen already does it.
-            return c.maxWidth >= 700 ? _buildWide() : _buildCompact();
+            return isWide(c) ? _buildWide() : _buildCompact();
           }),
         ),
       ),
@@ -472,7 +473,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
           ),
         ),
         SizedBox(
-          width: 400,
+          width: sidePanelWidth,
           child: Container(
             decoration: const BoxDecoration(
                 border: Border(left: BorderSide(color: _border))),

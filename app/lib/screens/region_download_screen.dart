@@ -13,6 +13,7 @@ import '../mercator.dart' as merc;
 import '../paths.dart';
 import '../regions.dart';
 import '../tiles.dart';
+import 'breakpoints.dart';
 import 'nav.dart';
 
 const _bg = Color(0xFF10141A);
@@ -138,171 +139,214 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
   }
 
   Widget _page() {
-    final (s, w, n, e) = _bbox;
     return Scaffold(
       backgroundColor: _bg,
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 620),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  BackHome(
-                      enabled: !_downloading,
-                      onBack: () => Navigator.of(context).pop(false)),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Download an area',
-                          style: TextStyle(
-                              fontSize: 20, fontWeight: FontWeight.w600, color: _text)),
-                      Text('Anywhere in the world, once - studies inside it then need no network',
-                          style: TextStyle(fontSize: 12, color: _dim)),
-                    ]),
-                  ),
-                ]),
-                const SizedBox(height: 12),
-                // picker map
-                SizedBox(
-                  height: 240,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Stack(children: [
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _PickerPainter(_lat, _lon, _sizeKm, _tiles),
-                          size: Size.infinite,
-                        ),
-                      ),
-                      Positioned(
-                        right: 10,
-                        bottom: 10,
-                        child: Tooltip(
-                          message: 'Use my location',
-                          child: InkWell(
-                            onTap: _locating ? null : _locate,
-                            borderRadius: BorderRadius.circular(22),
-                            child: Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: const Color(0xE6161B22),
-                                border: Border.all(color: _border),
-                                borderRadius: BorderRadius.circular(22),
-                              ),
-                              child: _locating
-                                  ? const Padding(
-                                      padding: EdgeInsets.all(12),
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2, color: _dim))
-                                  : const Icon(Icons.my_location,
-                                      size: 18, color: Color(0xFFB8C2CE)),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ]),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _nameCtl,
-                      style: const TextStyle(color: _text, fontSize: 14),
-                      decoration: const InputDecoration(
-                        labelText: 'Region name',
-                        labelStyle: TextStyle(color: _dim, fontSize: 13),
-                        hintText: 'e.g. Metro Manila - or leave blank to name it from the map',
-                        hintStyle: TextStyle(color: _dim, fontSize: 13),
-                      ),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 10),
-                Row(children: [
-                  const Text('Centre', style: TextStyle(color: _dim, fontSize: 13)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: TextEditingController(text: _lat.toStringAsFixed(4)),
-                      keyboardType: TextInputType.number,
-                      style: const TextStyle(color: _text, fontSize: 14, fontFamily: 'monospace'),
-                      onSubmitted: (v) =>
-                          setState(() => _lat = double.tryParse(v) ?? _lat),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: TextEditingController(text: _lon.toStringAsFixed(4)),
-                      keyboardType: TextInputType.number,
-                      style: const TextStyle(color: _text, fontSize: 14, fontFamily: 'monospace'),
-                      onSubmitted: (v) =>
-                          setState(() => _lon = double.tryParse(v) ?? _lon),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 10),
-                Row(children: [
-                  Text('${_sizeKm.round()} km across',
-                      style: const TextStyle(color: _text, fontSize: 13.5)),
-                  Expanded(
-                    child: Slider(
-                      value: _sizeKm,
-                      min: 5,
-                      max: 60,
-                      divisions: 11,
-                      onChanged: _downloading ? null : (v) => setState(() => _sizeKm = v),
-                    ),
-                  ),
-                ]),
-                Text(estimateRegionSize(s, w, n, e),
-                    style: const TextStyle(fontSize: 12, color: _dim)),
-                const SizedBox(height: 10),
-                if (_downloading) ...[
-                  LinearProgressIndicator(
-                    value: _progress == null || _progress!.total == 0
-                        ? null
-                        : _progress!.done / _progress!.total,
-                    minHeight: 4,
-                    backgroundColor: _border,
-                    color: const Color(0xFF3FB3C6),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                      _progress == null
-                          ? 'Starting…'
-                          : '${_progress!.done} / ${_progress!.total} cells - '
-                              '${(_progress!.bytes / 1e6).toStringAsFixed(1)} MB - '
-                              '${_progress!.message}',
-                      style: const TextStyle(fontSize: 12, color: _dim)),
-                  const SizedBox(height: 6),
-                  const Text(
-                      'Each cell is kept as it arrives. If this is interrupted, the '
-                      'Regions page shows the area as incomplete and can resume it.',
-                      style: TextStyle(fontSize: 11.5, color: _dim, height: 1.4)),
-                ] else
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: _download,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _text,
-                        foregroundColor: _bg,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      child: const Text('Download this area'),
-                    ),
-                  ),
-              ]),
-            ),
-          ),
+        child: LayoutBuilder(
+          builder: (context, c) => isWide(c) ? _wide() : _compact(),
         ),
       ),
     );
+  }
+
+  /// Phone: one column, the map a strip above the controls (unchanged).
+  Widget _compact() => Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _header(),
+              const SizedBox(height: 12),
+              // picker map
+              _pickerMap(height: 240),
+              ..._controls(),
+            ]),
+          ),
+        ),
+      );
+
+  /// Tablet and desktop (P23): the map takes the window; the name, centre,
+  /// size and download sit beside it in a side panel.
+  Widget _wide() => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _header(),
+          const SizedBox(height: 12),
+          Expanded(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(
+                key: const ValueKey('region-download-map'),
+                child: _pickerMap(height: double.infinity),
+              ),
+              const SizedBox(width: 16),
+              SizedBox(
+                key: const ValueKey('region-download-panel'),
+                width: sidePanelWidth,
+                child: SingleChildScrollView(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: _controls()),
+                ),
+              ),
+            ]),
+          ),
+        ]),
+      );
+
+  Widget _header() => Row(children: [
+        BackHome(
+            enabled: !_downloading,
+            onBack: () => Navigator.of(context).pop(false)),
+        const SizedBox(width: 12),
+        const Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Download an area',
+                style: TextStyle(
+                    fontSize: 20, fontWeight: FontWeight.w600, color: _text)),
+            Text('Anywhere in the world, once - studies inside it then need no network',
+                style: TextStyle(fontSize: 12, color: _dim)),
+          ]),
+        ),
+      ]);
+
+  Widget _pickerMap({required double height}) => SizedBox(
+        height: height,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: Stack(children: [
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _PickerPainter(_lat, _lon, _sizeKm, _tiles),
+                size: Size.infinite,
+              ),
+            ),
+            Positioned(
+              right: 10,
+              bottom: 10,
+              child: Tooltip(
+                message: 'Use my location',
+                child: InkWell(
+                  onTap: _locating ? null : _locate,
+                  borderRadius: BorderRadius.circular(22),
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: const Color(0xE6161B22),
+                      border: Border.all(color: _border),
+                      borderRadius: BorderRadius.circular(22),
+                    ),
+                    child: _locating
+                        ? const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: _dim))
+                        : const Icon(Icons.my_location,
+                            size: 18, color: Color(0xFFB8C2CE)),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      );
+
+  List<Widget> _controls() {
+    final (s, w, n, e) = _bbox;
+    return [
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(
+          child: TextField(
+            controller: _nameCtl,
+            style: const TextStyle(color: _text, fontSize: 14),
+            decoration: const InputDecoration(
+              labelText: 'Region name',
+              labelStyle: TextStyle(color: _dim, fontSize: 13),
+              hintText: 'e.g. Metro Manila - or leave blank to name it from the map',
+              hintStyle: TextStyle(color: _dim, fontSize: 13),
+            ),
+          ),
+        ),
+      ]),
+      const SizedBox(height: 10),
+      Row(children: [
+        const Text('Centre', style: TextStyle(color: _dim, fontSize: 13)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: TextField(
+            controller: TextEditingController(text: _lat.toStringAsFixed(4)),
+            keyboardType: TextInputType.number,
+            style: const TextStyle(color: _text, fontSize: 14, fontFamily: 'monospace'),
+            onSubmitted: (v) =>
+                setState(() => _lat = double.tryParse(v) ?? _lat),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: TextField(
+            controller: TextEditingController(text: _lon.toStringAsFixed(4)),
+            keyboardType: TextInputType.number,
+            style: const TextStyle(color: _text, fontSize: 14, fontFamily: 'monospace'),
+            onSubmitted: (v) =>
+                setState(() => _lon = double.tryParse(v) ?? _lon),
+          ),
+        ),
+      ]),
+      const SizedBox(height: 10),
+      Row(children: [
+        Text('${_sizeKm.round()} km across',
+            style: const TextStyle(color: _text, fontSize: 13.5)),
+        Expanded(
+          child: Slider(
+            value: _sizeKm,
+            min: 5,
+            max: 60,
+            divisions: 11,
+            onChanged: _downloading ? null : (v) => setState(() => _sizeKm = v),
+          ),
+        ),
+      ]),
+      Text(estimateRegionSize(s, w, n, e),
+          style: const TextStyle(fontSize: 12, color: _dim)),
+      const SizedBox(height: 10),
+      if (_downloading) ...[
+        LinearProgressIndicator(
+          value: _progress == null || _progress!.total == 0
+              ? null
+              : _progress!.done / _progress!.total,
+          minHeight: 4,
+          backgroundColor: _border,
+          color: const Color(0xFF3FB3C6),
+        ),
+        const SizedBox(height: 6),
+        Text(
+            _progress == null
+                ? 'Starting…'
+                : '${_progress!.done} / ${_progress!.total} cells - '
+                    '${(_progress!.bytes / 1e6).toStringAsFixed(1)} MB - '
+                    '${_progress!.message}',
+            style: const TextStyle(fontSize: 12, color: _dim)),
+        const SizedBox(height: 6),
+        const Text(
+            'Each cell is kept as it arrives. If this is interrupted, the '
+            'Regions page shows the area as incomplete and can resume it.',
+            style: TextStyle(fontSize: 11.5, color: _dim, height: 1.4)),
+      ] else
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: _download,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _text,
+              foregroundColor: _bg,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+            child: const Text('Download this area'),
+          ),
+        ),
+    ];
   }
 }
 

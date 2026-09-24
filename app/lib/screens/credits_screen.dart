@@ -4,6 +4,7 @@
 
 import 'package:flutter/material.dart';
 
+import 'breakpoints.dart';
 import 'nav.dart';
 
 const _bg = Color(0xFF10141A);
@@ -89,85 +90,157 @@ class CreditsScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: _bg,
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const SizedBox(height: 12),
-                Row(children: [
-                  const BackHome(),
-                  const SizedBox(width: 14),
-                  const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Standing on shoulders',
-                        style: TextStyle(
-                            fontSize: 20, fontWeight: FontWeight.w600, color: _text)),
-                    Text('the research, software and data behind this app',
-                        style: TextStyle(fontSize: 12, color: _dim)),
-                  ]),
-                ]),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.only(top: 8, bottom: 24),
-                    children: [
-                      for (final (title, sub, credits) in _sections) ...[
-                        const SizedBox(height: 14),
-                        Text(title.toUpperCase(),
-                            style: const TextStyle(
-                                fontSize: 11,
-                                fontFamily: 'monospace',
-                                letterSpacing: 1.5,
-                                color: _accent)),
-                        Text(sub, style: const TextStyle(fontSize: 11.5, color: _dim)),
-                        const SizedBox(height: 8),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: _surface,
-                            border: Border.all(color: _border),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Column(children: [
-                            for (var i = 0; i < credits.length; i++) ...[
-                              if (i > 0)
-                                const Divider(height: 1, color: _border),
-                              Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(credits[i].title,
-                                          style: const TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w600,
-                                              color: _text)),
-                                      const SizedBox(height: 3),
-                                      Text(credits[i].detail,
-                                          style: const TextStyle(
-                                              fontSize: 12.5,
-                                              height: 1.45,
-                                              color: Color(0xFF9AA5B2))),
-                                    ]),
-                              ),
-                            ],
-                          ]),
-                        ),
-                      ],
-                      const SizedBox(height: 20),
-                      const Text(
-                          'This app stands on four decades of space syntax research. '
-                          'Errors and simplifications are ours, not theirs.',
-                          style: TextStyle(
-                              fontSize: 11.5, fontStyle: FontStyle.italic, color: _dim)),
-                    ],
-                  ),
-                ),
-              ]),
-            ),
-          ),
+        child: LayoutBuilder(
+          builder: (context, c) => isWide(c) ? _wide() : _compact(),
         ),
       ),
     );
   }
+
+  /// Phone: one column of sections (unchanged).
+  Widget _compact() => Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const SizedBox(height: 12),
+              _header(),
+              const SizedBox(height: 8),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.only(top: 8, bottom: 24),
+                  children: [
+                    for (final sec in _sections) ..._section(sec),
+                    const SizedBox(height: 20),
+                    _footnote(),
+                  ],
+                ),
+              ),
+            ]),
+          ),
+        ),
+      );
+
+  /// Tablet and desktop (P23): the sections in two columns, each kept to a
+  /// reading measure, so the page uses the window without a line of prose
+  /// running its full width.
+  Widget _wide() {
+    // balance the columns by how many credits each holds
+    final left = <(String, String, List<_Credit>)>[];
+    final right = <(String, String, List<_Credit>)>[];
+    var nl = 0, nr = 0;
+    for (final sec in _sections) {
+      if (nl <= nr) {
+        left.add(sec);
+        nl += sec.$3.length;
+      } else {
+        right.add(sec);
+        nr += sec.$3.length;
+      }
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const SizedBox(height: 12),
+        _header(),
+        const SizedBox(height: 8),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(top: 8, bottom: 24),
+            child: Center(
+              child: ConstrainedBox(
+                key: const ValueKey('credits-columns'),
+                constraints: const BoxConstraints(maxWidth: 2 * readingWidth + 32),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [for (final sec in left) ..._section(sec)]),
+                    ),
+                    const SizedBox(width: 32),
+                    Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [for (final sec in right) ..._section(sec)]),
+                    ),
+                  ]),
+                  const SizedBox(height: 20),
+                  _footnote(),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _header() => Row(children: [
+        const BackHome(),
+        const SizedBox(width: 14),
+        // Expanded: wraps rather than overflowing a narrow phone
+        const Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Standing on shoulders',
+                style: TextStyle(
+                    fontSize: 20, fontWeight: FontWeight.w600, color: _text)),
+            Text('the research, software and data behind this app',
+                style: TextStyle(fontSize: 12, color: _dim)),
+          ]),
+        ),
+      ]);
+
+  List<Widget> _section((String, String, List<_Credit>) sec) {
+    final (title, sub, credits) = sec;
+    return [
+      const SizedBox(height: 14),
+      Text(title.toUpperCase(),
+          style: const TextStyle(
+              fontSize: 11,
+              fontFamily: 'monospace',
+              letterSpacing: 1.5,
+              color: _accent)),
+      Text(sub, style: const TextStyle(fontSize: 11.5, color: _dim)),
+      const SizedBox(height: 8),
+      Container(
+        decoration: BoxDecoration(
+          color: _surface,
+          border: Border.all(color: _border),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(children: [
+          for (var i = 0; i < credits.length; i++) ...[
+            if (i > 0)
+              const Divider(height: 1, color: _border),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(credits[i].title,
+                        style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: _text)),
+                    const SizedBox(height: 3),
+                    Text(credits[i].detail,
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            height: 1.45,
+                            color: Color(0xFF9AA5B2))),
+                  ]),
+            ),
+          ],
+        ]),
+      ),
+    ];
+  }
+
+  Widget _footnote() => const Text(
+        'This app stands on four decades of space syntax research. '
+        'Errors and simplifications are ours, not theirs.',
+        style: TextStyle(
+            fontSize: 11.5, fontStyle: FontStyle.italic, color: _dim));
 }

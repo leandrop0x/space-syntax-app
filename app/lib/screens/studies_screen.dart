@@ -22,6 +22,7 @@ import 'package:file_selector/file_selector.dart';
 import '../transfer.dart';
 import '../share_anchor.dart';
 import 'credits_screen.dart';
+import 'breakpoints.dart';
 import 'nav.dart';
 import 'regions_screen.dart';
 import 'onboarding_screen.dart';
@@ -1258,11 +1259,14 @@ class _StudiesScreenState extends State<StudiesScreen> {
       child: Scaffold(
         backgroundColor: _bg,
         body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
+          child: LayoutBuilder(builder: (context, c) {
+            final wide = isWide(c);
+            // Phone: the 560-wide column, two cards across (unchanged).
+            // Tablet and desktop (P23): the Library fills the window and the
+            // grid takes as many columns as the width holds.
+            final pad = wide ? 24.0 : 20.0;
+            final page = Padding(
+                padding: EdgeInsets.all(pad),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const SizedBox(height: 16),
                   Row(children: [
@@ -1336,8 +1340,10 @@ class _StudiesScreenState extends State<StudiesScreen> {
                             ? GridView.builder(
                                 itemCount: studies.length,
                                 gridDelegate:
-                                    const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 2,
+                                    SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: wide
+                                      ? libraryColumns(c.maxWidth - 2 * pad)
+                                      : 2,
                                   crossAxisSpacing: 10,
                                   mainAxisSpacing: 10,
                                   childAspectRatio: 0.82,
@@ -1351,29 +1357,49 @@ class _StudiesScreenState extends State<StudiesScreen> {
                               ),
                   ),
                   const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _text,
-                        foregroundColor: _bg,
-                        shape:
-                            RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+                  // on a wide screen the button keeps a button's width,
+                  // bottom right, rather than a 1,500 px bar
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: SizedBox(
+                      width: wide ? sidePanelWidth : double.infinity,
+                      height: 52,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _text,
+                          foregroundColor: _bg,
+                          shape:
+                              RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+                        ),
+                        onPressed: () => Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => const PinScreen()))
+                            .then((_) => setState(() {})),
+                        child: const Text('Drop a new pin',
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                       ),
-                      onPressed: () => Navigator.of(context)
-                          .push(MaterialPageRoute(builder: (_) => const PinScreen()))
-                          .then((_) => setState(() {})),
-                      child: const Text('Drop a new pin',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                     ),
                   ),
                 ]),
-              ),
-            ),
-          ),
+              );
+            return wide
+                ? page
+                : Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: page,
+                    ),
+                  );
+          }),
         ),
       ),
     );
   }
 }
+
+/// How many Library cards fit across [available] points on a wide screen:
+/// cards about 280-320 points wide, never fewer than the phone's two (P23).
+int libraryColumns(double available) =>
+    math.max(2, ((available + _gridGap) / (_minCardWidth + _gridGap)).floor());
+
+const _minCardWidth = 280.0;
+const _gridGap = 10.0; // the grid's crossAxisSpacing

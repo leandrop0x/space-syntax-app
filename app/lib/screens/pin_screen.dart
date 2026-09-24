@@ -15,6 +15,7 @@ import '../regions.dart';
 import '../study_names.dart';
 import '../study_store.dart';
 import '../tiles.dart';
+import 'breakpoints.dart';
 import 'nav.dart';
 import 'pin_map.dart';
 import 'pipeline_screen.dart';
@@ -503,7 +504,7 @@ class _PinScreenState extends State<PinScreen> {
     return WindowTitle(
       title: 'New study',
       child: LayoutBuilder(builder: (context, c) {
-        final wide = c.maxWidth >= 700;
+        final wide = isWide(c);
         return Scaffold(
           backgroundColor: _bg,
           body: SafeArea(
@@ -536,7 +537,7 @@ class _PinScreenState extends State<PinScreen> {
   /// iPad / landscape: controls rail on the left, the map owns the canvas.
   Widget _buildWide() => Row(children: [
         SizedBox(
-          width: 400,
+          width: sidePanelWidth,
           child: Container(
             decoration: const BoxDecoration(
                 border: Border(right: BorderSide(color: _border))),
