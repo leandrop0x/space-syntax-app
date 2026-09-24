@@ -851,3 +851,13 @@ Covers: release `mac-41` on `leandrop0x/ss-extracts` with the verified
 `mac-latest` pointing at it — which makes every build-40 Mac announce build
 41. Order: the DMG first, its GitHub digest checked equal to the verified
 file, only then the manifest. `mac-40`, `mac-38` and the map-cell tags stay.
+
+**MAC BUILD 41 PUBLISHED, 25 Sep — verified from outside by this seat.**
+Release `mac-41` ("Latest"): `SpaceSyntaxApp-41.dmg`, 30,280,992 bytes;
+GitHub's digest and a fresh public download both sha256 `ea6291e8…1e43`, and
+the download is byte-identical to the file verified and launch-checked here.
+`mac-latest.json` (333 bytes) serves build 41, short 1.0.0, the `mac-41` URL
+and that sha256, so every build-40 Mac now announces build 41. `mac-40`
+(`79080a61…e576`), `mac-38` (`88a9faa1…da7a`) and the five map-cell releases
+unchanged. The coder saw the old manifest from a cache for about a minute
+after the upload; this seat's fetch, later and cache-busted, got the new one.
