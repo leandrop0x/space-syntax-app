@@ -24,22 +24,38 @@ class OnboardingScreen extends StatelessWidget {
     );
   }
 
-  /// Phone: one column (unchanged).
+  /// Phone: one column. Where the screen has room it looks as it always
+  /// did — the text centred by the two Spacers, the button at the foot. Where
+  /// it does not (a small phone, large text), the page scrolls instead of
+  /// overflowing: the column is at least the screen's height, and grows past
+  /// it when its content needs to.
   Widget _compact(BuildContext context) => Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Spacer(),
-              _headline(),
-              const SizedBox(height: 12),
-              _intro(),
-              const SizedBox(height: 28),
-              ..._rows(),
-              const Spacer(),
-              _start(context, width: double.infinity),
-            ]),
+          child: LayoutBuilder(
+            builder: (context, c) => SingleChildScrollView(
+              key: const ValueKey('onboarding-scroll'),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: c.maxHeight),
+                child: IntrinsicHeight(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Spacer(),
+                          _headline(),
+                          const SizedBox(height: 12),
+                          _intro(),
+                          const SizedBox(height: 28),
+                          ..._rows(),
+                          const Spacer(),
+                          _start(context, width: double.infinity),
+                        ]),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       );

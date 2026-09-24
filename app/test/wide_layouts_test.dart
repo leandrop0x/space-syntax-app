@@ -130,6 +130,38 @@ void main() {
     }
   });
 
+  testWidgets('phone Onboarding keeps its look when the screen has room', (
+    t,
+  ) async {
+    // a phone tall enough for the test font's text: nothing to scroll, the
+    // button at the foot of the screen and the text centred above it — the
+    // page as it always looked
+    const size = Size(390, 1600);
+    await _show(t, size, const OnboardingScreen());
+    expect(t.takeException(), isNull);
+    final scroll = t.state<ScrollableState>(
+      find.descendant(
+        of: find.byKey(const ValueKey('onboarding-scroll')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(scroll.position.maxScrollExtent, 0);
+    final button = t.getRect(find.text('Drop your first pin'));
+    expect(
+      size.height - button.bottom,
+      lessThan(28 + 52),
+      reason: 'the button sits at the foot',
+    );
+    final headline = t.getRect(
+      find.text('See how your streets really connect'),
+    );
+    expect(
+      headline.top,
+      greaterThan(28 + 50),
+      reason: 'the Spacer above still pushes the text down',
+    );
+  });
+
   for (final w in _widths.entries) {
     final wide = w.value.width >= wideBreakpoint;
     final label = '${w.key} (${w.value.width.round()} px)';
@@ -224,22 +256,28 @@ void main() {
       expect(edgeOf('Region b'), edgeOf('Region a'));
     });
 
-    testWidgets('$label: Region download puts the map beside the controls', (
-      t,
-    ) async {
-      await _show(t, w.value, const RegionDownloadScreen());
-      expect(t.takeException(), isNull);
-      expect(find.text('Download this area'), findsOneWidget);
-      if (!wide) {
-        expect(find.byKey(const ValueKey('region-download-map')), findsNothing);
-        return;
-      }
-      _expectBeside(t, 'region-download-map', 'region-download-panel');
-    });
+    testWidgets(
+      '$label: Region download puts the map beside the controls, search above them',
+      (t) async {
+        await _show(t, w.value, const RegionDownloadScreen());
+        expect(t.takeException(), isNull);
+        expect(find.text('Download this area'), findsOneWidget);
+        expect(find.byKey(const ValueKey('place-search')), findsOneWidget);
+        if (!wide) {
+          expect(
+            find.byKey(const ValueKey('region-download-map')),
+            findsNothing,
+          );
+          return;
+        }
+        _expectBeside(t, 'region-download-map', 'region-download-panel');
+      },
+    );
 
-    testWidgets('$label: Pin screen fits', (t) async {
+    testWidgets('$label: Pin screen fits, with its search field', (t) async {
       await _show(t, w.value, const PinScreen(initialName: 'test'));
       expect(t.takeException(), isNull);
+      expect(find.byKey(const ValueKey('place-search')), findsOneWidget);
     });
 
     testWidgets('$label: Credits keeps a reading measure', (t) async {
@@ -253,16 +291,30 @@ void main() {
     });
 
     testWidgets('$label: Onboarding keeps a reading measure', (t) async {
-      // The phone page is unchanged and not scrollable. The test font draws
-      // every glyph a full em wide, so its text wraps to far more lines than
-      // on a device and overflows 844 points by 357 (measured; pre-existing,
-      // not this round's). The phone case is checked at its width, not that
-      // height.
-      final size = wide ? w.value : Size(w.value.width, 1400);
-      await _show(t, size, const OnboardingScreen());
+      await _show(t, w.value, const OnboardingScreen());
       expect(t.takeException(), isNull);
       expect(find.text('Drop your first pin'), findsOneWidget);
-      if (!wide) return;
+      if (!wide) {
+        // at 390 x 844 the test font's text is taller than the screen: the
+        // page scrolls, and the button at its foot can be reached
+        final scroll = t.state<ScrollableState>(
+          find.descendant(
+            of: find.byKey(const ValueKey('onboarding-scroll')),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        expect(scroll.position.maxScrollExtent, greaterThan(0));
+        await t.scrollUntilVisible(
+          find.text('Drop your first pin'),
+          200,
+          scrollable: find.descendant(
+            of: find.byKey(const ValueKey('onboarding-scroll')),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        expect(t.takeException(), isNull);
+        return;
+      }
       final cols = t.getSize(find.byKey(const ValueKey('onboarding-columns')));
       expect((cols.width - 56 - 56) / 2, lessThanOrEqualTo(readingWidth));
       expect(cols.width, greaterThan(480), reason: 'no longer a phone column');
