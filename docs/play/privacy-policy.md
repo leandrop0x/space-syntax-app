@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Privacy Policy
 
-_Last updated: 29 August 2026_
+_Last updated: 24 September 2026_
 
 SpaceSyntaxApp is a space syntax analysis tool for street networks. It is
 made by Leandro Nicholas R. Poco (Consilio Operazioni Inc., Metro Manila,
@@ -11,14 +11,16 @@ no tracking of any kind. Your studies stay on your device.**
 
 ## What the app does with your location
 
-If you tap the location button on the pin screen or the map-region screen, the
-app asks Android or iOS for your current position and uses it to centre the
-map. That coordinate is used on the device to choose which part of the world
+If you tap the location button on the pin screen or the map-region screen, or
+choose to start the tutorial from where you are, the app asks Android or iOS
+for your current position and uses it to centre the map (for the tutorial, to
+place a small first study there). That coordinate is used on the device to choose which part of the world
 to analyse. It is not stored by us, not attached to any identity, and not sent
 to us — we operate no servers and receive nothing.
 
 You never have to use it. You can type coordinates or pan the map instead, and
-the app works identically.
+the app works identically; the tutorial runs on a sample study included with
+the app instead.
 
 ## What leaves your device
 
@@ -30,10 +32,20 @@ service concerned:
 - **OpenStreetMap road-centre-line data**, from pre-built extracts hosted on
   GitHub and, where no extract exists, from public Overpass API servers.
 - **Satellite imagery tiles**, from Esri's World Imagery service.
+- **Apple's map search, only if you type in the search field** (iPhone, iPad
+  and Mac). What you type, together with the area the map is showing so that
+  suggestions are nearby ones, is sent to Apple's map search. Street and
+  square names from the maps already on your device are searched on the
+  device and never sent; nothing goes to Apple unless you type. The Android
+  app has no Apple search.
+- **The Mac app's update check.** Once a day at most, the Mac app checks a
+  small file on GitHub to see whether a newer build exists. It sends nothing
+  about you or your studies.
 
 These services have their own privacy practices, which we do not control. The
-requests carry the map area you are working in — which, if you used the
-location button, is derived from where you were standing.
+map, imagery and search requests carry the map area you are working in —
+which, if you used the location button or started the tutorial from where you
+are, is derived from where you were standing.
 
 Nothing else leaves the device. The street networks you analyse, the results,
 your manual corrections and your notes are written to the app's private

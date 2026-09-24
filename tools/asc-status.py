@@ -7,6 +7,7 @@
 Signs its own ES256 JWT with openssl so there are no dependencies to install.
 """
 import base64, json, os, subprocess, sys, time, urllib.request, urllib.error
+from datetime import datetime
 
 HOME = os.path.expanduser("~")
 CFG = f"{HOME}/.appstoreconnect/private_keys/upload.json"
@@ -15,6 +16,25 @@ BUNDLE_ID = "dev.leandrop0x.foreground"
 cfg = json.load(open(CFG))
 KEY_ID, ISSUER = cfg["key_id"], cfg["issuer_id"]
 KEY_PATH = f"{HOME}/.appstoreconnect/private_keys/AuthKey_{KEY_ID}.p8"
+
+
+def when(stamp: str) -> str:
+    """App Store Connect's time, shown in this Mac's own time zone.
+
+    Apple writes e.g. `2026-09-21T02:14:07.000-07:00`. Cutting it at 19
+    characters dropped the `-07:00` and printed Pacific time as if it were
+    local, so build 40's upload looked seven hours old. Parse the offset and
+    convert instead.
+    """
+    if not stamp:
+        return ""
+    try:
+        t = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return stamp  # an unexpected shape: show it raw rather than guess
+    if t.tzinfo is None:
+        return t.strftime("%Y-%m-%d %H:%M:%S")
+    return t.astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
 
 
 def b64(raw: bytes) -> str:
@@ -72,11 +92,11 @@ if want:
         sys.exit(2)
     a = rows[0]["attributes"]
     print(f"build {want}: {a.get('processingState')}   "
-          f"uploaded {a.get('uploadedDate', '')[:19].replace('T', ' ')}")
+          f"uploaded {when(a.get('uploadedDate', ''))}")
     sys.exit(0 if a.get("processingState") == "VALID" else 1)
 
 st, b = get(f"apps/{app_id}/builds?limit=5")
 for x in b.get("data", []):
     a = x["attributes"]
     print(f"  build {a['version']:>3}  {a.get('processingState')}   "
-          f"{a.get('uploadedDate', '')[:19].replace('T', ' ')}")
+          f"{when(a.get('uploadedDate', ''))}")

@@ -23,6 +23,9 @@ const _longName = 'Metro Manila — Epifanio de los Santos Avenue · Ayala Avenu
 const _sizes = {
   'phone': Size(390, 844),
   'mac': Size(1280, 800),
+  // P23's other two widths: a landscape tablet and a large desktop window
+  'tablet': Size(1024, 768),
+  'desktop': Size(1600, 1000),
 };
 
 void _mockChannels() {

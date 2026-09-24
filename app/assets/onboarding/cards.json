@@ -1,0 +1,193 @@
+{
+  "_about": "P29 tutorial cards. Text from docs/onboarding-cards-draft.md, APPROVED PROVISIONALLY by the owner 24 Sep 2026 (all cards). Edit the words here; no code change is needed. 'anchor' names a control on the results screen: map, depth, measures, legend, satellite, radii. The optional card is offered after the last one as 'One more idea'.",
+  "cards": [
+    {
+      "id": "welcome",
+      "title": "See how your streets really connect",
+      "body": "Space syntax analysis — the method used in urban research and planning practice — computed entirely on your device.",
+      "rows": [
+        {
+          "icon": "location_on",
+          "title": "Drop a pin anywhere",
+          "body": "The street network around it is fetched from OpenStreetMap and cleaned automatically to research standards."
+        },
+        {
+          "icon": "timeline",
+          "title": "Two views of every street",
+          "body": "NACH finds the streets journeys pass through — the natural routes. NAIN finds the streets easiest to reach — the natural centres."
+        },
+        {
+          "icon": "radar",
+          "title": "Nine scales of movement",
+          "body": "From a 400 m walk to the whole city — the same streets play different roles at each scale."
+        },
+        {
+          "icon": "block",
+          "title": "Model real exclusion",
+          "body": "Tap gates onto guardhouses and resident-only exits so the analysis matches the city as it actually works."
+        }
+      ],
+      "source": null,
+      "anchor": null,
+      "screen": {},
+      "question": null,
+      "optional": false,
+      "approved": "provisional"
+    },
+    {
+      "id": "network",
+      "title": "It's the whole network",
+      "body": "Space is not a backdrop to what people do; it is part of it. What matters about a street is not the street alone but how it relates to every other street at once — its configuration. The app draws your streets as the analysis sees them: segments, joined at junctions.",
+      "source": "Hillier & Vaughan 2007; Hillier 1996.",
+      "anchor": "map",
+      "screen": {
+        "plain": true,
+        "awaitGuess": true
+      },
+      "question": "Which street do you think is the most connected here? Tap it.",
+      "optional": false,
+      "approved": "provisional"
+    },
+    {
+      "id": "angles",
+      "title": "People navigate by angles and turns, not metres",
+      "body": "In four London areas, movement on foot and by car was counted at 356 points and compared with three ways of measuring distance. Routes with the least change of angle matched the counts best in 11 of 16 tests, the fewest turns narrowly in the other 5 — and plain distance in metres never did best.",
+      "source": "Hillier & Iida 2005.",
+      "anchor": "depth",
+      "screen": {
+        "depthFromGuess": true,
+        "markGuess": true
+      },
+      "question": "Is the street two turns away \"closer\" than the one 200 m straight ahead?",
+      "optional": false,
+      "approved": "provisional"
+    },
+    {
+      "id": "two-things",
+      "title": "Every trip is two things",
+      "body": "Every journey is a destination chosen and a set of spaces passed through on the way there. Space syntax measures each: how easy a street is to get to, and how likely it is to be passed through.",
+      "source": "Hillier & Iida 2005; Hillier & Vaughan 2007.",
+      "anchor": "measures",
+      "screen": {
+        "plain": true
+      },
+      "question": null,
+      "optional": false,
+      "approved": "provisional"
+    },
+    {
+      "id": "integration",
+      "title": "To-movement: integration (NAIN)",
+      "body": "Integration measures how easy a street is to reach from every other street within the radius — how central it is by angle, not by distance. High integration marks the streets people are most likely to be heading to. The app shows it normalised (NAIN), so places of different size can be compared.",
+      "source": "Hillier, Yang & Turner 2012; Hillier & Vaughan 2007.",
+      "anchor": "legend",
+      "screen": {
+        "measure": "NAIN",
+        "radius": "400",
+        "markGuess": true,
+        "legendOpen": true
+      },
+      "question": "Is your guess red?",
+      "optional": false,
+      "approved": "provisional"
+    },
+    {
+      "id": "choice",
+      "title": "Through-movement: choice (NACH)",
+      "body": "Choice measures how often a street lies on the simplest routes between all other pairs of streets within the radius. High choice marks the streets people pass through. The app shows it normalised (NACH).",
+      "source": "Hillier, Yang & Turner 2012; Hillier & Vaughan 2007.",
+      "anchor": "measures",
+      "screen": {
+        "measure": "NACH",
+        "radius": "400"
+      },
+      "question": "Which of these streets would you avoid on a quiet evening walk — and which would you open a shop on?",
+      "optional": false,
+      "approved": "provisional"
+    },
+    {
+      "id": "natural-movement",
+      "title": "Natural movement",
+      "body": "Natural movement is \"the proportion of urban pedestrian movement determined by the grid configuration itself.\" It is not always the largest part — a station or a market can draw far more — but it is the most pervasive and consistent, and the grid shapes where those attractors end up, not the other way round.",
+      "source": "Hillier, Penn, Hanson, Grajewski & Xu 1993; Hillier 1996, ch. 4.",
+      "anchor": "satellite",
+      "screen": {
+        "measure": "NACH",
+        "radius": "400",
+        "satellite": 0.6,
+        "switchMeasures": true
+      },
+      "question": "Do the red streets match where it's busy?",
+      "optional": false,
+      "approved": "provisional"
+    },
+    {
+      "id": "movement-economy",
+      "title": "The movement economy",
+      "body": "Uses that need passing trade — shops, cafés, markets — settle where movement already is, and bring more. So centres grow where the grid gathers people, at every scale: from a couple of shops and a café to a whole district. Economics and politics still decide in the end; the grid sets the odds.",
+      "source": "Hillier & Vaughan 2007; Hillier 1996; Hillier 1999.",
+      "anchor": "map",
+      "screen": {
+        "measure": "NACH",
+        "radius": "400",
+        "highInBoth": true
+      },
+      "question": "Is there a high street or a market among them?",
+      "optional": false,
+      "approved": "provisional"
+    },
+    {
+      "id": "scale",
+      "title": "Scale: the radius changes the question",
+      "body": "The same city reads differently at different scales. For short trips, the busiest routes pick out the cores of local \"urban villages\"; for trips of any length, choice traces the city's main structure — and often the edges between its areas. Switch the radius and watch which streets stay red.",
+      "source": "Hillier & Vaughan 2007.",
+      "anchor": "radii",
+      "screen": {
+        "measure": "NACH",
+        "radius": "400"
+      },
+      "question": "Which red streets stay red at the larger radius — and which were only local?",
+      "optional": false,
+      "approved": "provisional"
+    },
+    {
+      "id": "limits",
+      "title": "What this is, and what it isn't",
+      "body": "This is a model of the potential for movement that the street network creates — not a count of people. Attractors can outweigh the grid; building density sets how many people are on foot, road width how many cars; and culture shapes the forms movement takes. Space syntax sets out what the grid itself contributes, other things being equal.",
+      "source": "Hillier 1996; Hillier et al. 1993; Hillier & Vaughan 2007.",
+      "anchor": null,
+      "screen": {},
+      "question": null,
+      "optional": false,
+      "approved": "provisional"
+    },
+    {
+      "id": "your-study",
+      "title": "Now your own study",
+      "body": "That was a small study — walkable, 800 m, radii 400 and 800 m. Keep it, delete it, or drop a pin anywhere and choose your own network, area and radii.",
+      "source": null,
+      "anchor": null,
+      "screen": {
+        "end": true
+      },
+      "question": null,
+      "optional": false,
+      "approved": "provisional"
+    },
+    {
+      "id": "deformed-wheel",
+      "title": "One more idea: the deformed wheel",
+      "body": "Many towns share one pattern of integration: a hub of strong streets near the centre, spokes running out to the edge, part of a rim, and quieter residential areas in between. It is common, not universal — and it reads best in a town or small city, less in a dense metropolitan core.",
+      "source": "Hillier 1996; Hillier & Vaughan 2007.",
+      "anchor": "legend",
+      "screen": {
+        "measure": "NAIN",
+        "radius": "max",
+        "legendOpen": true
+      },
+      "question": "Can you see a hub and spokes here?",
+      "optional": true,
+      "approved": "provisional"
+    }
+  ]
+}

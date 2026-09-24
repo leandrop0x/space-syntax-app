@@ -18,6 +18,7 @@ import 'package:archive/archive_io.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'pipeline.dart' show studyIdOf;
+import 'study_store.dart' show isRegionStudyId, regionStudyIdFor, studyBoxFromJson;
 
 /// A shareable pin: everything needed to set up the same study elsewhere.
 class SharedPin {
@@ -123,7 +124,13 @@ Future<String> writeStudyTransfer({
         name == 'extract.meta.json') {
       continue;
     }
-    await enc.addFile(f, name);
+    // P26: a region study's manifest travels under another name. A build
+    // ≤40 looks for a file ending `meta.json`, finds none, and refuses the
+    // zip as "not a study transfer" — rather than reading the region's centre
+    // as a walkable pin and writing the region's results over a pin study
+    // there. This build puts the name back on import.
+    await enc.addFile(
+        f, name == 'meta.json' && isRegionStudyId(studyId) ? regionStudyManifest : name);
   }
   enc.close();
   marker.deleteSync();
@@ -143,6 +150,9 @@ Future<void> shareStudy(String docs, String studyId, String? name,
     sharePositionOrigin: origin,
   );
 }
+
+/// P26: a region study's meta.json, as it travels (see writeStudyTransfer).
+const regionStudyManifest = 'region_study.json';
 
 /// What an incoming file turned out to be.
 enum ImportKind { pin, study, unknown }
@@ -172,14 +182,18 @@ Future<ImportResult> importFile(String docs, String path) async {
   try {
     final bytes = f.readAsBytesSync();
     final archive = ZipDecoder().decodeBytes(bytes);
-    final hasMeta = archive.files.any((e) => e.name.endsWith('meta.json'));
+    final regionEntry = archive.files
+        .where((e) => e.name.split('/').last == regionStudyManifest)
+        .firstOrNull;
+    final hasMeta = regionEntry != null ||
+        archive.files.any((e) => e.name.endsWith('meta.json'));
     final hasEngine = archive.files.any((e) => e.name.endsWith('engine_out.json'));
     if (!hasMeta || !hasEngine) {
       return const ImportResult(ImportKind.unknown,
           'That zip is not a study transfer - it needs meta.json and engine_out.json.');
     }
     // read the pin out of meta.json to derive the study id
-    final metaEntry =
+    final metaEntry = regionEntry ??
         archive.files.firstWhere((e) => e.name.endsWith('meta.json'));
     final meta = jsonDecode(utf8.decode(metaEntry.content as List<int>))
         as Map<String, dynamic>;
@@ -189,19 +203,56 @@ Future<ImportResult> importFile(String docs, String path) async {
     // from lat/lon alone would put it in the vehicular study's folder at
     // the same pin and overwrite its engine_out.json/results.bin in place.
     final graphVariant = (meta['graph_variant'] as String?) ?? 'vehicular';
-    final id = studyIdOf(lat, lon, graphVariant);
-    final dest = Directory('$docs/studies/$id')..createSync(recursive: true);
-    for (final e in archive.files) {
-      if (!e.isFile) continue;
-      final name = e.name.split('/').last;
-      if (name == 'transfer.json' || name.isEmpty) continue;
-      File('${dest.path}/$name').writeAsBytesSync(e.content as List<int>);
+    // P26: a region study's id comes from its box, never from its centre
+    final box = studyBoxFromJson(meta['study_box']);
+    if (regionEntry != null && box == null) {
+      return const ImportResult(ImportKind.unknown,
+          'That region study transfer has no region in its manifest.');
     }
+    final id = box != null
+        ? regionStudyIdFor(box, graphVariant)
+        : studyIdOf(lat, lon, graphVariant);
+    _unpackStudy(archive, Directory('$docs/studies/$id'));
     final label = (meta['name'] as String?) ?? id;
     return ImportResult(ImportKind.study, 'Imported "$label"', studyId: id);
   } catch (e) {
     return ImportResult(ImportKind.unknown, 'Could not read that file: $e');
   }
+}
+
+/// A transfer's files into [dest], its manifest back under its own name.
+void _unpackStudy(Archive archive, Directory dest) {
+  dest.createSync(recursive: true);
+  for (final e in archive.files) {
+    if (!e.isFile) continue;
+    final name = e.name.split('/').last;
+    if (name == 'transfer.json' || name.isEmpty) continue;
+    File('${dest.path}/${name == regionStudyManifest ? 'meta.json' : name}')
+        .writeAsBytesSync(e.content as List<int>);
+  }
+}
+
+/// P29: a bundled tutorial sample, imported the way any study transfer is,
+/// but into the folder [studyId] the caller names rather than one derived
+/// from its pin — a sample of Intramuros must never land on, or overwrite,
+/// the analyst's own walkable study at the same pin. Refuses (returns
+/// false, touching nothing) when that folder already exists.
+bool importSampleStudy(String docs, List<int> zipBytes, String studyId) {
+  final dest = Directory('$docs/studies/$studyId');
+  if (dest.existsSync()) return false;
+  final archive = ZipDecoder().decodeBytes(zipBytes);
+  final hasMeta = archive.files.any((e) => e.name.endsWith('meta.json'));
+  final hasEngine = archive.files.any((e) => e.name.endsWith('engine_out.json'));
+  if (!hasMeta || !hasEngine) {
+    throw const FormatException('not a study transfer');
+  }
+  // unpacked beside, then moved into place whole: a failure part-way never
+  // leaves a half-installed sample for the Library to list
+  final tmp = Directory('$docs/studies/.$studyId.tmp');
+  if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+  _unpackStudy(archive, tmp);
+  tmp.renameSync(dest.path);
+  return true;
 }
 
 /// Corrections travel inside the study folder, so nothing extra is needed —

@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'atlas_data.dart' show quantileClassCount, quantileClassOf, quantileRanges;
 import 'mercator.dart' as merc;
 
 /// Per-line properties of the cleaned network (engine `network_props`),
@@ -314,29 +315,35 @@ class StudyResults {
 
   /// Number of colour classes, matching the atlas so a printed page and the
   /// screen never disagree about what a colour means.
-  static const classCount = 7;
+  static const classCount = quantileClassCount;
 
-  /// Quantile class for a segment under measure+radius, among in-study segs.
+  /// Quantile class for a segment under measure+radius, among in-study segs —
+  /// the atlas's own rule ([quantileClassOf]).
   List<int> quantileClasses(String key) {
     final vals = <double>[];
     for (final s in segments) {
       if (s.inStudy && s.values[key] != null) vals.add(s.values[key]!);
     }
     vals.sort();
-    int classOf(double v) {
-      if (vals.isEmpty) return 0;
-      var lo = 0, hi = vals.length;
-      while (lo < hi) {
-        final mid = (lo + hi) >> 1;
-        if (vals[mid] <= v) {
-          lo = mid + 1;
-        } else {
-          hi = mid;
-        }
-      }
-      return math.min(classCount - 1, (lo * classCount) ~/ (vals.length + 1));
+    return [for (final s in segments) quantileClassOf(vals, s.values[key] ?? 0)];
+  }
+
+  /// The legend's value range per class — [AtlasData.classRanges], computed
+  /// by the same function over the same values (P25).
+  ///
+  /// The atlas stores values in single precision (its Float32List); this
+  /// study holds them in double. Rounding through single precision first makes
+  /// the two print the same digits — single precision holds whole numbers
+  /// exactly only up to 2^24 (about 16.7 million), which a total depth at a
+  /// large radius passes — so the screen legend and a printed page are equal
+  /// value for value, not merely close.
+  List<({double lo, double hi, int count})> classRanges(String key) {
+    final vals = <double>[];
+    for (final s in segments) {
+      final v = s.values[key];
+      if (s.inStudy && v != null) vals.add(v);
     }
-    return [for (final s in segments) classOf(s.values[key] ?? 0)];
+    return quantileRanges(List<double>.of(Float32List.fromList(vals))..sort());
   }
 
   /// Percentile (0..100) of a segment's value among in-study segments.

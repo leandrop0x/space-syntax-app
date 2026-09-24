@@ -18,6 +18,7 @@ import '../rerun.dart';
 import '../study_store.dart';
 import '../tiles.dart';
 import 'inspector_screen.dart';
+import 'breakpoints.dart';
 import 'nav.dart';
 import 'pin_screen.dart';
 import 'results_screen.dart';
@@ -106,6 +107,12 @@ Future<void> continueStudy(BuildContext context, StudyEntry e) async {
     maxThreads: workerCapFor(segs, per, budget),
     // sampling decides WHICH origins run, so it must be what it was
     choiceSample: (plan['choice_sample'] as num?)?.toDouble() ?? 1.0,
+    // P26: a region study continues over its own region; and a run keeps
+    // the Rn setting it was started with (absent = the pre-P26 default, Rn
+    // included), so its own checkpoint still fits
+    studyBox: e.studyBox,
+    regionName: e.regionName,
+    includeRn: e.includeRn,
   );
   final own = File('${e.dir}/$ownExtractFile');
   final gates = ((m['gate_list'] as List?) ?? const [])
@@ -133,7 +140,21 @@ Future<void> continueStudy(BuildContext context, StudyEntry e) async {
 class PipelineScreen extends StatefulWidget {
   final StudyRun run;
   final bool autoRun;
-  const PipelineScreen({super.key, required this.run, this.autoRun = false});
+
+  /// P29: the tutorial's first card, taught while the map comes in.
+  final Widget? banner;
+
+  /// P29: called once when every stage has finished — the tutorial moves on
+  /// to the results with its guided layer. Null: the screen behaves as ever.
+  final void Function(StudyRun run)? onFinished;
+
+  const PipelineScreen({
+    super.key,
+    required this.run,
+    this.autoRun = false,
+    this.banner,
+    this.onFinished,
+  });
 
   @override
   State<PipelineScreen> createState() => _PipelineScreenState();
@@ -171,9 +192,22 @@ class _PipelineScreenState extends State<PipelineScreen> {
     super.dispose();
   }
 
+  bool _handedOver = false;
+
   void _onRun() {
     if (!mounted) return;
     setState(() {});
+    final done = widget.onFinished;
+    if (done != null &&
+        !_handedOver &&
+        !run.busy &&
+        run.results != null &&
+        run.stages.every((s) => s == StageState.done)) {
+      _handedOver = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) done(run);
+      });
+    }
     final r = run.refusal;
     if (r != null && r != _askedAbout) {
       _askedAbout = r;
@@ -322,7 +356,8 @@ class _PipelineScreenState extends State<PipelineScreen> {
                 place: _coords,
                 studyName: run.name,
                 gates: run.gates,
-                studyM: run.params.studyM,
+                studyId: run.params.studyId,
+                studyM: run.params.isRegion ? null : run.params.studyM,
               )));
     } catch (e) {
       if (mounted) {
@@ -342,10 +377,12 @@ class _PipelineScreenState extends State<PipelineScreen> {
               studyName: run.name,
               gates: run.gates,
               canRoute: true,
-              studyM: run.params.studyM,
+              studyId: run.params.studyId,
+              // P26: a region study draws no circle and has no pin to move
+              studyM: run.params.isRegion ? null : run.params.studyM,
               onReRun: (req, onProgress) =>
                   handleRerun(run.studyDir, run.params.docs, req, onProgress: onProgress),
-              onMovePin: _movePin,
+              onMovePin: run.params.isRegion ? null : _movePin,
             )));
   }
 
@@ -441,7 +478,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
           child: LayoutBuilder(builder: (context, c) {
             // Wide screens (Mac, iPad): the map owns the canvas and the stages
             // live in a side rail, the way the pin screen already does it.
-            return c.maxWidth >= 700 ? _buildWide() : _buildCompact();
+            return isWide(c) ? _buildWide() : _buildCompact();
           }),
         ),
       ),
@@ -472,7 +509,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
           ),
         ),
         SizedBox(
-          width: 400,
+          width: sidePanelWidth,
           child: Container(
             decoration: const BoxDecoration(
                 border: Border(left: BorderSide(color: _border))),
@@ -546,6 +583,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
     final stage3 = run.stages[2];
     final ckpt = stage3 == StageState.idle ? readCheckpointInfo(run.checkpointPath) : null;
     return [
+      if (widget.banner != null) ...[widget.banner!, const SizedBox(height: 10)],
       if (ckpt != null && run.refusal == null)
         _banner(
           color: _green,

@@ -153,6 +153,16 @@ fn parse_cfg(cfg_v: &serde_json::Value) -> Result<StudyConfig, String> {
         pin_lat: cfg_v["pin_lat"].as_f64().ok_or("pin_lat required")?,
         pin_lon: cfg_v["pin_lon"].as_f64().ok_or("pin_lon required")?,
         study_radius_m: cfg_v["study_radius_m"].as_f64().unwrap_or(2000.0),
+        // P26: a region study sends its region's box; a pin study never does
+        study_box: match &cfg_v["study_box"] {
+            serde_json::Value::Null => None,
+            b => Some(ss_core::export::StudyBox {
+                south: b["south"].as_f64().ok_or("study_box.south required")?,
+                west: b["west"].as_f64().ok_or("study_box.west required")?,
+                north: b["north"].as_f64().ok_or("study_box.north required")?,
+                east: b["east"].as_f64().ok_or("study_box.east required")?,
+            }),
+        },
         radii: cfg_v["radii"]
             .as_array()
             .map(|a| a.iter().filter_map(|v| v.as_f64()).collect())
@@ -281,8 +291,8 @@ fn stage_clean() -> Result<String, String> {
     // which edges were alive before, so the ones that vanish here can be
     // shown rather than silently excluded.
     let alive_before: Vec<bool> = net.edges.iter().map(|e| e.alive).collect();
-    let study_pin = s.zone.project(s.cfg.pin_lat, s.cfg.pin_lon);
-    ss_core::clean::finalize_topology(net, &s.cfg.params, study_pin, s.cfg.study_radius_m, &mut summary);
+    let study = s.cfg.study_area(s.zone);
+    ss_core::clean::finalize_topology(net, &s.cfg.params, &study, &mut summary);
     let orphan_lines: Vec<serde_json::Value> = net
         .edges
         .iter()
@@ -823,9 +833,8 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
             s.origins = (0..nseg as u32).collect();
             s.ch_weights = vec![1.0; nseg];
         } else {
-            let pin = s.zone.project(s.cfg.pin_lat, s.cfg.pin_lon);
             let in_study =
-                ss_core::export::in_study_flags(&seg.segs, pin, s.cfg.study_radius_m);
+                ss_core::export::study_flags(&seg.segs, &s.cfg.study_area(s.zone));
             let p = s.choice_sample;
             // SplitMix64: deterministic from the seed, so a study can be
             // reproduced exactly and the manifest can name the seed.
@@ -1077,8 +1086,7 @@ fn stage_analyze() -> Result<String, String> {
     let seg = s.seg.as_ref().unwrap();
     let analysis = s.analysis.as_ref().unwrap();
     s.net = None; // free the graph before building payloads
-    let pin = s.zone.project(s.cfg.pin_lat, s.cfg.pin_lon);
-    let in_study = ss_core::export::in_study_flags(&seg.segs, pin, s.cfg.study_radius_m);
+    let in_study = ss_core::export::study_flags(&seg.segs, &s.cfg.study_area(s.zone));
     let radii_labels: Vec<String> =
         analysis.per_radius.iter().map(|r| radius_label(r.radius)).collect();
     // Counts only. This stage used to return every segment with every raw
@@ -1208,8 +1216,7 @@ fn publish_partial(
     narrow.ch.copy_from_slice(&acc.ch[..done_radii * n]);
     let radii = &s.radii[..done_radii];
     let analysis = ss_core::analyze::finalize(narrow, radii, n);
-    let pin = s.zone.project(s.cfg.pin_lat, s.cfg.pin_lon);
-    let in_study = ss_core::export::in_study_flags(&seg.segs, pin, s.cfg.study_radius_m);
+    let in_study = ss_core::export::study_flags(&seg.segs, &s.cfg.study_area(s.zone));
 
     let mut header = serde_json::Map::new();
     header.insert("stage".into(), "normalize".into());
@@ -1264,8 +1271,7 @@ fn stage_normalize(opts_json: &str) -> Result<String, String> {
     let s = guard.as_mut().ok_or("no session: run load first")?;
     let seg = s.seg.as_ref().ok_or("no segments: run analyze first")?;
     let analysis = s.analysis.as_ref().ok_or("no analysis: run analyze first")?;
-    let pin = s.zone.project(s.cfg.pin_lat, s.cfg.pin_lon);
-    let in_study = ss_core::export::in_study_flags(&seg.segs, pin, s.cfg.study_radius_m);
+    let in_study = ss_core::export::study_flags(&seg.segs, &s.cfg.study_area(s.zone));
 
     let opts: serde_json::Value = serde_json::from_str(opts_json).unwrap_or_default();
     if let Some(dir) = opts["export_dir"].as_str() {

@@ -12,6 +12,7 @@ import 'dart:math' as math;
 import 'acquire.dart';
 import 'device_budget.dart';
 import 'models.dart';
+import 'nain.dart';
 import 'pipeline.dart';
 import 'radii_merge.dart';
 import 'results_bin_io.dart';
@@ -70,11 +71,69 @@ List<double> _radiiFromMeta(Map<String, dynamic> meta) =>
 /// engine_out.json store per-radius columns under.
 String radiusLabelOf(double r) => r.isInfinite ? 'n' : r.toInt().toString();
 
-Future<(int, int)> _planFor(List<double> radii) async {
+Future<(int, int)> _planFor(List<double> radii,
+    {String? docs, StudyBox? box, bool pedestrian = false, bool includeRn = true}) async {
   final budget = await DeviceBudget.read();
-  final segs = estimateSegmentsForRadius(2.0 * radii.reduce(math.max));
-  final per = radiiPerPassFor(segs, radii.length + 1, budget);
+  // a region study is the whole region, not a 2xRmax circle (P26): count it
+  // from its cells, off the UI thread
+  final segs = box != null && docs != null
+      ? await regionSegmentsBg(docs, box, pedestrian: pedestrian)
+      : estimateSegmentsForRadius(2.0 * radii.reduce(math.max));
+  final per = radiiPerPassFor(segs, radii.length + (includeRn ? 1 : 0), budget);
   return (per, workerCapFor(segs, per, budget));
+}
+
+/// P26: what a walkable recompute (or Run as walkable) will leave out of a
+/// study that has more — the radii over 2 km, and Rn — as the labels the
+/// sheet names ("R5000", "Rn"). Empty when nothing is lost. A vehicular
+/// target loses nothing.
+List<String> walkableCapDrops(
+    {required List<double> radii, required bool hasRn, required String graphVariant}) {
+  if (graphVariant != 'pedestrian') return const [];
+  return [
+    for (final r in radii)
+      if (r > walkableMaxRadiusM) 'R${r.round()}',
+    if (hasRn) 'Rn',
+  ];
+}
+
+/// The settings a re-run starts from: the study's own, from its meta.json,
+/// with a region study's box and name carried along (P26).
+StudyParams _paramsFromMeta(
+  Map<String, dynamic> meta,
+  String docs, {
+  required List<double> radii,
+  required String graphVariant,
+  required int per,
+  required int threads,
+  bool? includeRn,
+}) =>
+    StudyParams(
+      lat: (meta['lat'] as num).toDouble(),
+      lon: (meta['lon'] as num).toDouble(),
+      studyM: (meta['study_m'] as num?)?.toDouble() ?? 2000.0,
+      radii: radii,
+      includePrivate: meta['include_private'] == true,
+      docs: docs,
+      graphVariant: graphVariant,
+      excludeShadowFootways: (meta['exclude_shadow_footways'] as bool?) ?? true,
+      radiiPerPass: per,
+      maxThreads: threads,
+      studyBox: studyBoxFromJson(meta['study_box']),
+      regionName: meta['region_name'] as String?,
+      includeRn: includeRn,
+    );
+
+/// P26: the radii a walkable run of this study may use, or a refusal that
+/// says why there are none.
+List<double> _walkableRadiiOrRefuse(List<double> radii) {
+  final kept = capWalkableRadii(radii);
+  if (kept.isEmpty) {
+    throw const RadiiMergeRefused(
+        'Walkable studies use radii of 2 km or less, and this study has none. '
+        'Start a walkable study from the pin screen with the radii you want.');
+  }
+  return kept;
 }
 
 /// A candidate radius the study cannot add exactly, because its 2xRmax
@@ -134,25 +193,22 @@ Future<StudyResults> recomputeAll(
 }) async {
   final meta = _readMeta(studyDir);
   final lat = (meta['lat'] as num).toDouble(), lon = (meta['lon'] as num).toDouble();
-  final radii = _radiiFromMeta(meta);
+  // Recompute keeps the variant this study was set up with — it is not
+  // an invitation to switch (that is Run as walkable/vehicular, below).
+  final graphVariant = (meta['graph_variant'] as String?) ?? 'vehicular';
+  final walkable = graphVariant == 'pedestrian';
+  // P26: a walkable recompute is capped at 2 km, without Rn; the sheet has
+  // already told the analyst what that leaves out (walkableCapDrops)
+  final radii =
+      walkable ? _walkableRadiiOrRefuse(_radiiFromMeta(meta)) : _radiiFromMeta(meta);
   final gates = _gatesFromMeta(meta);
-  final (per, threads) = await _planFor(radii);
-  final p = StudyParams(
-    lat: lat,
-    lon: lon,
-    studyM: (meta['study_m'] as num?)?.toDouble() ?? 2000.0,
-    radii: radii,
-    includePrivate: meta['include_private'] == true,
-    docs: docs,
-    // Recompute keeps the variant this study was set up with — it is not
-    // an invitation to switch (that is Run as walkable/vehicular, below).
-    graphVariant: (meta['graph_variant'] as String?) ?? 'vehicular',
-    excludeShadowFootways: (meta['exclude_shadow_footways'] as bool?) ?? true,
-    radiiPerPass: per,
-    maxThreads: threads,
-  );
-  final extractPath = await acquireExtract(
-      docs: docs, lat: lat, lon: lon, fetchR: p.fetchRadius);
+  final box = studyBoxFromJson(meta['study_box']);
+  final (per, threads) =
+      await _planFor(radii,
+          docs: docs, box: box, pedestrian: walkable, includeRn: !walkable);
+  final p = _paramsFromMeta(meta, docs,
+      radii: radii, graphVariant: graphVariant, per: per, threads: threads);
+  final extractPath = await acquireStudyExtract(p);
   final out = await runFullPipeline(p, extractPath, gates, onProgress: onProgress);
   final header = jsonDecode(out) as Map<String, dynamic>;
   saveStudy(p, gates, null,
@@ -170,27 +226,25 @@ Future<StudyResults> runAsVariant(
   void Function(int done, int total)? onProgress,
 }) async {
   final meta = _readMeta(studyDir);
+  if (studyBoxFromJson(meta['study_box']) != null) {
+    // a region study is walkable by definition (P26); there is no pin to
+    // run a vehicular sibling at
+    throw const RadiiMergeRefused(
+        'A region study is walkable only. Drop a pin to run a vehicular study.');
+  }
   final lat = (meta['lat'] as num).toDouble(), lon = (meta['lon'] as num).toDouble();
-  final radii = _radiiFromMeta(meta);
+  final walkable = graphVariant == 'pedestrian';
+  // P26: a walkable sibling is capped at 2 km, without Rn
+  final radii =
+      walkable ? _walkableRadiiOrRefuse(_radiiFromMeta(meta)) : _radiiFromMeta(meta);
   final gates = _gatesFromMeta(meta);
   final oldName = (meta['name'] as String?)?.trim();
-  final suffix = graphVariant == 'pedestrian' ? ' (walkable)' : ' (vehicular)';
+  final suffix = walkable ? ' (walkable)' : ' (vehicular)';
   final newName = (oldName == null || oldName.isEmpty) ? '' : '$oldName$suffix';
-  final (per, threads) = await _planFor(radii);
-  final p = StudyParams(
-    lat: lat,
-    lon: lon,
-    studyM: (meta['study_m'] as num?)?.toDouble() ?? 2000.0,
-    radii: radii,
-    includePrivate: meta['include_private'] == true,
-    docs: docs,
-    graphVariant: graphVariant,
-    excludeShadowFootways: (meta['exclude_shadow_footways'] as bool?) ?? true,
-    radiiPerPass: per,
-    maxThreads: threads,
-  );
-  final extractPath = await acquireExtract(
-      docs: docs, lat: lat, lon: lon, fetchR: p.fetchRadius);
+  final (per, threads) = await _planFor(radii, includeRn: !walkable);
+  final p = _paramsFromMeta(meta, docs,
+      radii: radii, graphVariant: graphVariant, per: per, threads: threads);
+  final extractPath = await acquireStudyExtract(p);
   final out = await runFullPipeline(p, extractPath, gates, onProgress: onProgress);
   final header = jsonDecode(out) as Map<String, dynamic>;
   saveStudy(p, gates, null,
@@ -210,7 +264,16 @@ Future<StudyResults> addRadii(
   List<double> newRadii, {
   void Function(int done, int total)? onProgress,
 }) async {
+  // P31: never merge NAIN made by two formulas. A study still carrying
+  // NC^1.2/(TD+2) is brought to the paper's formula first, from its own NC
+  // and TD (no engine run); the radii being added are computed with it.
+  await ensurePaperNain(studyDir, rebuildSidecars: buildStudySidecars);
   final meta = _readMeta(studyDir);
+  if (studyNainFormula(meta) != nainFormulaPaper) {
+    throw const RadiiMergeRefused(
+        'This study\'s NAIN was made with an earlier formula and cannot be '
+        'updated in place. Use Recompute all.');
+  }
   if ((meta['engine_build'] as num?)?.toInt() != engineNumbersBuild) {
     throw const RadiiMergeRefused(
         'This study was computed by an earlier engine. Recompute all first '
@@ -229,7 +292,28 @@ Future<StudyResults> addRadii(
   if (add.isEmpty) {
     throw const RadiiMergeRefused('Every requested radius is already in this study.');
   }
+  final graphVariant = (meta['graph_variant'] as String?) ?? 'vehicular';
+  final box = studyBoxFromJson(meta['study_box']);
   for (final r in add) {
+    // P26: walkable radii are capped at 2 km
+    if (graphVariant == 'pedestrian' && r > walkableMaxRadiusM) {
+      throw RadiiMergeRefused(
+          'R${r.round()} is over the 2 km limit for walkable studies.');
+    }
+    // P26: a region study's faded edge band is as wide as its largest
+    // radius. A larger one widens the band, which changes which streets are
+    // in the study — that is Recompute all, not an exact add.
+    if (box != null) {
+      final rmax = existing.isEmpty ? 0.0 : existing.reduce(math.max);
+      if (r > rmax) {
+        throw RadiiMergeRefused(
+            'R${r.round()} is larger than this region study\'s largest radius. '
+            'It would widen the faded band along the region\'s edge, which '
+            'changes which streets are in the study, so it needs Recompute all '
+            'with the new radii.');
+      }
+      continue;
+    }
     if (!radiusFitsExistingMap(meta, r)) {
       throw RadiiMergeRefused(
           'R${r.round()} needs a bigger map than this study has (its own '
@@ -241,22 +325,21 @@ Future<StudyResults> addRadii(
   final lat = (meta['lat'] as num).toDouble(), lon = (meta['lon'] as num).toDouble();
   final studyM = (meta['study_m'] as num?)?.toDouble() ?? 2000.0;
   final gates = _gatesFromMeta(meta);
-  final (per, threads) = await _planFor(add);
-  final pAdd = StudyParams(
-    lat: lat,
-    lon: lon,
-    studyM: studyM,
-    radii: add,
-    includePrivate: meta['include_private'] == true,
-    docs: docs,
-    graphVariant: (meta['graph_variant'] as String?) ?? 'vehicular',
-    excludeShadowFootways: (meta['exclude_shadow_footways'] as bool?) ?? true,
-    radiiPerPass: per,
-    maxThreads: threads,
-  );
-  final oldFetchR = fetchRadiusFor(_radiiFromMeta(meta).reduce(math.max), studyM);
-  final extractPath =
-      await acquireExtract(docs: docs, lat: lat, lon: lon, fetchR: oldFetchR);
+  final (per, threads) = await _planFor(add,
+      docs: docs, box: box, pedestrian: graphVariant == 'pedestrian', includeRn: false);
+  final pAdd = _paramsFromMeta(meta, docs,
+      radii: add, graphVariant: graphVariant, per: per, threads: threads,
+      includeRn: false);
+  final String extractPath;
+  if (box != null) {
+    // the region's own map; its in-study band is set by the study's largest
+    // radius, not by the radii being added — hence the check above
+    extractPath = await acquireStudyExtract(pAdd);
+  } else {
+    final oldFetchR = fetchRadiusFor(_radiiFromMeta(meta).reduce(math.max), studyM);
+    extractPath =
+        await acquireExtract(docs: docs, lat: lat, lon: lon, fetchR: oldFetchR);
+  }
 
   final tmp = Directory.systemTemp.createTempSync('ss_add_radii');
   try {

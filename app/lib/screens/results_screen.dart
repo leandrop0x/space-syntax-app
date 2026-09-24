@@ -15,7 +15,8 @@ import '../atlas_options.dart';
 import '../export_share.dart';
 import '../share_anchor.dart';
 import '../pipeline.dart' show studyIdOf, StudyParams, prepareRouting;
-import '../study_store.dart' show exportLabel, readStudyMeta;
+import '../study_store.dart'
+    show exportLabel, isRegionStudyId, readStudyMeta, walkableMaxRadiusM;
 import '../frames.dart';
 import '../sheet.dart';
 import '../study_names.dart' show NamedLine, suggestStudyName;
@@ -37,7 +38,13 @@ import '../engine.dart' as engine;
 import '../mercator.dart' as merc;
 import '../models.dart';
 import '../tiles.dart';
+import 'breakpoints.dart';
 import 'nav.dart';
+import '../nain.dart';
+import 'walkable_cap_dialog.dart';
+import '../tutorial/cards.dart' show tutorialAnchors;
+import '../tutorial/overlay.dart';
+import '../tutorial/tutorial.dart';
 
 /// The classic space syntax spectrum, lowest to highest. Seven equal-count
 /// classes, matching the printed atlas exactly — a colour has to mean the same
@@ -56,7 +63,6 @@ const _surface = Color(0xFF161B22);
 const _border = Color(0xFF232A33);
 const _text = Color(0xFFEDF1F6);
 const _dim = Color(0xFF8B95A3);
-const _wideBreakpoint = 700.0;
 
 class ResultsScreen extends StatefulWidget {
   final StudyResults results;
@@ -95,6 +101,18 @@ class ResultsScreen extends StatefulWidget {
   /// Study radius in metres — draws the broken white circle that marks the
   /// edge of the effective analysis area (Rmax inside the 2xRmax fetch).
   final double? studyM;
+
+  /// The study's own id, when the caller knows it. A region study's id comes
+  /// from its region's box, not its centre (P26), so it cannot be rebuilt
+  /// from the pin; a pin study's can, and callers that predate this field
+  /// still get that.
+  final String? studyId;
+
+  /// P29: the guided tutorial, when this screen is its study; null otherwise.
+  final TutorialController? tutorial;
+
+  /// P29: what the analyst chose to end the tutorial with.
+  final void Function(TutorialExit exit)? onTutorialExit;
   const ResultsScreen({
     super.key,
     required this.results,
@@ -106,6 +124,9 @@ class ResultsScreen extends StatefulWidget {
     this.canRoute = false,
     this.onPrepareRoute,
     this.studyM,
+    this.studyId,
+    this.tutorial,
+    this.onTutorialExit,
   });
 
   @override
@@ -130,6 +151,52 @@ class _ResultsScreenState extends State<ResultsScreen>
   Size _mapSize = Size.zero;
 
   String get key => '${measure}_R$radius';
+
+  /// This study's id: the caller's, or rebuilt from the pin (P26).
+  late final String _studyId =
+      widget.studyId ?? studyIdOf(res.pinLat, res.pinLon, res.graphVariant);
+
+  /// P26: a region study — walkable, the whole region, no pin to move and no
+  /// vehicular sibling.
+  bool get isRegion => isRegionStudyId(_studyId);
+
+  /// What the faded streets of a region study are: the band along its edge
+  /// as wide as its largest radius, where catchments are cut by the edge.
+  double get _regionBandM {
+    final finite = [
+      for (final r in res.radii)
+        if (r != 'n') double.parse(r),
+    ];
+    return finite.isEmpty ? 0.0 : finite.reduce(math.max);
+  }
+
+  String get _regionNote {
+    final rmax = _regionBandM;
+    return 'Whole region - streets within ${_distance(rmax)} of its edge are '
+        'faded: their catchment is cut by the edge';
+  }
+
+  /// Phone: the legend's value rows are folded away until asked for, so the
+  /// map keeps its space. The wide layout always shows them.
+  bool legendOpen = false;
+
+  // The legend's rows for [key], recomputed only when the key or the study
+  // changes: ranging sorts every in-study value, which a rebuild per frame of
+  // a pan should not pay for.
+  StudyResults? _legendFor;
+  String? _legendKey;
+  List<({int klass, String range, int count})> _legendRowsCache = const [];
+
+  /// The legend rows the printed atlas would print for this measure and
+  /// radius — the same function, over the same values (P25).
+  List<({int klass, String range, int count})> get legendRows {
+    if (!identical(_legendFor, res) || _legendKey != key) {
+      _legendFor = res;
+      _legendKey = key;
+      _legendRowsCache = atlasLegendRows(res.classRanges(key));
+    }
+    return _legendRowsCache;
+  }
 
   /// Foreground-network filter (issue #13). Off by default.
   ///
@@ -215,9 +282,16 @@ class _ResultsScreenState extends State<ResultsScreen>
   // ---------- frames (P13) ----------
 
   /// Frames: named views of this study, kept in its meta.json.
-  late final String _studyDir =
-      '$appDocs/studies/${studyIdOf(res.pinLat, res.pinLon, res.graphVariant)}';
+  late final String _studyDir = '$appDocs/studies/$_studyId';
   late List<StudyFrame> frames = readFrames(_studyDir);
+
+  /// P31: the NAIN formula this study's values carry (meta.json; absent is
+  /// the formula before build 41). A study with no saved folder yet — a live
+  /// run — is this engine's, the paper's.
+  late final String _nainFormula = () {
+    final m = readStudyMeta(_studyDir);
+    return m == null ? nainFormulaPaper : studyNainFormula(m);
+  }();
 
   /// The frame last jumped to; its clip, if any, dims outside it until
   /// another is chosen or it is tapped again.
@@ -235,10 +309,154 @@ class _ResultsScreenState extends State<ResultsScreen>
       final a = _fly;
       if (a != null) _transform.value = a.value;
     });
+    final t = widget.tutorial;
+    if (t != null) {
+      t.addListener(_tutorialChanged);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _applyCard());
+    }
   }
+
+  // ---------- P29: the guided tutorial ----------
+
+  /// The controls the tutorial's cards point at, one key each; only one
+  /// layout is built at a time, so each key is used once.
+  final Map<String, GlobalKey> _anchors = {
+    for (final n in tutorialAnchors) n: GlobalKey(debugLabel: 'tutorial-$n'),
+  };
+
+  /// A control, marked so the tutorial can find it on screen (and a test can
+  /// find it by name) — in both layouts, whether or not a tutorial is on.
+  Widget _anchor(String name, Widget child) => KeyedSubtree(
+    key: ValueKey('tutorial-anchor-$name'),
+    child: KeyedSubtree(key: _anchors[name], child: child),
+  );
+
+  TutorialController? get _tut => widget.tutorial;
+  bool get _tutOn => _tut != null && !_tut!.done;
+
+  /// The card whose screen state was last applied.
+  String? _appliedCard;
+  List<bool>? _bothMask;
+
+  void _tutorialChanged() {
+    if (!mounted) return;
+    if (_tut!.card.id != _appliedCard) {
+      _applyCard();
+    } else {
+      setState(() {});
+    }
+  }
+
+  /// Set the screen to what the card talks about: measure, radius, legend,
+  /// satellite, the tapped street's depth, card 7's streets.
+  void _applyCard() {
+    final t = _tut;
+    if (t == null || !mounted) return;
+    final sc = t.card.screen;
+    _appliedCard = t.card.id;
+    setState(() {
+      if (sc.measure != null) measure = sc.measure!;
+      if (sc.radius != null) {
+        final finite = [
+          for (final r in res.radii)
+            if (r != 'n') r,
+        ];
+        final want = sc.radius == 'max'
+            ? (finite.isEmpty
+                  ? res.radii.last
+                  : finite.reduce(
+                      (a, b) => double.parse(a) >= double.parse(b) ? a : b,
+                    ))
+            : sc.radius!;
+        if (res.radii.contains(want)) radius = want;
+      }
+      if (sc.legendOpen) legendOpen = true;
+      satOpacity = sc.satellite ?? 0.0;
+      _bothMask = sc.highInBoth ? highInBoth(res, radius) : null;
+      if (!sc.awaitGuess) selected = null;
+      if (!sc.depthFromGuess) {
+        if (pathMode == 'depth') pathMode = null;
+        depthVals = null;
+        routeInfo = '';
+      }
+    });
+    if (sc.depthFromGuess && t.guess != null) _depthFromGuess(t.guess!);
+  }
+
+  Future<void> _depthFromGuess(int i) async {
+    if (!await _prepareRoute()) return;
+    if (!mounted) return;
+    final s = res.segments[i];
+    final m = s.pts.length.isOdd
+        ? s.pts[s.pts.length ~/ 2]
+        : (s.pts[s.pts.length ~/ 2 - 1] + s.pts[s.pts.length ~/ 2]) / 2;
+    final (lat, lon) = res.latLonFromLocal(m);
+    setState(() => pathMode = 'depth');
+    await _depthFrom(lat, lon);
+  }
+
+  String _streetName(int i) => res.segments[i].name?.trim().isNotEmpty == true
+      ? res.segments[i].name!.trim()
+      : 'an unnamed street';
+
+  /// The line under a card that marks the guessed street.
+  String? get _guessLine {
+    final t = _tut;
+    if (t == null) return null;
+    final sc = t.card.screen;
+    if (!(sc.markGuess || sc.awaitGuess)) return null;
+    final g = t.guess;
+    if (g == null) {
+      return sc.awaitGuess
+          ? null
+          : 'You did not tap a street on the first card - go Back to choose one.';
+    }
+    if (sc.awaitGuess) {
+      return 'Your guess: ${_streetName(g)} (outlined in blue).';
+    }
+    if (sc.depthFromGuess) return 'Depth from your guess, ${_streetName(g)}.';
+    final v = res.segments[g].values[key];
+    if (v == null || !v.isFinite) {
+      return 'Your guess, ${_streetName(g)}, has no $measure value here.';
+    }
+    final k = res.quantileClasses(key)[g] + 1;
+    return 'Your guess, ${_streetName(g)}: $measure R$radius ${v.toStringAsFixed(2)} - '
+        'colour class $k of ${StudyResults.classCount} (${StudyResults.classCount} is red).';
+  }
+
+  String? get _cardNote {
+    final t = _tut;
+    if (t == null) return null;
+    final sc = t.card.screen;
+    if (sc.highInBoth) {
+      final n = _bothMask?.where((b) => b).length ?? 0;
+      return '$n ${n == 1 ? 'street is' : 'streets are'} in the top class of both NACH and '
+          'NAIN at R$radius (outlined in white).';
+    }
+    if (sc.depthFromGuess && t.guess != null && depthVals == null && tracing) {
+      return 'Tracing depth from your guess...';
+    }
+    return null;
+  }
+
+  Widget _tutorialLayer(bool wide) => Positioned.fill(
+    child: TutorialOverlay(
+      ctl: _tut!,
+      anchors: _anchors,
+      wide: wide,
+      guessLine: _guessLine,
+      note: _cardNote,
+      onSwitch: _tut!.card.screen.switchMeasures
+          ? () => setState(() => measure = measure == 'NACH' ? 'NAIN' : 'NACH')
+          : null,
+      switchLabel: measure == 'NACH' ? 'Show NAIN' : 'Show NACH',
+      onExit: (e) => widget.onTutorialExit?.call(e),
+    ),
+  );
 
   @override
   void dispose() {
+    widget.tutorial?.removeListener(_tutorialChanged);
     _flyCtl.dispose();
     _transform.dispose();
     super.dispose();
@@ -651,6 +869,9 @@ class _ResultsScreenState extends State<ResultsScreen>
   /// radii, mirroring _frameMenu's two-step idiom.
   Future<void> _showRerunSheet() async {
     if (widget.onReRun == null && widget.onMovePin == null) return;
+    // P26: a region study has no pin to move and no vehicular sibling
+    final canMove = widget.onMovePin != null && !isRegion;
+    final canSwitch = widget.onReRun != null && !isRegion;
     final choice = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: _surface,
@@ -714,7 +935,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                   onTap: () => Navigator.pop(ctx, 'recompute'),
                 ),
               ],
-              if (widget.onMovePin != null)
+              if (canMove)
                 ListTile(
                   leading: const Icon(Icons.pin_drop_outlined, color: _text),
                   title: const Text(
@@ -728,7 +949,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                   ),
                   onTap: () => Navigator.pop(ctx, 'move'),
                 ),
-              if (widget.onReRun != null)
+              if (canSwitch)
                 ListTile(
                   leading: const Icon(Icons.directions_walk, color: _text),
                   title: Text(
@@ -757,12 +978,17 @@ class _ResultsScreenState extends State<ResultsScreen>
             if (r != 'n') double.parse(r),
         ];
         final studyM = widget.studyM ?? 2000.0;
+        final rmax = existing.isEmpty ? 0.0 : existing.reduce(math.max);
         final picked = await _pickRadii(
           title: 'Add radii',
           candidates: [
             for (final r in PinScreen.allRadii)
               if (!res.radii.contains('${r.round()}') &&
-                  radiusFitsMap(studyM, existing, r))
+                  // P26: walkable radii stop at 2 km; a region study cannot
+                  // exceed its own largest radius (it would widen the faded
+                  // edge band — that is Recompute all)
+                  (!res.isPedestrian || r <= walkableMaxRadiusM) &&
+                  (isRegion ? r <= rmax : radiusFitsMap(studyM, existing, r)))
                 r,
           ],
           confirmLabel: 'Add',
@@ -792,6 +1018,14 @@ class _ResultsScreenState extends State<ResultsScreen>
           await _runRerun(RemoveRadii(picked));
         }
       case 'recompute':
+        // P26: a walkable recompute is capped at 2 km, without Rn. A study
+        // saved before that loses those columns — say so before it runs.
+        if (!await _confirmWalkableCap(
+          res.isPedestrian ? 'pedestrian' : 'vehicular',
+          sibling: false,
+        )) {
+          return;
+        }
         await _runRerun(const RecomputeAll());
       case 'move':
         widget.onMovePin!();
@@ -810,6 +1044,7 @@ class _ResultsScreenState extends State<ResultsScreen>
   Future<void> _runAsVariant() async {
     if (widget.onReRun == null) return;
     final other = res.isPedestrian ? 'vehicular' : 'pedestrian';
+    if (!await _confirmWalkableCap(other, sibling: true)) return;
     WakelockPlus.enable();
     setState(() {
       recomputing = true;
@@ -887,6 +1122,22 @@ class _ResultsScreenState extends State<ResultsScreen>
       if (mounted) setState(() => recomputing = false);
     }
   }
+
+  /// P26: before a walkable run of this study's radii, name what the 2 km
+  /// cap leaves out (radii over 2 km, and Rn) and let the analyst decide.
+  Future<bool> _confirmWalkableCap(
+    String graphVariant, {
+    required bool sibling,
+  }) => confirmWalkableCap(
+    context,
+    radii: [
+      for (final r in res.radii)
+        if (r != 'n') double.parse(r),
+    ],
+    hasRn: res.radii.contains('n'),
+    graphVariant: graphVariant,
+    sibling: sibling,
+  );
 
   /// The same Move pin flow studies_screen.dart's and pipeline_screen.dart's
   /// own `_movePin` implement, parametrised so it can run over the SIBLING's
@@ -1093,7 +1344,7 @@ class _ResultsScreenState extends State<ResultsScreen>
       title: '$_title — Results',
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final wide = constraints.maxWidth >= _wideBreakpoint;
+          final wide = isWide(constraints);
           return Scaffold(
             backgroundColor: wide ? const Color(0xFF10141A) : _bg,
             body: wide ? _buildWide(context) : _buildCompact(context),
@@ -1253,6 +1504,14 @@ class _ResultsScreenState extends State<ResultsScreen>
                 mask,
                 widget.studyM,
                 activeFrame?.clip == null ? null : activeFrame,
+                // P29: the tutorial's own marks
+                _tutOn && _tut!.card.screen.plain,
+                _tutOn &&
+                        (_tut!.card.screen.markGuess ||
+                            _tut!.card.screen.awaitGuess)
+                    ? _tut!.guess
+                    : null,
+                _tutOn && _tut!.card.screen.highInBoth ? _bothMask : null,
               ),
             ),
           ),
@@ -1271,6 +1530,15 @@ class _ResultsScreenState extends State<ResultsScreen>
   Future<void> _pathTap(Offset screenPos) async {
     final (lat, lon) = _latLonAt(screenPos);
     if (pathMode == 'depth') {
+      await _depthFrom(lat, lon);
+      return;
+    }
+    await _routeTap(lat, lon);
+  }
+
+  /// Angular depth from the street nearest [lat],[lon] (§8.5).
+  Future<void> _depthFrom(double lat, double lon) async {
+    {
       setState(() => tracing = true);
       try {
         final out = await engine.route(
@@ -1292,8 +1560,10 @@ class _ResultsScreenState extends State<ResultsScreen>
       } finally {
         if (mounted) setState(() => tracing = false);
       }
-      return;
     }
+  }
+
+  Future<void> _routeTap(double lat, double lon) async {
     // route mode: first tap sets the origin, second traces
     if (routeFrom == null) {
       setState(() {
@@ -1386,6 +1656,11 @@ class _ResultsScreenState extends State<ResultsScreen>
       }
     }
     setState(() => selected = best);
+    // P29 card 1: the street the analyst thinks is most connected
+    final t = _tut;
+    if (best != null && t != null && !t.done && t.card.screen.awaitGuess) {
+      t.setGuess(res.segments.indexOf(best));
+    }
   }
 
   double _distToSeg(Offset p, Offset a, Offset b) {
@@ -1410,7 +1685,7 @@ class _ResultsScreenState extends State<ResultsScreen>
     final barTotal = barH + MediaQuery.of(context).padding.bottom;
     return Stack(
       children: [
-        Positioned.fill(child: _map()),
+        Positioned.fill(child: _anchor('map', _map())),
         SafeArea(
           child: Column(
             children: [
@@ -1426,7 +1701,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                       child: Center(
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: _segmented(),
+                          child: _anchor('measures', _segmented()),
                         ),
                       ),
                     ),
@@ -1434,22 +1709,25 @@ class _ResultsScreenState extends State<ResultsScreen>
                 ),
               ),
               const SizedBox(height: 8),
-              SizedBox(
-                height: 40,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    for (final r in res.radii)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: _chip(
-                          'R$r',
-                          r == radius,
-                          () => setState(() => radius = r),
+              _anchor(
+                'radii',
+                SizedBox(
+                  height: 40,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    children: [
+                      for (final r in res.radii)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: _chip(
+                            'R$r',
+                            r == radius,
+                            () => setState(() => radius = r),
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               // frames, when the study has any; a new one is saved from Export
@@ -1476,12 +1754,12 @@ class _ResultsScreenState extends State<ResultsScreen>
         Positioned(
           left: 16,
           bottom: selected == null ? barTotal + 12 : 200,
-          child: _legend(),
+          child: _anchor('legend', _legend()),
         ),
         Positioned(
           right: 12,
           bottom: selected == null ? barTotal + 12 : 200,
-          child: _satSlider(width: 110),
+          child: _anchor('satellite', _satSlider(width: 110)),
         ),
         Positioned(
           right: 12,
@@ -1506,6 +1784,7 @@ class _ResultsScreenState extends State<ResultsScreen>
         // street selected and its detail sheet open
         Positioned(left: 0, right: 0, bottom: 0, child: _actionBar()),
         if (recomputing) _recomputeOverlay(),
+        if (_tutOn) _tutorialLayer(false),
       ],
     );
   }
@@ -1525,153 +1804,214 @@ class _ResultsScreenState extends State<ResultsScreen>
                 border: Border(right: BorderSide(color: _border)),
               ),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              // The controls scroll and the study's footer stays put: seven
+              // legend rows and a detail card no longer fit a short window
+              // under a Spacer without overflowing.
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      const BackHome(),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            LayoutBuilder(
-                              builder: (context, constraints) => Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 6,
-                                children: [
-                                  ConstrainedBox(
-                                    // Wrap gives each child its own
-                                    // intrinsic width rather than sharing
-                                    // space the way Flexible/Expanded do —
-                                    // bounding it here is what keeps a long
-                                    // name truncating instead of overflowing
-                                    // whatever room the badge leaves.
-                                    constraints: BoxConstraints(
-                                      maxWidth: res.isPedestrian
-                                          ? math.max(
-                                              0,
-                                              constraints.maxWidth - 76,
-                                            )
-                                          : constraints.maxWidth,
-                                    ),
-                                    child: Text(
-                                      (widget.studyName?.trim() ?? '').isEmpty
-                                          ? 'Study results'
-                                          : widget.studyName!.trim(),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w600,
-                                        color: _text,
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const BackHome(),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    LayoutBuilder(
+                                      builder: (context, constraints) => Wrap(
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        spacing: 6,
+                                        children: [
+                                          ConstrainedBox(
+                                            // Wrap gives each child its own
+                                            // intrinsic width rather than sharing
+                                            // space the way Flexible/Expanded do —
+                                            // bounding it here is what keeps a long
+                                            // name truncating instead of overflowing
+                                            // whatever room the badge leaves.
+                                            constraints: BoxConstraints(
+                                              maxWidth: res.isPedestrian
+                                                  ? math.max(
+                                                      0,
+                                                      constraints.maxWidth - 76,
+                                                    )
+                                                  : constraints.maxWidth,
+                                            ),
+                                            child: Text(
+                                              (widget.studyName?.trim() ?? '')
+                                                      .isEmpty
+                                                  ? 'Study results'
+                                                  : widget.studyName!.trim(),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 17,
+                                                fontWeight: FontWeight.w600,
+                                                color: _text,
+                                              ),
+                                            ),
+                                          ),
+                                          if (res.isPedestrian)
+                                            _walkableBadge(),
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                  if (res.isPedestrian) _walkableBadge(),
-                                ],
+                                    Text(
+                                      widget.place,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontFamily: 'monospace',
+                                        color: _dim,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              _circleButton(
+                                showNames ? Icons.label : Icons.label_off,
+                                () => setState(() => showNames = !showNames),
+                              ),
+                              if (widget.onReRun != null ||
+                                  widget.onMovePin != null) ...[
+                                const SizedBox(width: 8),
+                                _circleButton(Icons.history, _showRerunSheet),
+                              ],
+                              const SizedBox(width: 8),
+                              _shareButton(),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          // scales down rather than overflow a tablet's
+                          // narrower sidebar, as the phone's top bar does
+                          SizedBox(
+                            width: double.infinity,
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: _anchor('measures', _segmented()),
                               ),
                             ),
-                            Text(
-                              widget.place,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontFamily: 'monospace',
-                                color: _dim,
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Radius',
+                            style: TextStyle(fontSize: 13, color: _dim),
+                          ),
+                          const SizedBox(height: 8),
+                          _anchor(
+                            'radii',
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final r in res.radii)
+                                  _chip(
+                                    'R$r',
+                                    r == radius,
+                                    () => setState(() => radius = r),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          // Route and depth (§8.5) on a wide screen too:
+                          // until P29 they lived only in the phone's bottom
+                          // bar, so on iPad and Mac they could not be reached.
+                          if (routeReady || widget.onPrepareRoute != null) ...[
+                            const SizedBox(height: 16),
+                            const Text(
+                              'Trace',
+                              style: TextStyle(fontSize: 13, color: _dim),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                _pathButton('route', Icons.alt_route),
+                                const SizedBox(width: 8),
+                                _anchor(
+                                  'depth',
+                                  _pathButton('depth', Icons.blur_on),
+                                ),
+                              ],
+                            ),
+                            if (pathMode != null && routeInfo.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                routeInfo,
+                                key: const ValueKey('results-route-info'),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: _text,
+                                  height: 1.4,
+                                ),
                               ),
+                            ],
+                          ],
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Frames',
+                            style: TextStyle(fontSize: 13, color: _dim),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final f in frames) _frameChip(f),
+                              _addFrameChip(),
+                            ],
+                          ),
+                          if (isRegion) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              _regionNote,
+                              key: const ValueKey('region-note'),
+                              style: const TextStyle(fontSize: 11, color: _dim),
                             ),
                           ],
-                        ),
+                          if (activeFrame?.clip != null &&
+                              widget.studyM != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              'Values valid within ${_distance(widget.studyM!)} of the pin',
+                              style: const TextStyle(fontSize: 11, color: _dim),
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          _anchor('legend', _legendRows()),
+                          const SizedBox(height: 10),
+                          _anchor('satellite', _satSlider(width: 170)),
+                          const SizedBox(height: 12),
+                          _foregroundFilter(),
+                          const SizedBox(height: 12),
+                          if (selected != null) _detailCard(selected!),
+                        ],
                       ),
-                      _circleButton(
-                        showNames ? Icons.label : Icons.label_off,
-                        () => setState(() => showNames = !showNames),
-                      ),
-                      if (widget.onReRun != null ||
-                          widget.onMovePin != null) ...[
-                        const SizedBox(width: 8),
-                        _circleButton(Icons.history, _showRerunSheet),
-                      ],
-                      const SizedBox(width: 8),
-                      _shareButton(),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: Center(child: _segmented()),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Radius',
-                    style: TextStyle(fontSize: 13, color: _dim),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final r in res.radii)
-                        _chip(
-                          'R$r',
-                          r == radius,
-                          () => setState(() => radius = r),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Frames',
-                    style: TextStyle(fontSize: 13, color: _dim),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final f in frames) _frameChip(f),
-                      _addFrameChip(),
-                    ],
-                  ),
-                  if (activeFrame?.clip != null && widget.studyM != null) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      'Values valid within ${_distance(widget.studyM!)} of the pin',
-                      style: const TextStyle(fontSize: 11, color: _dim),
                     ),
-                  ],
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          height: 6,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(3),
-                            gradient: const LinearGradient(colors: _ramp),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      const Text(
-                        'LOW - HIGH',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontFamily: 'monospace',
-                          color: _dim,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                    ],
                   ),
-                  const SizedBox(height: 10),
-                  _satSlider(width: 170),
-                  const SizedBox(height: 12),
-                  _foregroundFilter(),
-                  const SizedBox(height: 12),
-                  if (selected != null) _detailCard(selected!),
-                  const Spacer(),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const ValueKey('results-cleanup-report'),
+                      onPressed: _showCleaningSheet,
+                      icon: const Icon(
+                        Icons.cleaning_services_outlined,
+                        size: 16,
+                        color: _dim,
+                      ),
+                      label: const Text(
+                        'Cleanup report',
+                        style: TextStyle(fontSize: 12.5, color: _text),
+                      ),
+                    ),
+                  ),
                   Text(
                     '${res.inStudyCount} segments in study area\n${gates.length} gates - '
                     '${res.isPedestrian ? 'walkable' : 'vehicular'} graph - tulip 1024',
@@ -1691,10 +2031,11 @@ class _ResultsScreenState extends State<ResultsScreen>
               child: Stack(
                 children: [
                   Positioned.fill(
-                    child: Container(color: _bg, child: _map()),
+                    child: Container(color: _bg, child: _anchor('map', _map())),
                   ),
                   Positioned(right: 10, bottom: 8, child: _attribution()),
                   if (recomputing) _recomputeOverlay(),
+                  if (_tutOn) _tutorialLayer(true),
                 ],
               ),
             ),
@@ -1751,12 +2092,14 @@ class _ResultsScreenState extends State<ResultsScreen>
                       const SizedBox(width: 7),
                       _pathButton('route', Icons.alt_route),
                       const SizedBox(width: 7),
-                      _pathButton('depth', Icons.blur_on),
+                      _anchor('depth', _pathButton('depth', Icons.blur_on)),
                     ],
                     if (widget.onReRun != null || widget.onMovePin != null) ...[
                       const SizedBox(width: 7),
                       _circleButton(Icons.history, _showRerunSheet),
                     ],
+                    const SizedBox(width: 7),
+                    _cleanupButton(),
                   ],
                 ),
               ),
@@ -1889,7 +2232,7 @@ class _ResultsScreenState extends State<ResultsScreen>
     setState(() => _sharing = true);
     try {
       final docs = appDocs;
-      final id = studyIdOf(res.pinLat, res.pinLon, res.graphVariant);
+      final id = _studyId;
       await shareExportBundle(
         docs,
         exportLabel(widget.studyName, id),
@@ -2092,6 +2435,8 @@ class _ResultsScreenState extends State<ResultsScreen>
           pinLat: res.pinLat,
           pinLon: res.pinLon,
           studyM: widget.studyM,
+          regionBandM: isRegion ? _regionBandM : null,
+          nainFormula: _nainFormula,
           satOpacity: satOpacity,
           date: today,
           osmDate: (osm == null || osm == 'unknown') ? null : osm,
@@ -2170,7 +2515,7 @@ class _ResultsScreenState extends State<ResultsScreen>
     if (choice == null || !mounted) return;
     setState(() => _sharing = true);
     final docsPath = appDocs;
-    final studyId = studyIdOf(res.pinLat, res.pinLon, res.graphVariant);
+    final studyId = _studyId;
     try {
       final docs = docsPath;
       final id = studyId;
@@ -2236,6 +2581,8 @@ class _ResultsScreenState extends State<ResultsScreen>
         studyName: name,
         epsg: epsg,
         studyM: widget.studyM,
+        regionBandM: isRegion ? _regionBandM : null,
+        nainFormula: _nainFormula,
         measures: choice.measures,
         radii: choice.radii,
         foregroundSection: choice.foreground,
@@ -2669,7 +3016,9 @@ class _ResultsScreenState extends State<ResultsScreen>
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => Padding(
+      // scrolls: the report is taller than a sheet's share of a phone or a
+      // landscape tablet, and overflowed both
+      builder: (_) => SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 36),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2788,80 +3137,197 @@ class _ResultsScreenState extends State<ResultsScreen>
     ),
   );
 
-  Widget _legend() => GestureDetector(
-    onTap: _showCleaningSheet,
-    child: Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: _surface.withValues(alpha: 0.9),
-        border: Border.all(color: _border),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '$measure - R$radius',
-            style: const TextStyle(
-              fontSize: 10.5,
-              fontFamily: 'monospace',
-              color: _dim,
-              letterSpacing: 1,
-            ),
+  /// The phone's floating legend: measure and radius, then the seven
+  /// quantile classes with their value ranges and segment counts — the
+  /// printed atlas's legend, on screen (P25). Folded to the colour bar until
+  /// tapped, so it does not cover the map it explains.
+  Widget _legend() => Container(
+    key: const ValueKey('results-legend'),
+    padding: const EdgeInsets.all(10),
+    decoration: BoxDecoration(
+      color: _surface.withValues(alpha: 0.9),
+      border: Border.all(color: _border),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          key: const ValueKey('results-legend-toggle'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => legendOpen = !legendOpen),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '$measure - R$radius',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontFamily: 'monospace',
+                      color: _dim,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    legendOpen ? Icons.expand_more : Icons.expand_less,
+                    size: 14,
+                    color: _dim,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (legendOpen)
+                _legendRows()
+              else ...[
+                Container(
+                  width: 120,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(3),
+                    gradient: const LinearGradient(colors: _ramp),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'tap for values',
+                  style: TextStyle(
+                    fontSize: 8.5,
+                    color: _dim,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ],
+            ],
           ),
-          const SizedBox(height: 6),
-          Container(
-            width: 120,
-            height: 6,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(3),
-              gradient: const LinearGradient(colors: _ramp),
-            ),
-          ),
+        ),
+        if (res.isPedestrian) ...[
           const SizedBox(height: 4),
           const Text(
-            'cleanup report',
-            style: TextStyle(fontSize: 8.5, color: _dim, letterSpacing: 0.5),
+            'walkable network - squares, footways and paths kept',
+            style: TextStyle(fontSize: 8.5, color: Color(0xFF3FB566)),
           ),
-          if (res.isPedestrian) ...[
-            const SizedBox(height: 4),
-            const Text(
-              'walkable network - squares, footways and paths kept',
-              style: TextStyle(fontSize: 8.5, color: Color(0xFF3FB566)),
-            ),
-          ],
-          if (activeFrame?.clip != null && widget.studyM != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              'values valid within ${_distance(widget.studyM!)} of the pin',
-              style: const TextStyle(fontSize: 8.5, color: _dim),
-            ),
-          ],
-          // A sampled study must never look like an exact one, so this sits
-          // on the legend, permanently, wherever choice is shown (P5 item 8).
-          if (res.choiceSampled != null) ...[
-            const SizedBox(height: 5),
-            Row(
+        ],
+        if (isRegion) ...[
+          const SizedBox(height: 4),
+          Text(
+            _regionNote,
+            key: const ValueKey('region-note'),
+            style: const TextStyle(fontSize: 8.5, color: _dim),
+          ),
+        ],
+        if (activeFrame?.clip != null && widget.studyM != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            'values valid within ${_distance(widget.studyM!)} of the pin',
+            style: const TextStyle(fontSize: 8.5, color: _dim),
+          ),
+        ],
+        // A sampled study must never look like an exact one, so this sits
+        // on the legend, permanently, wherever choice is shown (P5 item 8).
+        if (res.choiceSampled != null) ...[
+          const SizedBox(height: 5),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.functions, size: 11, color: Color(0xFFE8A28A)),
+              const SizedBox(width: 4),
+              Text(
+                'CHOICE SAMPLED '
+                '${(((res.choiceSampled!['fraction'] as num?)?.toDouble() ?? 0) * 100).round()}%',
+                style: const TextStyle(
+                  fontSize: 8.5,
+                  letterSpacing: 0.8,
+                  fontFamily: 'monospace',
+                  color: Color(0xFFE8A28A),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    ),
+  );
+
+  /// The seven classes, highest first: swatch, value range, segment count —
+  /// row for row what the atlas prints ([atlasLegendRows]).
+  Widget _legendRows() {
+    final rows = legendRows;
+    return Column(
+      key: const ValueKey('results-legend-rows'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          atlasLegendTitle,
+          style: TextStyle(
+            fontSize: 9.5,
+            fontWeight: FontWeight.w600,
+            color: _dim,
+          ),
+        ),
+        const SizedBox(height: 4),
+        if (rows.isEmpty)
+          const Text(
+            'no values in the study area',
+            style: TextStyle(fontSize: 10, color: _dim),
+          ),
+        for (final r in rows)
+          Padding(
+            key: ValueKey('results-legend-row-${r.klass}'),
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.functions, size: 11, color: Color(0xFFE8A28A)),
-                const SizedBox(width: 4),
+                Container(width: 16, height: 8, color: _ramp[r.klass]),
+                const SizedBox(width: 6),
                 Text(
-                  'CHOICE SAMPLED '
-                  '${(((res.choiceSampled!['fraction'] as num?)?.toDouble() ?? 0) * 100).round()}%',
+                  r.range,
                   style: const TextStyle(
-                    fontSize: 8.5,
-                    letterSpacing: 0.8,
+                    fontSize: 10.5,
                     fontFamily: 'monospace',
-                    color: Color(0xFFE8A28A),
+                    color: _text,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '${r.count}',
+                  style: const TextStyle(
+                    fontSize: 9.5,
+                    fontFamily: 'monospace',
+                    color: _dim,
                   ),
                 ),
               ],
             ),
-          ],
-        ],
-      ),
-    ),
+          ),
+        // P31: which NAIN — the formula this study's values carry
+        if (measure == 'NAIN')
+          Padding(
+            key: const ValueKey('results-legend-nain-note'),
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(
+              _nainFormula == nainFormulaPaper
+                  ? '$nainFormulaLabel\n$nainSourceLabel'
+                  : 'NAIN = NC^1.2 / (TD + 2), the formula before build 41',
+              style: const TextStyle(fontSize: 8.5, color: _dim, height: 1.3),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// The cleanup report's own control. It used to be the legend itself — tap
+  /// the colour bar — which the legend's new values made untenable, and which
+  /// the wide layout never showed at all.
+  Widget _cleanupButton() => Tooltip(
+    message: 'Cleanup report',
+    child: _circleButton(Icons.cleaning_services_outlined, _showCleaningSheet),
   );
 
   Widget _detailSheet(SegmentResult s) {
@@ -2993,6 +3459,12 @@ class _NetworkPainter extends CustomPainter {
   final double? studyM; // effective-analysis radius, for the broken circle
   /// a frame with a clip: everything outside it is dimmed, never removed
   final StudyFrame? clipFrame;
+
+  /// P29, tutorial only: every street uncoloured (before the measures are
+  /// introduced), the street the analyst guessed, and card 7's streets.
+  final bool plain;
+  final int? guessIdx;
+  final List<bool>? both;
   // repaints on pinch (constant screen widths) and on tile arrival
   _NetworkPainter(
     this.res,
@@ -3008,7 +3480,23 @@ class _NetworkPainter extends CustomPainter {
     this.highlight,
     this.studyM,
     this.clipFrame,
+    this.plain = false,
+    this.guessIdx,
+    this.both,
   ]) : super(repaint: Listenable.merge([transform, tiles]));
+
+  Path _pathOf(SegmentResult s, _Fit fit) {
+    final path = Path();
+    for (var j = 0; j < s.pts.length; j++) {
+      final p = fit.toCanvas(s.pts[j]);
+      if (j == 0) {
+        path.moveTo(p.dx, p.dy);
+      } else {
+        path.lineTo(p.dx, p.dy);
+      }
+    }
+    return path;
+  }
 
   /// The frame's clip in scene space.
   Path? _clipPath(_Fit fit) {
@@ -3151,6 +3639,15 @@ class _NetworkPainter extends CustomPainter {
         }
         canvas.drawPath(path, paint);
       }
+    } else if (plain) {
+      final paint = Paint()
+        ..color = const Color(0xFF9AA5B2)
+        ..strokeWidth = 1.2 / z
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      for (final s in res.segments) {
+        canvas.drawPath(_pathOf(s, fit), paint);
+      }
     } else {
       for (var klass = 0; klass < _ramp.length; klass++) {
         final paint = Paint()
@@ -3204,6 +3701,45 @@ class _NetworkPainter extends CustomPainter {
           );
         }
       }
+    }
+    final hi = both;
+    if (hi != null && hi.length == res.segments.length) {
+      final halo = Paint()
+        ..color = Colors.white
+        ..strokeWidth = 5.5 / z
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      final core = Paint()
+        ..color = _ramp.last
+        ..strokeWidth = 2.6 / z
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      for (var i = 0; i < hi.length; i++) {
+        if (!hi[i]) continue;
+        final path = _pathOf(res.segments[i], fit);
+        canvas.drawPath(path, halo);
+        canvas.drawPath(path, core);
+      }
+    }
+    final g = guessIdx;
+    if (g != null && g >= 0 && g < res.segments.length) {
+      final path = _pathOf(res.segments[g], fit);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = const Color(0xFF6FD3E0)
+          ..strokeWidth = 7 / z
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke,
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = const Color(0xFF0C1015)
+          ..strokeWidth = 2.2 / z
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke,
+      );
     }
     final clip = _clipPath(fit);
     if (clip == null) _paintStudyCircle(canvas, fit, z);
@@ -3374,5 +3910,8 @@ class _NetworkPainter extends CustomPainter {
       old.depthVals != depthVals ||
       old.metricPts != metricPts ||
       old.highlight != highlight ||
-      old.clipFrame != clipFrame;
+      old.clipFrame != clipFrame ||
+      old.plain != plain ||
+      old.guessIdx != guessIdx ||
+      old.both != both;
 }

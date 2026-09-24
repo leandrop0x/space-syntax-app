@@ -267,6 +267,17 @@ are your main roads, whether or not anyone designated them as such.
 means this street is easy to reach from everywhere else — it is central in the
 turning sense, not the distance sense.
 
+Both come from one paper: Bill Hillier and Tao Yang, *Normalising least angle
+choice in Depthmap*, Journal of Space Syntax 3(2), 2012, Appendix 2.
+NACH = log(choice + 1) / log(total depth + 3) is its equation 2, and
+NAIN = (node count + 2)^1.2 / total depth its equation 3. The legend names
+the formula under every NAIN map. A street that reaches nothing at a radius
+(it stands alone within it) has no NAIN there, and is left out of the
+legend's ranges. Exported tables also carry two other NAIN conventions for
+comparison with other tools: `NAIN_tk` (the QGIS Space Syntax Toolkit's
+NC^1.2 / (TD + 2), which this app used up to build 40) and `NAIN_mt` (the
+paper's main text, NC^1.2 / TD).
+
 **Colours** run the classic spectrum — violet lowest, then indigo, blue, green,
 yellow, orange, red highest — in seven classes holding an equal number of
 streets each. Red is not "good"; it is "structurally central". The printed atlas
@@ -548,6 +559,11 @@ All exports carry OpenStreetMap attribution under the Open Database License.
   turning, and choice — match it on your own Alabang network (14,656 streets) at
   Rn, R1200 and R400: node count and choice exactly, total depth to the sixth
   decimal. Studies computed before build 25 say *re-run needed*.
+- **Build 41 changes NAIN, not NACH.** NAIN now follows the paper (above).
+  At short radii the map changes: on the owner's Alabang walkable study, 32%
+  of streets change colour at R400, under 2% at R2000, none at Rn. Studies
+  made earlier are updated the first time they are opened, from their own
+  numbers, with no re-run, and give exactly what a fresh run would.
 - **Builds 11–23 differ from builds 7–9** — the cleaning rules, the NAIN
   formula and the angular arithmetic all changed for the better. Re-run old
   studies rather than comparing across builds. Builds 11 to 23 are

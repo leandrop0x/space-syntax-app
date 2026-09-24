@@ -10,6 +10,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui' show Rect;
 import 'package:archive/archive_io.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:share_plus/share_plus.dart';
 
 /// What is in the bundle and how to run it again. Written for someone who has
@@ -18,8 +19,17 @@ import 'package:share_plus/share_plus.dart';
 /// Item 4 (step 3): names the graph variant this study was run as, and the
 /// shadow-footway switch when it applies, so a walkable bundle's own
 /// reproduce command does not silently ask ss-cli for the vehicular network.
+@visibleForTesting
+String reproduceNoteForTest(bool hasEdits,
+        {String graphVariant = 'vehicular', bool includeRn = true, bool nainPaper = true}) =>
+    _reproduceNote(hasEdits,
+        graphVariant: graphVariant, includeRn: includeRn, nainPaper: nainPaper);
+
 String _reproduceNote(bool hasEdits,
-    {String graphVariant = 'vehicular', bool excludeShadowFootways = true}) {
+    {String graphVariant = 'vehicular',
+    bool excludeShadowFootways = true,
+    bool includeRn = true,
+    bool nainPaper = true}) {
   final corrections = hasEdits
       ? '  corrections.json       manual corrections - link, unlink, extend,\n'
           '                         straighten, gate - replayed in this order on\n'
@@ -30,6 +40,29 @@ String _reproduceNote(bool hasEdits,
   final isPedestrian = graphVariant == 'pedestrian';
   final variantFlag = isPedestrian ? ' --variant pedestrian' : '';
   final shadowFlag = isPedestrian && !excludeShadowFootways ? ' --no-shadow-footways' : '';
+  // P26: a walkable study since build 41 runs without Rn
+  final rnFlag = includeRn ? ' --rn' : '';
+  // P31: which NAIN the tables carry — read from their own manifest
+  final nainNote = nainPaper
+      ? 'NAIN\n'
+          '\n'
+          '  NAIN_Rr = (NC + 2)^1.2 / TD - Hillier & Yang (2012), "Normalising\n'
+          '  least angle choice in Depthmap", JOSS 3(2), Appendix 2, equation 3.\n'
+          '  It has no value (an empty cell) where TD is 0: a segment that reaches\n'
+          '  nothing at any angular depth. Two other conventions are carried\n'
+          '  beside it, for comparison with other tools:\n'
+          '    NAIN_tk_Rr = NC^1.2 / (TD + 2)   QGIS Space Syntax Toolkit; this\n'
+          '                                     app\'s NAIN up to build 40\n'
+          '    NAIN_mt_Rr = NC^1.2 / TD         the paper\'s main text\n'
+          '  NACH_Rr = log(CH + 1) / log(TD + 3), the same paper\'s equation 2.\n'
+          '\n'
+      : 'NAIN\n'
+          '\n'
+          '  These tables were written before build 41: NAIN_Rr = NC^1.2 / (TD + 2)\n'
+          '  (the QGIS Space Syntax Toolkit convention). From build 41, NAIN_Rr is\n'
+          '  (NC + 2)^1.2 / TD - Hillier & Yang (2012), JOSS 3(2), Appendix 2, eq. 3.\n'
+          '  Re-run the study to export it.\n'
+          '\n';
   final variantNote = isPedestrian
       ? 'GRAPH VARIANT\n'
           '\n'
@@ -52,7 +85,8 @@ String _reproduceNote(bool hasEdits,
       '                         thresholds, and the OpenStreetMap extract own\n'
       '                         source and timestamp.\n'
       '  results_*.csv          one row per segment: node count, total depth\n'
-      '                         and choice at every radius, plus NACH and NAIN.\n'
+      '                         and choice at every radius, plus NACH and NAIN\n'
+      '                         (see NAIN below).\n'
       '  results_*.geojson      the same values carried on the geometry, for GIS.\n'
       '  summary_stats.csv      per-radius summary.\n'
       '  cleaning_log.csv       every automatic change, by rule, with its reason.\n'
@@ -61,6 +95,7 @@ String _reproduceNote(bool hasEdits,
       '$corrections'
       '\n'
       '$variantNote'
+      '$nainNote'
       'HOW TO REPRODUCE IT\n'
       '\n'
       '  The analysis is an independent implementation of angular segment\n'
@@ -71,7 +106,7 @@ String _reproduceNote(bool hasEdits,
       '    ss-cli run --extract <extract.json> \\\n'
       '      --lat <manifest pin_lat> --lon <manifest pin_lon> \\\n'
       '      --study-m <manifest study_radius_m> \\\n'
-      '      --radii <manifest radii> --rn$variantFlag$shadowFlag \\\n'
+      '      --radii <manifest radii>$rnFlag$variantFlag$shadowFlag \\\n'
       '      --gates gates.json$editsFlag \\\n'
       '      --out ./out\n'
       '\n'
@@ -164,16 +199,28 @@ Future<String> _zipBundle(String docs, String label, String studyDir) async {
   }
   var graphVariant = 'vehicular';
   var excludeShadowFootways = true;
+  var includeRn = true;
   try {
     final m = jsonDecode(File('$studyDir/meta.json').readAsStringSync())
         as Map<String, dynamic>;
     graphVariant = (m['graph_variant'] as String?) ?? 'vehicular';
     excludeShadowFootways = (m['exclude_shadow_footways'] as bool?) ?? true;
+    includeRn = (m['include_rn'] as bool?) ?? true;
+  } catch (_) {}
+  // the tables' own manifest says which NAIN they carry (P31)
+  var nainPaper = false;
+  try {
+    final man = jsonDecode(File('${src.path}/manifest.json').readAsStringSync())
+        as Map<String, dynamic>;
+    nainPaper = (man['nain_formula'] as Map?)?['NAIN'] == '(NC + 2)^1.2 / TD';
   } catch (_) {}
   encoder.addArchiveFile(ArchiveFile.string(
       'REPRODUCE.txt',
       _reproduceNote(hasEdits,
-          graphVariant: graphVariant, excludeShadowFootways: excludeShadowFootways)));
+          graphVariant: graphVariant,
+          excludeShadowFootways: excludeShadowFootways,
+          includeRn: includeRn,
+          nainPaper: nainPaper)));
   encoder.close();
   return zipPath;
 }

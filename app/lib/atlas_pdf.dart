@@ -10,7 +10,7 @@
 //
 // Print conventions: white ground, satellite imagery faded back so the
 // network reads over it, context network beyond the study radius in pale
-// grey, in-study segments in the same five-class quantile ramp the app uses
+// grey, in-study segments in the same seven-class quantile ramp the app uses
 // on screen, stroke weight rising with class so the foreground network
 // carries at print size.
 
@@ -28,8 +28,8 @@ import 'atlas_data.dart';
 
 /// The classic space syntax spectrum, lowest to highest: violet, indigo, blue,
 /// green, yellow, orange, red. Seven equal-count classes, which is how the
-/// field reports and how depthmapX prints, rather than the five the on-screen
-/// map uses. Values are chosen to hold their identity on a darkened aerial —
+/// field reports and how depthmapX prints — the same seven the on-screen map
+/// uses. Values are chosen to hold their identity on a darkened aerial —
 /// pure yellow in particular disappears on a pale ground, so it is pulled down
 /// towards gold.
 const atlasRampHex = [
@@ -69,6 +69,38 @@ String atlasAttribution(String date) =>
 const atlasMapNote = 'Quantile classes within the study area; the faded spectrum '
     'beyond the broken circle is the analysed buffer - values '
     'there increasingly miss the network past the map edge. ';
+
+/// A metric distance as a note prints it: "800 m", "1.2 km", "2 km".
+String _noteDistance(double m) => m >= 1000
+    ? '${(m / 1000).toStringAsFixed(m % 1000 == 0 ? 0 : 1)} km'
+    : '${m.round()} m';
+
+/// P26: a region study has no circle. Its faded streets are the band along
+/// the region's edge, as wide as the largest radius, whose catchment the
+/// edge cuts. [regionBandM] null is a pin study: [atlasMapNote], unchanged.
+String atlasMapNoteFor({double? regionBandM}) => regionBandM == null
+    ? atlasMapNote
+    : 'Quantile classes within the study area; the faded spectrum is the band '
+        'within ${_noteDistance(regionBandM)} of the region\'s edge - part of '
+        'each of those streets\' catchment lies beyond the map, so their values '
+        'are incomplete. ';
+
+/// P31: on a NAIN page, which formula the values are. [nainFormula] is the
+/// study's own (meta.json `nain_formula`; nain.dart). Empty on other pages,
+/// whose footers are unchanged.
+String atlasNainNote(String measure, {String nainFormula = '(NC+2)^1.2/TD'}) {
+  if (measure != 'NAIN') return '';
+  return nainFormula == '(NC+2)^1.2/TD'
+      ? 'NAIN = (NC + 2)^1.2 / TD (Hillier & Yang 2012, JOSS 3(2), Appendix 2, eq. 3). '
+      : 'NAIN = NC^1.2 / (TD + 2), the formula before build 41. ';
+}
+
+/// The cover's sentence about the faded streets, for either kind of study.
+/// A pin study's is the sentence the atlas has always printed.
+String atlasCoverFadeNote({double? regionBandM}) => regionBandM == null
+    ? 'and the analysed buffer beyond the broken circle keeps the same colour scale, faded. '
+    : 'and the streets within ${_noteDistance(regionBandM)} of the region\'s edge keep the '
+        'same colour scale, faded: part of their catchment lies beyond the map. ';
 
 String atlasSampledNote(Map<String, dynamic>? choiceSampled) => choiceSampled == null
     ? ''
@@ -133,6 +165,11 @@ Future<String> buildAtlasPdf({
   String tilesDir = '',
   double satOpacity = 0.62,
   double? studyM,
+  // P26: a region study's faded band (its largest radius); null for a pin
+  // study, whose wording is unchanged
+  double? regionBandM,
+  // P31: the NAIN formula the study's values carry; named on NAIN pages
+  String nainFormula = '(NC+2)^1.2/TD',
   List<String>? measures,
   List<String>? radii,
   bool foregroundSection = true,
@@ -150,6 +187,8 @@ Future<String> buildAtlasPdf({
           tilesDir: tilesDir,
           satOpacity: satOpacity,
           studyM: studyM,
+          regionBandM: regionBandM,
+          nainFormula: nainFormula,
           measures: measures,
           radii: radii,
           foregroundSection: foregroundSection,
@@ -183,6 +222,8 @@ Future<String> _buildSync({
   String tilesDir = '',
   double satOpacity = 0.62,
   double? studyM,
+  double? regionBandM,
+  String nainFormula = '(NC+2)^1.2/TD',
   List<String>? measures,
   List<String>? radii,
   bool foregroundSection = true,
@@ -287,7 +328,7 @@ Future<String> _buildSync({
             'NAIN - normalised angular integration - to-movement potential.\n'
             'CH / TD / NC - raw choice, total depth and node count, before normalisation.\n'
             'One map per measure and radius; colours are quantiles within the study area, '
-            'and the analysed buffer beyond the broken circle keeps the same colour scale, faded. '
+            '${atlasCoverFadeNote(regionBandM: regionBandM)}'
             'The closing pages isolate the foreground network: streets with '
             'NACH ≥ $foregroundNachThreshold, per radius and at every radius.',
             style: const pw.TextStyle(fontSize: 11, lineSpacing: 2)),
@@ -449,7 +490,10 @@ Future<String> _buildSync({
                 ),
               ),
               pw.SizedBox(height: 4),
-              _footer('$sampledNote$atlasMapNote$attribution', myPage, totalPages),
+              _footer(
+                  '$sampledNote${atlasMapNoteFor(regionBandM: regionBandM)}'
+                  '${atlasNainNote(measure, nainFormula: nainFormula)}$attribution',
+                  myPage, totalPages),
             ],
           );
         },

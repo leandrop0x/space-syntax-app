@@ -285,10 +285,8 @@ class AtlasData {
     );
   }
 
-  /// Number of colour classes. Seven, following the spectrum convention the
-  /// space syntax literature prints in (violet lowest through red highest),
-  /// rather than the five the on-screen map uses.
-  static const classCount = 7;
+  /// Number of colour classes: [quantileClassCount].
+  static const classCount = quantileClassCount;
 
   /// The value range each class actually covers, taken from the segments that
   /// landed in it — not from the quantile positions.
@@ -301,26 +299,20 @@ class AtlasData {
   ///
   /// Returns one record per class, lowest first; `count` is 0 for a class no
   /// segment reached, which the legend then omits.
-  List<({double lo, double hi, int count})> classRanges(String key) {
+  List<({double lo, double hi, int count})> classRanges(String key) =>
+      quantileRanges(_inStudyValues(key));
+
+  /// This key's in-study values, sorted, at the precision the atlas stores.
+  List<double> _inStudyValues(String key) {
     final k = keys.indexOf(key);
-    if (k < 0) return const [];
-    final classes = quantileClasses(key);
-    final lo = List<double>.filled(classCount, double.infinity);
-    final hi = List<double>.filled(classCount, -double.infinity);
-    final n = List<int>.filled(classCount, 0);
+    final vals = <double>[];
+    if (k < 0) return vals;
     for (var i = 0; i < segmentCount; i++) {
       if (inStudy[i] == 0) continue;
       final v = values[i * keys.length + k];
-      if (v.isNaN) continue;
-      final c = classes[i];
-      if (v < lo[c]) lo[c] = v;
-      if (v > hi[c]) hi[c] = v;
-      n[c]++;
+      if (!v.isNaN) vals.add(v);
     }
-    return [
-      for (var c = 0; c < classCount; c++)
-        (lo: n[c] == 0 ? 0.0 : lo[c], hi: n[c] == 0 ? 0.0 : hi[c], count: n[c]),
-    ];
+    return vals..sort();
   }
 
   /// Quantile class per segment for one key, over in-study segments.
@@ -329,28 +321,62 @@ class AtlasData {
     final k = keys.indexOf(key);
     final out = Uint8List(segmentCount);
     if (k < 0) return out;
-    final vals = <double>[];
-    for (var i = 0; i < segmentCount; i++) {
-      if (inStudy[i] == 0) continue;
-      final v = values[i * keys.length + k];
-      if (!v.isNaN) vals.add(v);
-    }
+    final vals = _inStudyValues(key);
     if (vals.isEmpty) return out;
-    vals.sort();
     for (var i = 0; i < segmentCount; i++) {
       final v = values[i * keys.length + k];
-      final x = v.isNaN ? 0.0 : v;
-      var lo = 0, hi = vals.length;
-      while (lo < hi) {
-        final mid = (lo + hi) >> 1;
-        if (vals[mid] <= x) {
-          lo = mid + 1;
-        } else {
-          hi = mid;
-        }
-      }
-      out[i] = math.min(classCount - 1, (lo * classCount) ~/ (vals.length + 1));
+      out[i] = quantileClassOf(vals, v.isNaN ? 0.0 : v);
     }
     return out;
   }
+
+}
+
+// ---- the one quantile rule: the atlas, the picture export and the screen ----
+//
+// The printed atlas, the picture export and the results screen each colour a
+// study and each print (or now show) a legend. They all classify through these
+// two functions, so a colour cannot mean one range on screen and another on a
+// printed page (review round 2026-09-24, P25).
+
+/// Seven equal-count classes, following the spectrum convention the space
+/// syntax literature prints in (violet lowest through red highest).
+const quantileClassCount = 7;
+
+/// The class of [v] among [sorted] (the in-study values, ascending): its rank
+/// — how many values are <= it — scaled to [quantileClassCount] classes.
+/// Equal count per class, the convention the field reports in.
+int quantileClassOf(List<double> sorted, double v) {
+  if (sorted.isEmpty) return 0;
+  var lo = 0, hi = sorted.length;
+  while (lo < hi) {
+    final mid = (lo + hi) >> 1;
+    if (sorted[mid] <= v) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return math.min(
+      quantileClassCount - 1, (lo * quantileClassCount) ~/ (sorted.length + 1));
+}
+
+/// The value range each class actually covers, from the values that landed in
+/// it — see [AtlasData.classRanges] for why not from the cut positions.
+/// [sorted] is the in-study values, ascending. One record per class, lowest
+/// first; a class nothing reached is (0, 0, count 0).
+List<({double lo, double hi, int count})> quantileRanges(List<double> sorted) {
+  final lo = List<double>.filled(quantileClassCount, double.infinity);
+  final hi = List<double>.filled(quantileClassCount, -double.infinity);
+  final n = List<int>.filled(quantileClassCount, 0);
+  for (final v in sorted) {
+    final c = quantileClassOf(sorted, v);
+    if (v < lo[c]) lo[c] = v;
+    if (v > hi[c]) hi[c] = v;
+    n[c]++;
+  }
+  return [
+    for (var c = 0; c < quantileClassCount; c++)
+      (lo: n[c] == 0 ? 0.0 : lo[c], hi: n[c] == 0 ? 0.0 : hi[c], count: n[c]),
+  ];
 }

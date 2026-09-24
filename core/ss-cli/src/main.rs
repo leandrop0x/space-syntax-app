@@ -150,12 +150,22 @@ fn main() {
             let extract_path = arg(&args, "extract").expect("--extract");
             let lat: f64 = arg(&args, "lat").expect("--lat").parse().unwrap();
             let lon: f64 = arg(&args, "lon").expect("--lon").parse().unwrap();
-            let study: f64 = arg(&args, "study-m").expect("--study-m").parse().unwrap();
             let radii: Vec<f64> = arg(&args, "radii")
                 .unwrap_or_else(|| "400,800,1200,1500,2000,2500,3000,5000".into())
                 .split(',')
                 .map(|s| s.trim().parse().unwrap())
                 .collect();
+            // A region study (--region-box) is in-study by its box, not a
+            // circle, so --study-m is optional there: it defaults to the
+            // largest radius, the value the app records for a region study.
+            // A pin study still requires it.
+            let study: f64 = match arg(&args, "study-m") {
+                Some(v) => v.parse().unwrap(),
+                None if args.contains_key("region-box") => {
+                    radii.iter().cloned().fold(0.0, f64::max)
+                }
+                None => panic!("--study-m is required (or give --region-box)"),
+            };
             let include_rn = args.contains_key("rn");
             let outdir = PathBuf::from(arg(&args, "out").unwrap_or_else(|| "study_out".into()));
             std::fs::create_dir_all(&outdir).unwrap();
@@ -179,6 +189,13 @@ fn main() {
                 pin_lat: lat,
                 pin_lon: lon,
                 study_radius_m: study,
+                // --region-box s,w,n,e: a region study (P26) — in-study is the box
+                // less a band as wide as the largest radius, not a circle
+                study_box: arg(&args, "region-box").map(|v| {
+                    let b: Vec<f64> = v.split(',').map(|x| x.trim().parse().expect("--region-box s,w,n,e")).collect();
+                    assert!(b.len() == 4, "--region-box needs four numbers: south,west,north,east");
+                    ss_core::export::StudyBox { south: b[0], west: b[1], north: b[2], east: b[3] }
+                }),
                 radii,
                 include_rn,
                 gates,

@@ -2,13 +2,41 @@
 //! cleaning log; GPKG/DXF are tracked TODOs for the depthmapX hand-off).
 
 use crate::analyze::{nach, nain, AnalysisOutput};
-use crate::geo::{point_along, UtmZone};
+use crate::geo::{dist_to_ring, point_along, point_in_polygon, Pt, UtmZone};
 use crate::model::{CleaningSummary, LogRow, Params};
 use crate::segment::Segment;
 use serde_json::{json, Value};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
+
+/// The NAIN the exports' `NAIN_Rr` columns carry (owner ruling 2026-09-24,
+/// P31): the paper's, `analyze::nain`.
+pub const NAIN_FORMULA: &str = "(NC + 2)^1.2 / TD";
+pub const NAIN_SOURCE: &str =
+    "Hillier & Yang, JOSS 3(2) 2012, Appendix 2, eq. (3); no value where TD <= 0";
+
+/// `NAIN_tk_Rr`: NC^1.2 / (TD + 2) — the QGIS Space Syntax Toolkit and the
+/// training platform's convention, and the app's NAIN up to build 40. The
+/// same expression `analyze::nain` had, so these columns equal the old NAIN
+/// bit for bit.
+pub fn nain_tk(node_count: f64, total_depth: f64) -> f64 {
+    node_count.powf(1.2) / (total_depth + 2.0)
+}
+
+/// `NAIN_mt_Rr`: NC^1.2 / TD — the paper's main text (and depthmapX
+/// docs/howdoi.md). No value where TD <= 0, as for NAIN.
+pub fn nain_mt(node_count: f64, total_depth: f64) -> f64 {
+    if total_depth <= 0.0 {
+        return f64::NAN;
+    }
+    node_count.powf(1.2) / total_depth
+}
+
+/// A NAIN for the CSV: six decimals, or an empty cell where it has no value.
+fn csv_nain(v: f64) -> String {
+    if v.is_nan() { String::new() } else { format!("{v:.6}") }
+}
 
 pub fn radius_label(r: f64) -> String {
     if r.is_infinite() { "n".into() } else { format!("{}", r as i64) }
@@ -29,7 +57,8 @@ pub fn write_csv(
         "segment_id,osm_way_ids,graph_variant,in_study_area,length_m,x1,y1,x2,y2".to_string();
     for rr in &out.per_radius {
         let l = radius_label(rr.radius);
-        write!(head, ",NC_R{l},TD_R{l},CH_R{l},NACH_R{l},NAIN_R{l}").unwrap();
+        write!(head, ",NC_R{l},TD_R{l},CH_R{l},NACH_R{l},NAIN_R{l},NAIN_tk_R{l},NAIN_mt_R{l}")
+            .unwrap();
     }
     writeln!(w, "{head}")?;
     for (i, seg) in segs.iter().enumerate() {
@@ -42,7 +71,17 @@ pub fn write_csv(
         )?;
         for rr in &out.per_radius {
             let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
-            write!(w, ",{:.0},{:.6},{:.4},{:.6},{:.6}", nc, td, ch, nach(ch, td), nain(nc, td))?;
+            write!(
+                w,
+                ",{:.0},{:.6},{:.4},{:.6},{},{},{}",
+                nc,
+                td,
+                ch,
+                nach(ch, td),
+                csv_nain(nain(nc, td)),
+                csv_nain(nain_tk(nc, td)),
+                csv_nain(nain_mt(nc, td))
+            )?;
         }
         writeln!(w)?;
     }
@@ -87,7 +126,10 @@ pub fn write_geojson(
             let l = radius_label(rr.radius);
             let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
             props.insert(format!("NACH_R{l}"), json!((nach(ch, td) * 1e6).round() / 1e6));
+            // NaN (no value) becomes null
             props.insert(format!("NAIN_R{l}"), json!((nain(nc, td) * 1e6).round() / 1e6));
+            props.insert(format!("NAIN_tk_R{l}"), json!((nain_tk(nc, td) * 1e6).round() / 1e6));
+            props.insert(format!("NAIN_mt_R{l}"), json!((nain_mt(nc, td) * 1e6).round() / 1e6));
             props.insert(format!("CH_R{l}"), json!(ch));
             props.insert(format!("TD_R{l}"), json!((td * 1e6).round() / 1e6));
             props.insert(format!("NC_R{l}"), json!(nc));
@@ -235,8 +277,10 @@ pub fn write_summary(path: &Path, out: &AnalysisOutput, in_study: &[bool]) -> st
         let n = vals.len() as f64;
         let mean_nach = vals.iter().map(|v| v.0).sum::<f64>() / n;
         let max_nach = vals.iter().map(|v| v.0).fold(f64::MIN, f64::max);
-        let mean_nain = vals.iter().map(|v| v.1).sum::<f64>() / n;
-        let max_nain = vals.iter().map(|v| v.1).fold(f64::MIN, f64::max);
+        // NAIN over the segments that have one (P31: none where TD <= 0)
+        let with_nain: Vec<f64> = vals.iter().map(|v| v.1).filter(|v| !v.is_nan()).collect();
+        let mean_nain = with_nain.iter().sum::<f64>() / with_nain.len() as f64;
+        let max_nain = with_nain.iter().cloned().fold(f64::MIN, f64::max);
         writeln!(
             s,
             "R{},{},{:.4},{:.4},{:.4},{:.4}",
@@ -282,6 +326,8 @@ pub fn write_manifest(
         "buffer_factor": params.buffer_factor,
         "epsg": zone.epsg(),
         "graph_variant": params.variant.as_str(),
+        "nain_formula": {"NAIN": NAIN_FORMULA, "source": NAIN_SOURCE,
+                          "NAIN_tk": "NC^1.2 / (TD + 2)", "NAIN_mt": "NC^1.2 / TD"},
         "radii_m": radii.iter().map(|r| radius_label(*r)).collect::<Vec<_>>(),
         "ruleset_version": params.ruleset_version,
         "parameters": params,
@@ -332,4 +378,88 @@ pub fn in_study_flags(segs: &[Segment], pin: crate::geo::Pt, study_radius_m: f64
     segs.iter()
         .map(|s| point_along(&s.poly, s.len / 2.0).dist(&pin) <= study_radius_m)
         .collect()
+}
+
+/// A region study's extent (P26): the downloaded region's own box, in
+/// degrees. A pin study has none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StudyBox {
+    pub south: f64,
+    pub west: f64,
+    pub north: f64,
+    pub east: f64,
+}
+
+/// Where a study's numbers are valid, in the study's own projected metres.
+pub enum StudyArea {
+    /// A pin study: the circle of `radius_m` around `pin` (R9.1) — exactly
+    /// what `in_study_flags` has always tested.
+    Circle { pin: Pt, radius_m: f64 },
+    /// A region study (P26): the region's box, projected (`ring`), less a
+    /// band `margin_m` wide inside its edge — the largest finite radius. A
+    /// street closer to the edge than that has part of its catchment cut off
+    /// by the edge, so it is shown faded, the way streets outside a pin
+    /// study's circle are.
+    Region { ring: Vec<Pt>, margin_m: f64 },
+}
+
+/// Points per box edge when projecting it. A line of constant latitude is
+/// not straight in UTM; 64 steps along a region's edge (tens of km at most)
+/// keep the projected ring within millimetres of the true edge.
+const BOX_EDGE_STEPS: usize = 64;
+
+impl StudyArea {
+    /// The region's box in the study's projection, walked south-west,
+    /// south-east, north-east, north-west.
+    pub fn region(b: &StudyBox, zone: UtmZone, margin_m: f64) -> StudyArea {
+        let corners = [
+            (b.south, b.west),
+            (b.south, b.east),
+            (b.north, b.east),
+            (b.north, b.west),
+        ];
+        let mut ring = Vec::with_capacity(4 * BOX_EDGE_STEPS);
+        for k in 0..4 {
+            let (lat0, lon0) = corners[k];
+            let (lat1, lon1) = corners[(k + 1) % 4];
+            for i in 0..BOX_EDGE_STEPS {
+                let t = i as f64 / BOX_EDGE_STEPS as f64;
+                ring.push(zone.project(lat0 + (lat1 - lat0) * t, lon0 + (lon1 - lon0) * t));
+            }
+        }
+        StudyArea::Region { ring, margin_m }
+    }
+
+    /// In the study: a pin study's circle, or a region's box more than the
+    /// largest radius from its edge.
+    pub fn contains(&self, p: &Pt) -> bool {
+        match self {
+            StudyArea::Circle { pin, radius_m } => p.dist(pin) <= *radius_m,
+            StudyArea::Region { ring, margin_m } => {
+                point_in_polygon(*p, ring) && dist_to_ring(*p, ring) > *margin_m
+            }
+        }
+    }
+
+    /// Near enough to the study to keep (V1b, pedestrian pieces): a pin
+    /// study's circle as before; for a region, anywhere inside its box — its
+    /// faded edge band is still shown, so a piece there is kept too.
+    pub fn touches(&self, p: &Pt) -> bool {
+        match self {
+            StudyArea::Circle { .. } => self.contains(p),
+            StudyArea::Region { ring, .. } => point_in_polygon(*p, ring),
+        }
+    }
+}
+
+/// Study-area membership for either kind of study. A pin study goes through
+/// `in_study_flags` itself, untouched, so its flags cannot change.
+pub fn study_flags(segs: &[Segment], area: &StudyArea) -> Vec<bool> {
+    match area {
+        StudyArea::Circle { pin, radius_m } => in_study_flags(segs, *pin, *radius_m),
+        StudyArea::Region { .. } => segs
+            .iter()
+            .map(|s| area.contains(&point_along(&s.poly, s.len / 2.0)))
+            .collect(),
+    }
 }

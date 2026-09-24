@@ -220,4 +220,67 @@ void main() {
     // disk — the fetch above saved them into "whole".
     expect(cellFilesIn(docs, 'whole'), 4);
   });
+
+  // ---- round 41 step 3b: squares reach a walkable pin study ----------------
+
+  const squareRelation = <String, dynamic>{
+    'type': 'relation',
+    'id': 9001,
+    'members': [
+      {'type': 'way', 'ref': 1, 'role': 'outer'},
+    ],
+    'tags': {'type': 'multipolygon', 'highway': 'pedestrian', 'name': 'Plaza'},
+  };
+
+  void writeCellWithSquare(String regionId, int la, int lo) {
+    final d = Directory('$docs/regions/$regionId')..createSync(recursive: true);
+    final name =
+        'c${(la * cellStep * 100).round()}_${(lo * cellStep * 100).round()}.json.gz';
+    final payload = jsonEncode({
+      'source': 'overpass',
+      'timestamp': '2026-09-01T00:00:00Z',
+      ...cellContent(la, lo),
+      'relations': [squareRelation],
+    });
+    File('${d.path}/$name').writeAsBytesSync(gzip.encode(utf8.encode(payload)));
+  }
+
+  test('a cell\'s square relations reach the study map, once by id', () {
+    writeManifest(halfRegion());
+    // the same square in two cells, as a square straddling their edge is
+    writeCellWithSquare('half', cellLa0, cellLoLocal);
+    writeCellWithSquare('half', cellLa1, cellLoLocal);
+    final have = regionCellsForBox(docs, lat, lon, radiusM);
+    expect(have.relations.keys, [9001]);
+    final v = jsonDecode(cellsToExtractJson(have, lat, lon, radiusM))
+        as Map<String, dynamic>;
+    expect(v['relations'], [squareRelation]);
+  });
+
+  test('a map without squares is written exactly as before', () {
+    writeManifest(halfRegion());
+    writeCell('half', cellLa0, cellLoLocal);
+    final have = regionCellsForBox(docs, lat, lon, radiusM);
+    expect(have.relations, isEmpty);
+    final v = jsonDecode(cellsToExtractJson(have, lat, lon, radiusM))
+        as Map<String, dynamic>;
+    expect(v.keys.toList(),
+        ['source', 'timestamp', 'pin_lat', 'pin_lon', 'fetch_radius_m', 'nodes', 'ways'],
+        reason: 'no relations key when there are none: the same bytes as build 40');
+  });
+
+  test('a fetched gap cell keeps the squares the tile brought', () async {
+    writeManifest(halfRegion());
+    writeCell('half', cellLa0, cellLoLocal);
+    writeCell('half', cellLa1, cellLoLocal);
+    final have = regionCellsForBox(docs, lat, lon, radiusM);
+    final all = await fetchMissingCells(docs, have, fetchTile: (s, w, n, e) async {
+      final t = tileFor(s, w);
+      return RawTile(t.nodes, t.ways, const [squareRelation], t.timestamp);
+    });
+    expect(all.relations.keys, [9001]);
+    final v = jsonDecode(cellsToExtractJson(all, lat, lon, radiusM))
+        as Map<String, dynamic>;
+    expect((v['relations'] as List).single['id'], 9001);
+  });
 }

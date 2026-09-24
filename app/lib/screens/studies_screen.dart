@@ -22,9 +22,15 @@ import 'package:file_selector/file_selector.dart';
 import '../transfer.dart';
 import '../share_anchor.dart';
 import 'credits_screen.dart';
+import 'breakpoints.dart';
 import 'nav.dart';
+import '../nain.dart';
+import 'walkable_cap_dialog.dart';
 import 'regions_screen.dart';
-import 'onboarding_screen.dart';
+import '../tutorial/samples.dart' show sampleMapFile;
+import '../tutorial/tutorial.dart'
+    show isHeldTutorialStudy, releaseTutorialHold, deleteHeldTutorialStudy;
+import 'tutorial_screen.dart';
 import 'pin_screen.dart';
 import 'pipeline_screen.dart';
 import 'results_screen.dart';
@@ -82,16 +88,22 @@ class _StudiesScreenState extends State<StudiesScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final flag = File('$_docs/onboarded');
       if (!flag.existsSync()) {
-        // First run: explain, then go straight to dropping a pin. Landing on an
-        // empty library gives a new user nothing to do.
+        // First run (P29): the tutorial — its first card is the one-screen
+        // introduction this used to be. Finishing or skipping it writes the
+        // flag, so it never opens by itself again; the analyst who skips it
+        // goes straight to dropping a pin, as before.
         Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const OnboardingScreen()))
-            .then((_) {
-          flag.writeAsStringSync('1');
+            .push<TutorialOutcome>(
+                MaterialPageRoute(builder: (_) => const TutorialFlow()))
+            .then((out) {
           if (!mounted) return;
-          Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => const PinScreen()))
-              .then((_) => setState(() {}));
+          if (out == TutorialOutcome.skippedAtWelcome) {
+            Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const PinScreen()))
+                .then((_) => setState(() {}));
+          } else {
+            setState(() {});
+          }
         });
       } else {
         _sync();
@@ -296,8 +308,42 @@ class _StudiesScreenState extends State<StudiesScreen> {
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        // scrolls: with a held tutorial study's two extra choices the menu
+        // is taller than a sheet's share of a phone
+        child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 8),
+          // P29: the tutorial's own study, left behind when the app closed
+          // before the tutorial ended — its two endings, here
+          if (isHeldTutorialStudy(e.meta)) ...[
+            ListTile(
+              key: const ValueKey('library-tutorial-keep'),
+              leading: const Icon(Icons.check_circle_outline, color: _text),
+              title: const Text('Keep this study',
+                  style: TextStyle(color: _text, fontSize: 15)),
+              subtitle: const Text(
+                  'Made by the tutorial - it stays, and syncs like any study',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                releaseTutorialHold(_docs, e.id);
+                setState(() {});
+              },
+            ),
+            ListTile(
+              key: const ValueKey('library-tutorial-delete'),
+              leading: const Icon(Icons.delete_outline, color: _amber),
+              title: const Text('Delete it',
+                  style: TextStyle(color: _amber, fontSize: 15)),
+              subtitle: const Text('It never left this device',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                deleteHeldTutorialStudy(_docs, e.id);
+                setState(() {});
+              },
+            ),
+          ],
           if (unfinished)
             ListTile(
               leading: const Icon(Icons.play_arrow_rounded, color: _text),
@@ -397,7 +443,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
               },
             ),
           const SizedBox(height: 8),
-        ]),
+        ])),
       ),
     );
   }
@@ -515,6 +561,34 @@ class _StudiesScreenState extends State<StudiesScreen> {
 
   /// Open whatever results the study has on disk.
   Future<void> _openResults(StudyEntry e) async {
+    // P31: a study computed before the owner's ruling carries NAIN as
+    // NC^1.2/(TD+2); it is brought to the paper's formula from its own NC
+    // and TD — no re-run — once, the first time it is opened.
+    if (studyNainFormula(e.meta) != nainFormulaPaper) {
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const AlertDialog(
+          backgroundColor: _surface,
+          content: Row(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: _text)),
+            SizedBox(width: 16),
+            Flexible(
+              child: Text('Updating NAIN to the paper\'s formula - no re-run…',
+                  style: TextStyle(color: _text)),
+            ),
+          ]),
+        ),
+      );
+      try {
+        await ensurePaperNain(e.dir, rebuildSidecars: buildStudySidecars);
+      } catch (_) {
+        // the study opens with the NAIN it has; the legend names which
+      } finally {
+        if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      }
+      if (!mounted) return;
+    }
     final path = '${e.dir}/engine_out.json';
     // read + decode off the UI thread: big studies are 25-100 MB of JSON
     final results =
@@ -526,7 +600,10 @@ class _StudiesScreenState extends State<StudiesScreen> {
               place: e.coords,
               studyName: e.name,
               gates: const [],
-              studyM: e.studyM,
+              studyId: e.id,
+              // P26: a region study has no circle — its edge band shows as
+              // faded streets, from the engine's own in-study flags
+              studyM: e.isRegion ? null : e.studyM,
               // L5: routes can be traced on a reopened study — the graph is
               // rebuilt on first use, which needs no analysis
               onPrepareRoute: () => prepareRouting(
@@ -539,11 +616,17 @@ class _StudiesScreenState extends State<StudiesScreen> {
                     graphVariant: e.graphVariant,
                     excludeShadowFootways: e.excludeShadowFootways,
                     docs: _docs,
+                    studyBox: e.studyBox,
+                    regionName: e.regionName,
                   ),
-                  const []),
+                  const [],
+                  // P29: a kept tutorial sample routes on its own map
+                  mapPath: File('${e.dir}/$sampleMapFile').existsSync()
+                      ? '${e.dir}/$sampleMapFile'
+                      : null),
               onReRun: (req, onProgress) =>
                   handleRerun(e.dir, _docs, req, onProgress: onProgress),
-              onMovePin: () => _movePin(e),
+              onMovePin: e.isRegion ? null : () => _movePin(e),
             )));
   }
 
@@ -656,6 +739,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                 style: TextStyle(color: _dim, fontSize: 12)),
             onTap: () => Navigator.pop(ctx, 'recompute'),
           ),
+          // P26: a region study has no pin to move and no vehicular sibling
+          if (!e.isRegion)
           ListTile(
             leading: const Icon(Icons.pin_drop_outlined, color: _text),
             title: const Text('Move pin…', style: TextStyle(color: _text)),
@@ -664,6 +749,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
                 style: TextStyle(color: _dim, fontSize: 12)),
             onTap: () => Navigator.pop(ctx, 'move'),
           ),
+          if (!e.isRegion)
           ListTile(
             leading: const Icon(Icons.directions_walk, color: _text),
             title: Text(
@@ -697,7 +783,12 @@ class _StudiesScreenState extends State<StudiesScreen> {
           candidates: [
             for (final r in PinScreen.allRadii)
               if (!current.contains(r) &&
-                  radiusFitsMap(e.studyM, current, r))
+                  // P26: walkable stops at 2 km; a region study cannot pass
+                  // its own largest radius (that widens its faded band)
+                  (!e.isPedestrian || r <= walkableMaxRadiusM) &&
+                  (e.isRegion
+                      ? r <= current.reduce(math.max)
+                      : radiusFitsMap(e.studyM, current, r)))
                 r
           ],
           confirmLabel: 'Add');
@@ -710,6 +801,12 @@ class _StudiesScreenState extends State<StudiesScreen> {
           title: 'Remove radii', candidates: current, confirmLabel: 'Remove');
     }
     if (choice != 'recompute' && (picked == null || picked.isEmpty)) return;
+    if (!mounted) return;
+    if (choice == 'recompute' &&
+        !await confirmWalkableCap(context,
+            radii: current, hasRn: e.includeRn, graphVariant: e.graphVariant, sibling: false)) {
+      return;
+    }
 
     final req = switch (choice) {
       'add' => AddRadii(picked!),
@@ -745,6 +842,10 @@ class _StudiesScreenState extends State<StudiesScreen> {
   /// study this menu was opened from, so the screen it opens is the new one.
   Future<void> _runAsVariant(StudyEntry e) async {
     final other = e.isPedestrian ? 'vehicular' : 'pedestrian';
+    if (!await confirmWalkableCap(context,
+        radii: e.radii, hasRn: e.includeRn, graphVariant: other, sibling: true)) {
+      return;
+    }
     if (!mounted) return;
     showDialog(
       context: context,
@@ -843,6 +944,38 @@ class _StudiesScreenState extends State<StudiesScreen> {
       case StudyStatus.interrupted:
         // one tap: continue it (or re-attach to it)
         await _continue(e);
+        return;
+      case StudyStatus.fromCloud when e.isRegion:
+        // P26: a region study from another device runs over its region's
+        // own cells, which this device may not have. It is started from the
+        // Regions page, where the region is (or can be) downloaded.
+        final go = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: _surface,
+            title: const Text('A region study from another device',
+                style: TextStyle(color: _text, fontSize: 17)),
+            content: Text(
+                'Its results stay on the device that computed them. To run it '
+                'here, the region${e.regionName == null ? '' : ' "${e.regionName}"'} '
+                'must be downloaded on this device - then choose "Analyse this '
+                'region" on the Regions page.',
+                style: const TextStyle(color: _dim, fontSize: 13.5, height: 1.4)),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Not now', style: TextStyle(color: _dim))),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Open Regions', style: TextStyle(color: _text))),
+            ],
+          ),
+        );
+        if (go == true && mounted) {
+          await Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const RegionsScreen()));
+          if (mounted) setState(() {});
+        }
         return;
       case StudyStatus.fromCloud:
         // A study that arrived from another device carries its pin and
@@ -1013,11 +1146,19 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       e.status == StudyStatus.running ? 'RUNNING' : 'INTERRUPTED',
                       _stateColor(e)),
                 ),
+              if (isHeldTutorialStudy(e.meta) && !unfinished)
+                Positioned(
+                  left: 8,
+                  top: 8,
+                  child: _badge('TUTORIAL - NOT KEPT', _amber),
+                ),
               if (e.isPedestrian)
                 Positioned(
                   right: 8,
                   top: 8,
-                  child: _badge('WALKABLE', _green),
+                  // P26: a region study is walkable too; REGION says both
+                  // that and that it covers a whole region, not a circle
+                  child: e.isRegion ? _badge('REGION', _teal) : _badge('WALKABLE', _green),
                 ),
             ]),
           ),
@@ -1097,14 +1238,21 @@ class _StudiesScreenState extends State<StudiesScreen> {
                             color: _text))),
                 if (e.isPedestrian) ...[
                   const SizedBox(width: 6),
-                  _badge('WALKABLE', _green),
+                  e.isRegion ? _badge('REGION', _teal) : _badge('WALKABLE', _green),
+                ],
+                if (isHeldTutorialStudy(e.meta)) ...[
+                  const SizedBox(width: 6),
+                  _badge('TUTORIAL - NOT KEPT', _amber),
                 ],
               ]),
               const SizedBox(height: 3),
               Text(
-                  '${e.studyM ~/ 1000} km - ${e.meta['gates'] ?? 0} gates - '
-                  '${named ? '${e.coords} - ' : ''}$saved'
-                  '${e.includePrivate ? ' - private roads in' : ''}',
+                  e.isRegion
+                      ? '${e.regionName ?? 'Whole region'} - walkable, up to '
+                          '${e.radii.isEmpty ? 2 : (e.radii.reduce(math.max) / 1000).toStringAsFixed(1)} km - $saved'
+                      : '${e.studyM ~/ 1000} km - ${e.meta['gates'] ?? 0} gates - '
+                          '${named ? '${e.coords} - ' : ''}$saved'
+                          '${e.includePrivate ? ' - private roads in' : ''}',
                   style: const TextStyle(fontSize: 12, color: _dim)),
               if (unfinished) ...[
                 const SizedBox(height: 3),
@@ -1258,11 +1406,14 @@ class _StudiesScreenState extends State<StudiesScreen> {
       child: Scaffold(
         backgroundColor: _bg,
         body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
+          child: LayoutBuilder(builder: (context, c) {
+            final wide = isWide(c);
+            // Phone: the 560-wide column, two cards across (unchanged).
+            // Tablet and desktop (P23): the Library fills the window and the
+            // grid takes as many columns as the width holds.
+            final pad = wide ? 24.0 : 20.0;
+            final page = Padding(
+                padding: EdgeInsets.all(pad),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const SizedBox(height: 16),
                   Row(children: [
@@ -1336,8 +1487,10 @@ class _StudiesScreenState extends State<StudiesScreen> {
                             ? GridView.builder(
                                 itemCount: studies.length,
                                 gridDelegate:
-                                    const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 2,
+                                    SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: wide
+                                      ? libraryColumns(c.maxWidth - 2 * pad)
+                                      : 2,
                                   crossAxisSpacing: 10,
                                   mainAxisSpacing: 10,
                                   childAspectRatio: 0.82,
@@ -1351,29 +1504,49 @@ class _StudiesScreenState extends State<StudiesScreen> {
                               ),
                   ),
                   const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _text,
-                        foregroundColor: _bg,
-                        shape:
-                            RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+                  // on a wide screen the button keeps a button's width,
+                  // bottom right, rather than a 1,500 px bar
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: SizedBox(
+                      width: wide ? sidePanelWidth : double.infinity,
+                      height: 52,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _text,
+                          foregroundColor: _bg,
+                          shape:
+                              RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+                        ),
+                        onPressed: () => Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => const PinScreen()))
+                            .then((_) => setState(() {})),
+                        child: const Text('Drop a new pin',
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                       ),
-                      onPressed: () => Navigator.of(context)
-                          .push(MaterialPageRoute(builder: (_) => const PinScreen()))
-                          .then((_) => setState(() {})),
-                      child: const Text('Drop a new pin',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                     ),
                   ),
                 ]),
-              ),
-            ),
-          ),
+              );
+            return wide
+                ? page
+                : Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: page,
+                    ),
+                  );
+          }),
         ),
       ),
     );
   }
 }
+
+/// How many Library cards fit across [available] points on a wide screen:
+/// cards about 280-320 points wide, never fewer than the phone's two (P23).
+int libraryColumns(double available) =>
+    math.max(2, ((available + _gridGap) / (_minCardWidth + _gridGap)).floor());
+
+const _minCardWidth = 280.0;
+const _gridGap = 10.0; // the grid's crossAxisSpacing

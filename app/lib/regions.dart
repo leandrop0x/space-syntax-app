@@ -13,9 +13,12 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'overpass.dart' show RawTile, fetchTileRaw, RawSquares, fetchSquaresRaw;
+import 'json_scan.dart';
 import 'study_names.dart' show suggestRegionName;
+import 'study_store.dart' show StudyBox;
 
 String? _nameFrom(List<Map<String, dynamic>> ways) => suggestRegionName(ways);
 
@@ -285,8 +288,15 @@ class RegionCells {
   final List<List<int>> missing;
   final int used;
   final String timestamp;
+
+  /// The square relations the cells carry (a region's "Update squares"
+  /// top-up, or a gap cell fetched with them), by id. A walkable study needs
+  /// them; before round 41 step 3b they were dropped here and never reached
+  /// the engine (a build-40 bug).
+  final Map<int, Map<String, dynamic>> relations;
   const RegionCells(
-      this.nodes, this.ways, this.missing, this.used, this.timestamp);
+      this.nodes, this.ways, this.missing, this.used, this.timestamp,
+      {this.relations = const {}});
 }
 
 /// A study's fetch box, read from whatever downloaded region cells already
@@ -299,6 +309,7 @@ RegionCells regionCellsForBox(
   final regions = listRegions(docs);
   final nodes = <int, Map<String, dynamic>>{};
   final ways = <int, Map<String, dynamic>>{};
+  final relations = <int, Map<String, dynamic>>{};
   final missing = <List<int>>[];
   var used = 0;
   var timestamp = 'unknown';
@@ -318,13 +329,17 @@ RegionCells regionCellsForBox(
       for (final w in (v['ways'] as List)) {
         ways[(w['id'] as num).toInt()] = w as Map<String, dynamic>;
       }
+      // de-duplicated by id: a square straddling two cells is in both
+      for (final r in ((v['relations'] as List?) ?? const [])) {
+        relations[(r['id'] as num).toInt()] = r as Map<String, dynamic>;
+      }
       timestamp = (v['timestamp'] as String?) ?? timestamp;
       used++;
     } catch (_) {
       missing.add(c);
     }
   }
-  return RegionCells(nodes, ways, missing, used, timestamp);
+  return RegionCells(nodes, ways, missing, used, timestamp, relations: relations);
 }
 
 /// Signature of [fetchTileRaw] — overridable so tests can assemble a
@@ -349,6 +364,7 @@ Future<RegionCells> fetchMissingCells(
   final regions = listRegions(docs);
   final nodes = Map<int, Map<String, dynamic>>.from(have.nodes);
   final ways = Map<int, Map<String, dynamic>>.from(have.ways);
+  final relations = Map<int, Map<String, dynamic>>.from(have.relations);
   var timestamp = have.timestamp;
   for (var i = 0; i < have.missing.length; i++) {
     final la = have.missing[i][0], lo = have.missing[i][1];
@@ -362,6 +378,10 @@ Future<RegionCells> fetchMissingCells(
     }
     for (final wy in tile.ways) {
       ways[(wy['id'] as num).toInt()] = wy;
+    }
+    // the tile query asks for square relations too; keep them (step 3b)
+    for (final r in tile.relations) {
+      relations[(r['id'] as num).toInt()] = r;
     }
     timestamp = tile.timestamp;
     if (tile.ways.isEmpty) continue;
@@ -377,6 +397,7 @@ Future<RegionCells> fetchMissingCells(
             'timestamp': tile.timestamp,
             'nodes': tile.nodes,
             'ways': tile.ways,
+            if (tile.relations.isNotEmpty) 'relations': tile.relations,
           });
           File('${dir.path}/${_cellName(la, lo)}.json.gz')
               .writeAsBytesSync(gzip.encode(utf8.encode(payload)));
@@ -385,7 +406,125 @@ Future<RegionCells> fetchMissingCells(
       }
     }
   }
-  return RegionCells(nodes, ways, const [], have.used, timestamp);
+  return RegionCells(nodes, ways, const [], have.used, timestamp,
+      relations: relations);
+}
+
+/// P26: every cell of a region study's box that is on disk, in any
+/// downloaded region's folder (a cell's presence is proof it was fetched).
+/// A box cell with no file is a confirmed-empty cell of a complete region —
+/// water, fields — or was never fetched; the caller only offers region
+/// studies on complete regions, where it is the former.
+List<File> regionBoxCellFiles(String docs, StudyBox box) {
+  final la0 = (box.south / cellStep).round();
+  final la1 = (box.north / cellStep).round() - 1;
+  final lo0 = (box.west / cellStep).round();
+  final lo1 = (box.east / cellStep).round() - 1;
+  return [
+    for (var la = la0; la <= la1; la++)
+      for (var lo = lo0; lo <= lo1; lo++) ?_findCellFile(docs, la, lo),
+  ];
+}
+
+/// What [writeRegionExtract] put in a region study's map.
+typedef RegionExtractStats = ({int cells, int nodes, int ways, int relations});
+
+/// P26: a region study's map — every node, way and square relation in the
+/// region's cells, each once — written straight to [outPath].
+///
+/// Cells overlap at their edges (a street crossing a cell boundary is in
+/// both), so everything is de-duplicated by id. Nothing is decoded: each
+/// element's bytes are copied through as they are, found with the same
+/// scanner the search index uses. Decoding the Paris region's 30 cells into
+/// Dart objects instead would hold 1.3 million nodes at once, which a phone
+/// cannot give. Unlike [cellsToExtractJson], the square relations the cells
+/// carry (a region's squares top-up) are kept: a walkable study needs them.
+///
+/// Synchronous and heavy: run it on a background isolate.
+RegionExtractStats writeRegionExtract(String docs, StudyBox box, String outPath,
+    {required double pinLat, required double pinLon}) {
+  final files = regionBoxCellFiles(docs, box);
+  final tmpDir = Directory('$outPath.parts')..createSync(recursive: true);
+  final sections = {
+    for (final k in ['nodes', 'ways', 'relations'])
+      k: File('${tmpDir.path}/$k').openSync(mode: FileMode.write),
+  };
+  final seen = {for (final k in sections.keys) k: <int>{}};
+  final count = {for (final k in sections.keys) k: 0};
+  var timestamp = '';
+  try {
+    for (final f in files) {
+      final bytes = Uint8List.fromList(gzip.decode(f.readAsBytesSync()));
+      final s = JsonScan(bytes);
+      s.object((key) {
+        final out = sections[key];
+        if (out == null) {
+          if (key == 'timestamp' && s.peek() == 0x22) {
+            final t = s.str();
+            if (t.compareTo(timestamp) > 0) timestamp = t;
+          } else {
+            s.skip();
+          }
+          return;
+        }
+        s.array(() {
+          s.ws();
+          final start = s.i;
+          int? id;
+          s.object((k) {
+            if (k == 'id') {
+              id = s.number().toInt();
+            } else {
+              s.skip();
+            }
+          });
+          if (id == null || !seen[key]!.add(id!)) return;
+          if (count[key]! > 0) out.writeByteSync(0x2C); // ','
+          out.writeFromSync(bytes, start, s.i);
+          count[key] = count[key]! + 1;
+        });
+      });
+    }
+    for (final o in sections.values) {
+      o.closeSync();
+    }
+    final sink = File(outPath).openSync(mode: FileMode.write);
+    try {
+      sink.writeStringSync(
+          '{"source":${jsonEncode('region cells (${files.length})')},'
+          '"timestamp":${jsonEncode(timestamp.isEmpty ? 'unknown' : timestamp)},'
+          '"pin_lat":${jsonEncode(pinLat)},"pin_lon":${jsonEncode(pinLon)},'
+          '"fetch_radius_m":0');
+      for (final k in ['nodes', 'ways', 'relations']) {
+        sink.writeStringSync(',"$k":[');
+        final part = File('${tmpDir.path}/$k').openSync();
+        final buf = Uint8List(1 << 20);
+        while (true) {
+          final n = part.readIntoSync(buf);
+          if (n <= 0) break;
+          sink.writeFromSync(buf, 0, n);
+        }
+        part.closeSync();
+        sink.writeStringSync(']');
+      }
+      sink.writeStringSync('}');
+    } finally {
+      sink.closeSync();
+    }
+  } finally {
+    for (final o in sections.values) {
+      try {
+        o.closeSync();
+      } catch (_) {}
+    }
+    tmpDir.deleteSync(recursive: true);
+  }
+  return (
+    cells: files.length,
+    nodes: count['nodes']!,
+    ways: count['ways']!,
+    relations: count['relations']!,
+  );
 }
 
 /// The engine's extract JSON from assembled cells — same shape a fresh
@@ -400,6 +539,10 @@ String cellsToExtractJson(
     'fetch_radius_m': radiusM,
     'nodes': cells.nodes.values.toList(),
     'ways': cells.ways.values.toList(),
+    // step 3b: the squares the cells carry reach the engine. Written only
+    // when there are some, so a map without them is byte-for-byte what it
+    // always was.
+    if (cells.relations.isNotEmpty) 'relations': cells.relations.values.toList(),
   });
 }
 

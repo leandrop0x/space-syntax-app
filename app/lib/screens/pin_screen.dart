@@ -15,7 +15,9 @@ import '../regions.dart';
 import '../study_names.dart';
 import '../study_store.dart';
 import '../tiles.dart';
+import 'breakpoints.dart';
 import 'nav.dart';
+import 'place_search_field.dart';
 import 'pin_map.dart';
 import 'pipeline_screen.dart';
 import '../location.dart';
@@ -232,7 +234,12 @@ class _PinScreenState extends State<PinScreen> {
     });
   }
   final Set<double> radiiSel = {400.0, 800.0, 1200.0, 1500.0, 2000.0};
-  List<double> get radii => PinScreen.allRadii.where(radiiSel.contains).toList();
+  /// The radii this run uses. P26: a walkable run is capped at 2 km (and
+  /// runs without Rn, StudyParams' default for it); the larger selections
+  /// stay remembered, so switching back to vehicular restores them.
+  List<double> get radii => PinScreen.allRadii
+      .where((r) => radiiSel.contains(r) && (!isPedestrian || r <= walkableMaxRadiusM))
+      .toList();
   double get rmax => radii.isEmpty ? 0 : radii.reduce((a, b) => a > b ? a : b);
   // Derived per practice rule: map = 2 x Rmax; results valid within Rmax.
   double get studyM => rmax;
@@ -503,7 +510,7 @@ class _PinScreenState extends State<PinScreen> {
     return WindowTitle(
       title: 'New study',
       child: LayoutBuilder(builder: (context, c) {
-        final wide = c.maxWidth >= 700;
+        final wide = isWide(c);
         return Scaffold(
           backgroundColor: _bg,
           body: SafeArea(
@@ -524,6 +531,8 @@ class _PinScreenState extends State<PinScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     ..._header(),
+                    _search(),
+                    const SizedBox(height: 12),
                     SizedBox(height: 240, child: _mapView()),
                     const SizedBox(height: 12),
                     ..._controls(),
@@ -536,7 +545,7 @@ class _PinScreenState extends State<PinScreen> {
   /// iPad / landscape: controls rail on the left, the map owns the canvas.
   Widget _buildWide() => Row(children: [
         SizedBox(
-          width: 400,
+          width: sidePanelWidth,
           child: Container(
             decoration: const BoxDecoration(
                 border: Border(right: BorderSide(color: _border))),
@@ -544,7 +553,12 @@ class _PinScreenState extends State<PinScreen> {
             child: SingleChildScrollView(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [..._header(), ..._controls()]),
+                  children: [
+                    ..._header(),
+                    _search(),
+                    const SizedBox(height: 16),
+                    ..._controls(),
+                  ]),
             ),
           ),
         ),
@@ -567,6 +581,16 @@ class _PinScreenState extends State<PinScreen> {
             style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
         SizedBox(height: 16),
       ];
+
+  /// P24: find a street, square or place and put the crosshair on it.
+  Widget _search() => PlaceSearchField(
+        near: () => (lat: _pin.value.$1, lon: _pin.value.$2),
+        onPick: (lat, lon, _) {
+          latCtl.text = lat.toStringAsFixed(5);
+          lonCtl.text = lon.toStringAsFixed(5);
+          _mapKey.currentState?.moveTo(lat, lon);
+        },
+      );
 
   /// Typed coordinates move the map. Without this the binding is one-way
   /// (map -> fields) and entering a far-away place leaves the satellite view
@@ -801,6 +825,7 @@ class _PinScreenState extends State<PinScreen> {
         const SizedBox(height: 10),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final r in PinScreen.allRadii)
+            if (!isPedestrian || r <= walkableMaxRadiusM)
             _chip(
                 r >= 1000
                     ? '${(r / 1000).toStringAsFixed(r % 1000 == 0 ? 0 : 1)}km'
@@ -809,6 +834,14 @@ class _PinScreenState extends State<PinScreen> {
                 () => setState(() =>
                     radiiSel.contains(r) ? radiiSel.remove(r) : radiiSel.add(r))),
         ]),
+        if (isPedestrian) ...[
+          const SizedBox(height: 6),
+          const Text(
+              key: ValueKey('walkable-cap-note'),
+              'Walkable networks use radii up to 2 km, without Rn - which is what '
+              'lets a walkable analysis cover a whole region.',
+              style: TextStyle(fontSize: 11.5, color: _dim, height: 1.3)),
+        ],
         const SizedBox(height: 16),
         const Text('Network', style: TextStyle(fontSize: 13, color: _dim)),
         const SizedBox(height: 10),

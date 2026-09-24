@@ -11,12 +11,14 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 
 import 'acquire.dart' show sharedExtractFits;
-import 'regions.dart' show regionCellsForBox;
+import 'regions.dart' show regionBoxCellFiles, regionCellsForBox;
+import 'study_store.dart' show StudyBox;
 
 const _channel = MethodChannel('dev.leandrop0x.foreground/device');
 
@@ -677,3 +679,65 @@ PreLoadEstimate estimateSegmentsForStudy({
   }
   return PreLoadEstimate(guess, fromMap: false);
 }
+
+/// P26: the same junction count for a region study — every street in the
+/// region's box, read from its own cells, which are on disk by definition
+/// (region studies are only offered on complete regions).
+///
+/// One cell at a time, never the whole region at once: the Paris region is
+/// 30 cells and 1.3 million nodes, which decoded together would not fit a
+/// phone. A way that crosses a cell edge is in both cells, so ways are
+/// counted once by id; junction degree is summed over the whole region, as
+/// [keptWayStats] sums it over one map. No lengths: the segment count needs
+/// none, and skipping node positions is what keeps this small.
+PreLoadEstimate estimateSegmentsForRegion({
+  required String docs,
+  required StudyBox box,
+  required bool isPedestrian,
+  required bool includePrivate,
+}) {
+  final degree = <int, int>{};
+  final seenWays = <int>{};
+  var rawEdges = 0;
+  var cells = 0;
+  for (final f in regionBoxCellFiles(docs, box)) {
+    final Map<String, dynamic> v;
+    try {
+      v = jsonDecode(utf8.decode(gzip.decode(f.readAsBytesSync())))
+          as Map<String, dynamic>;
+    } catch (_) {
+      continue;
+    }
+    cells++;
+    for (final wRaw in (v['ways'] as List? ?? const [])) {
+      final w = wRaw as Map<String, dynamic>;
+      if (!seenWays.add((w['id'] as num).toInt())) continue;
+      final tags = ((w['tags'] as Map?) ?? const {}).cast<String, dynamic>();
+      if (!_keptWay(tags, pedestrian: isPedestrian, includePrivate: includePrivate)) {
+        continue;
+      }
+      final ids = (w['nodes'] as List).map((e) => (e as num).toInt()).toList();
+      for (var i = 0; i < ids.length - 1; i++) {
+        degree[ids[i]] = (degree[ids[i]] ?? 0) + 1;
+        degree[ids[i + 1]] = (degree[ids[i + 1]] ?? 0) + 1;
+        rawEdges++;
+      }
+    }
+  }
+  final degree2 = degree.values.where((d) => d == 2).length;
+  return PreLoadEstimate(
+    rawEdges - degree2,
+    fromMap: cells > 0,
+    caveat: 'Counted from the region\'s own cells, split at real junctions - close, '
+        'but not the engine\'s own count (dedup and other cleanup this figure '
+        'does not replicate can still move it).',
+  );
+}
+
+/// [estimateSegmentsForRegion]'s count, on a background isolate (it reads
+/// every cell of the region). Top-level on purpose: an Isolate.run closure
+/// made inside an async method can capture an unsendable frame (HANDOFF §4.3).
+Future<int> regionSegmentsBg(String docs, StudyBox box, {bool pedestrian = true}) =>
+    Isolate.run(() => estimateSegmentsForRegion(
+            docs: docs, box: box, isPedestrian: pedestrian, includePrivate: false)
+        .segments);

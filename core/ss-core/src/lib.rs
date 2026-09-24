@@ -29,9 +29,27 @@ pub struct StudyConfig {
     /// analyst corrections to the cleaned graph (links, unlinks, gates)
     pub edits: Vec<Edit>,
     pub params: Params,
+    /// P26: a region study's box. None for every pin study, whose in-study
+    /// area stays the circle of `study_radius_m` around the pin.
+    pub study_box: Option<export::StudyBox>,
 }
 
 impl StudyConfig {
+    /// Where this study's numbers are valid (see `export::StudyArea`). A
+    /// region's faded edge band is as wide as the largest finite radius.
+    pub fn study_area(&self, zone: UtmZone) -> export::StudyArea {
+        match &self.study_box {
+            None => export::StudyArea::Circle {
+                pin: zone.project(self.pin_lat, self.pin_lon),
+                radius_m: self.study_radius_m,
+            },
+            Some(b) => {
+                let rmax = self.radii.iter().cloned().fold(0.0, f64::max);
+                export::StudyArea::region(b, zone, rmax)
+            }
+        }
+    }
+
     /// S1 (practice rule): the analysed map extends to twice the largest
     /// finite radius — a 5 km analysis needs a 10 km map. The study area must
     /// also keep a full Rmax of hinterland, whichever is larger.
@@ -206,8 +224,8 @@ fn run_study_on(
     // the areas they cut off stay visible as unreachable network
     edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
         edits::EditPhase::Structural, cfg.params.extend_max_m);
-    let study_pin = zone.project(cfg.pin_lat, cfg.pin_lon);
-    clean::finalize_topology(&mut net, &cfg.params, study_pin, cfg.study_radius_m, &mut summary);
+    let study = cfg.study_area(zone);
+    clean::finalize_topology(&mut net, &cfg.params, &study, &mut summary);
     edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
         edits::EditPhase::Gates, cfg.params.extend_max_m);
     let applied_gates = apply_gates(&mut net, &cfg.gates, zone, &mut log, &mut summary);
@@ -297,8 +315,7 @@ fn run_study_on(
         radii.push(f64::INFINITY);
     }
     let analysis = analyze::run(&g, &radii);
-    let pin = zone.project(cfg.pin_lat, cfg.pin_lon);
-    let in_study = export::in_study_flags(&g.segs, pin, cfg.study_radius_m);
+    let in_study = export::study_flags(&g.segs, &study);
     StudyResult { zone, gates: applied_gates, segs: g.segs, analysis, in_study, log, summary, build }
 }
 
@@ -368,6 +385,7 @@ mod tests {
             pin_lat: lat0,
             pin_lon: lon0,
             study_radius_m: 400.0,
+            study_box: None,
             radii: vec![400.0],
             include_rn: true,
             gates: vec![], edits: vec![],
@@ -384,6 +402,7 @@ mod tests {
             pin_lat: lat0,
             pin_lon: lon0,
             study_radius_m: 400.0,
+            study_box: None,
             radii: vec![400.0],
             include_rn: true,
             gates: vec![],
@@ -463,6 +482,7 @@ mod tests {
         };
         let mut cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            study_box: None,
             radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params { preset: model::CleanupPreset::Simplified, merge_twins: true, ..Params::default() },
         };
@@ -514,6 +534,7 @@ mod tests {
         let (glat, glon) = (lat0, lon0 + 300.0 / 111_320.0);
         let mut cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            study_box: None,
             radii: vec![], include_rn: true, gates: vec![], edits: vec![],
             params: Params::default(),
         };
@@ -579,6 +600,7 @@ mod tests {
             pin_lat: lat0,
             pin_lon: lon0,
             study_radius_m: 500.0,
+            study_box: None,
             radii: vec![500.0],
             include_rn: false,
             gates: vec![], edits: vec![],
@@ -595,6 +617,7 @@ mod tests {
         // default params leave twins untouched (issue #9)
         let cfg_off = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            study_box: None,
             radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::default(),
         };
@@ -638,6 +661,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            study_box: None,
             radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::default(),
         };
@@ -684,6 +708,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            study_box: None,
             radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::default(),
         };
@@ -782,6 +807,7 @@ mod tests {
         };
         let base = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            study_box: None,
             radii: vec![], include_rn: true, gates: vec![], edits: vec![],
             params: Params { induce_junction_r_m: 0.0, ..Params::default() },
         };
@@ -840,6 +866,7 @@ mod tests {
     fn base_clone(c: &StudyConfig) -> StudyConfig {
         StudyConfig {
             pin_lat: c.pin_lat, pin_lon: c.pin_lon, study_radius_m: c.study_radius_m,
+            study_box: c.study_box,
             radii: c.radii.clone(), include_rn: c.include_rn,
             gates: vec![], edits: vec![], params: c.params.clone(),
         }
@@ -889,6 +916,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            study_box: None,
             radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::default(),
         };
@@ -953,6 +981,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            study_box: None,
             radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             // V1's 500 m piece threshold is not the rule under test here —
             // this whole fixture is a couple hundred metres end to end.
@@ -1046,6 +1075,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 20_000.0,
+            study_box: None,
             radii: vec![400.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::for_variant(model::GraphVariant::Pedestrian),
         };
@@ -1093,6 +1123,7 @@ mod tests {
         };
         let mk_cfg = |study_radius_m: f64| StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m,
+            study_box: None,
             radii: vec![300.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::for_variant(model::GraphVariant::Pedestrian),
         };
@@ -1180,6 +1211,7 @@ mod tests {
         // the pin at its corner) and falls nowhere near Far (50,000 m away).
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 300.0,
+            study_box: None,
             radii: vec![300.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::for_variant(model::GraphVariant::Pedestrian),
         };
@@ -1270,6 +1302,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            study_box: None,
             radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: f1g_cfg(),
         };
@@ -1317,6 +1350,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            study_box: None,
             radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: f1g_cfg(),
         };
@@ -1359,6 +1393,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            study_box: None,
             radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: f1g_cfg(),
         };
@@ -1399,6 +1434,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            study_box: None,
             radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: f1g_cfg(),
         };
@@ -1453,6 +1489,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 6_000.0,
+            study_box: None,
             radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: f1g_cfg(),
         };
@@ -1484,6 +1521,7 @@ mod tests {
     fn square_study_cfg(lat0: f64, lon0: f64) -> StudyConfig {
         StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 200.0,
+            study_box: None,
             radii: vec![200.0], include_rn: false, gates: vec![], edits: vec![],
             params: ped_small_pieces(),
         }
@@ -2175,6 +2213,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 15_000.0,
+            study_box: None,
             radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params { min_piece_len_m: 50.0, ..Params::for_variant(model::GraphVariant::Pedestrian) },
         };
@@ -2242,6 +2281,7 @@ mod tests {
         };
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 500.0,
+            study_box: None,
             radii: vec![500.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::default(), // vehicular
         };
@@ -2591,6 +2631,7 @@ mod tests {
         // own 1 m override would let anything survive, defeating the point
         let cfg = StudyConfig {
             pin_lat: lat0, pin_lon: lon0, study_radius_m: 200.0,
+            study_box: None,
             radii: vec![200.0], include_rn: false, gates: vec![], edits: vec![],
             params: Params::for_variant(model::GraphVariant::Pedestrian),
         };
@@ -2662,5 +2703,170 @@ mod tests {
         for n in ["Through", "EastStreet", "Stub"] {
             assert!(names.contains(n), "{n} must survive: {names:?}");
         }
+    }
+
+    // ---- P26: region studies ----------------------------------------------
+
+    /// An `n` x `n` street grid, `step` metres apart, south-west corner at
+    /// (ox, oy) metres from (lat0, lon0). Every street is its own way per
+    /// block, so junctions stay junctions.
+    fn street_grid(
+        id_base: i64, n: usize, step: f64, ox: f64, oy: f64, lat0: f64, lon0: f64,
+    ) -> (Vec<RawNode>, Vec<RawWay>) {
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut nodes = Vec::new();
+        let mut ids = vec![vec![0i64; n]; n];
+        let mut next = id_base;
+        for (gy, row) in ids.iter_mut().enumerate() {
+            for (gx, id) in row.iter_mut().enumerate() {
+                next += 1;
+                let (lat, lon) = ll(ox + gx as f64 * step, oy + gy as f64 * step);
+                nodes.push(RawNode { id: next, lat, lon });
+                *id = next;
+            }
+        }
+        let mut ways = Vec::new();
+        let mut wid = id_base + 1_000_000;
+        for gy in 0..n {
+            for gx in 0..n {
+                if gx + 1 < n {
+                    wid += 1;
+                    ways.push(RawWay { id: wid, nodes: vec![ids[gy][gx], ids[gy][gx + 1]],
+                        tags: tags(&[("highway", "residential"), ("name", "H")]) });
+                }
+                if gy + 1 < n {
+                    wid += 1;
+                    ways.push(RawWay { id: wid, nodes: vec![ids[gy][gx], ids[gy + 1][gx]],
+                        tags: tags(&[("highway", "residential"), ("name", "V")]) });
+                }
+            }
+        }
+        (nodes, ways)
+    }
+
+    fn grid_extract(nodes: Vec<RawNode>, ways: Vec<RawWay>, lat0: f64, lon0: f64) -> Extract {
+        Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 5_000.0, nodes, ways, relations: vec![],
+        }
+    }
+
+    /// `main`'s `export::in_study_flags`, copied verbatim as the frozen
+    /// reference: whatever the region work did to the code around it, a pin
+    /// study must still get exactly these flags.
+    fn main_in_study_flags(segs: &[segment::Segment], pin: Pt, study_radius_m: f64) -> Vec<bool> {
+        segs.iter()
+            .map(|s| geo::point_along(&s.poly, s.len / 2.0).dist(&pin) <= study_radius_m)
+            .collect()
+    }
+
+    /// P26's guard: a pin-and-circle study's in-study flags are unchanged,
+    /// bit for bit, for both networks, pins on and off a junction and radii
+    /// that put street midpoints exactly on the circle (the `<=` boundary).
+    #[test]
+    fn pin_study_in_study_flags_unchanged_bit_for_bit() {
+        let (lat0, lon0) = (0.0, 101.0);
+        let (nodes, ways) = street_grid(0, 21, 100.0, -1_000.0, -1_000.0, lat0, lon0);
+        let ex = grid_extract(nodes, ways, lat0, lon0);
+        let mut checked = 0usize;
+        for variant in [model::GraphVariant::Vehicular, model::GraphVariant::Pedestrian] {
+            // on a junction, and off every street
+            for (dx, dy) in [(0.0, 0.0), (37.0, -61.0), (250.0, 250.0)] {
+                for r in [50.0, 150.0, 300.0, 425.0, 600.0, 1_000.0] {
+                    let (plat, plon) = (lat0 + dy / 111_320.0, lon0 + dx / 111_320.0);
+                    let cfg = StudyConfig {
+                        pin_lat: plat, pin_lon: plon, study_radius_m: r, study_box: None,
+                        radii: vec![400.0], include_rn: false, gates: vec![], edits: vec![],
+                        params: Params::for_variant(variant),
+                    };
+                    let res = run_study(&ex, &cfg);
+                    let zone = UtmZone::for_pin(plat, plon);
+                    let pin = zone.project(plat, plon);
+                    let want = main_in_study_flags(&res.segs, pin, r);
+                    assert_eq!(res.in_study, want, "{variant:?} pin ({dx},{dy}) r {r}");
+                    assert_eq!(export::study_flags(&res.segs, &cfg.study_area(zone)), want);
+                    assert!(want.iter().any(|&b| b), "the case must include in-study streets");
+                    checked += want.len();
+                }
+            }
+        }
+        assert!(checked > 20_000, "checked {checked} flags");
+        // StudyArea::Circle's own tests are the same arithmetic, `<=` included
+        let area = export::StudyArea::Circle { pin: Pt { x: 0.0, y: 0.0 }, radius_m: 100.0 };
+        assert!(area.contains(&Pt { x: 100.0, y: 0.0 }));
+        assert!(area.touches(&Pt { x: 0.0, y: -100.0 }));
+        assert!(!area.contains(&Pt { x: 100.0, y: 1e-3 }));
+    }
+
+    /// A region study: in-study is inside the box AND more than the largest
+    /// radius from its edge; the edge band is still analysed (and shown,
+    /// faded); streets beyond the box are not in the study.
+    #[test]
+    fn region_study_in_study_is_the_box_less_the_largest_radius() {
+        let (lat0, lon0) = (0.0, 101.0);
+        // a 3 km network; the region is its middle 2 km (x, y in 500..2500)
+        let (nodes, ways) = street_grid(0, 31, 100.0, 0.0, 0.0, lat0, lon0);
+        let ex = grid_extract(nodes, ways, lat0, lon0);
+        let deg = |m: f64| m / 111_320.0;
+        let b = export::StudyBox {
+            south: lat0 + deg(500.0), west: lon0 + deg(500.0),
+            north: lat0 + deg(2_500.0), east: lon0 + deg(2_500.0),
+        };
+        for variant in [model::GraphVariant::Vehicular, model::GraphVariant::Pedestrian] {
+            let cfg = StudyConfig {
+                pin_lat: lat0 + deg(1_500.0), pin_lon: lon0 + deg(1_500.0),
+                study_radius_m: 10.0, // ignored for a region
+                study_box: Some(b),
+                radii: vec![200.0, 425.0], include_rn: false, gates: vec![], edits: vec![],
+                params: Params::for_variant(variant),
+            };
+            let res = run_study(&ex, &cfg);
+            let zone = UtmZone::for_pin(cfg.pin_lat, cfg.pin_lon);
+            let sw = zone.project(lat0, lon0);
+            let (mut inside, mut band, mut beyond) = (0, 0, 0);
+            for (s, &flag) in res.segs.iter().zip(&res.in_study) {
+                let m = geo::point_along(&s.poly, s.len / 2.0);
+                // grid metres; UTM scale differs from 1 by < 0.1%, and every
+                // midpoint is >= 25 m from any threshold here
+                let (x, y) = (m.x - sw.x, m.y - sw.y);
+                let in_box = (500.0..=2_500.0).contains(&x) && (500.0..=2_500.0).contains(&y);
+                let edge = (x - 500.0).min(2_500.0 - x).min(y - 500.0).min(2_500.0 - y);
+                let want = in_box && edge > 425.0;
+                assert_eq!(flag, want, "{variant:?} segment at ({x:.0},{y:.0})");
+                if want { inside += 1 } else if in_box { band += 1 } else { beyond += 1 }
+            }
+            assert!(inside > 100 && band > 100 && beyond > 100, "{inside}/{band}/{beyond}");
+            // the whole network is analysed: nothing was cut to the box
+            assert!(res.analysis.per_radius.len() == 2);
+        }
+    }
+
+    /// V1b for a region: a separate walkable piece anywhere inside the box —
+    /// even in the faded band — is kept; a piece wholly outside the box is
+    /// dropped, as a piece outside a pin study's circle is.
+    #[test]
+    fn region_study_keeps_walkable_pieces_inside_its_box() {
+        let (lat0, lon0) = (0.0, 101.0);
+        let deg = |m: f64| m / 111_320.0;
+        let (mut nodes, mut ways) = street_grid(0, 11, 100.0, 0.0, 0.0, lat0, lon0); // main, 1 km
+        // a piece inside the box but in the band (within 425 m of its edge)
+        let (n2, w2) = street_grid(10_000_000, 4, 100.0, 1_300.0, 100.0, lat0, lon0);
+        // a piece beyond the box
+        let (n3, w3) = street_grid(20_000_000, 4, 100.0, 3_000.0, 0.0, lat0, lon0);
+        nodes.extend(n2); ways.extend(w2); nodes.extend(n3); ways.extend(w3);
+        let ex = grid_extract(nodes, ways, lat0, lon0);
+        let cfg = StudyConfig {
+            pin_lat: lat0 + deg(800.0), pin_lon: lon0 + deg(800.0),
+            study_radius_m: 10.0,
+            study_box: Some(export::StudyBox {
+                south: lat0 - deg(50.0), west: lon0 - deg(50.0),
+                north: lat0 + deg(1_650.0), east: lon0 + deg(1_650.0),
+            }),
+            radii: vec![425.0], include_rn: false, gates: vec![], edits: vec![],
+            params: Params::for_variant(model::GraphVariant::Pedestrian),
+        };
+        let res = run_study(&ex, &cfg);
+        assert_eq!(res.summary.components_kept, 2, "main and the band piece: {:?}", res.summary);
+        assert_eq!(res.summary.components_outside_study, 1, "the piece beyond the box");
     }
 }

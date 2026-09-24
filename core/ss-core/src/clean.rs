@@ -88,19 +88,18 @@ pub fn clean_with(
 /// only the largest connected piece (R5.4), unchanged. Pedestrian (V1) keeps
 /// every piece at or above `min_piece_len_m` — Venice's islands are separate
 /// pieces, not stray fragments — AND (V1b) touching the study: a piece with
-/// no edge near `study_pin`/`study_radius_m` cannot change any in-study
+/// no edge near the study (`StudyArea::touches`) cannot change any in-study
 /// number (it has no path to one), so it is dropped too and reported
 /// separately from the short-piece count. Both variants now report the km
 /// they drop, not just a piece count (the coder's step-0 finding).
 pub fn finalize_topology(
     net: &mut Net,
     params: &Params,
-    study_pin: crate::geo::Pt,
-    study_radius_m: f64,
+    study: &crate::export::StudyArea,
     sum: &mut CleaningSummary,
 ) {
     if params.variant == GraphVariant::Pedestrian {
-        let r = net.keep_pieces_by_length(params.min_piece_len_m, Some((study_pin, study_radius_m)));
+        let r = net.keep_pieces_by_length(params.min_piece_len_m, Some(study));
         sum.components_kept += r.kept;
         sum.components_dropped += r.dropped_short;
         sum.components_dropped_length_m += r.dropped_short_len_m;
