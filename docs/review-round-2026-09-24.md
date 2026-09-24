@@ -326,3 +326,34 @@ disclosing it. The page is built on Spacers and cannot scroll, so large
 accessibility text on a small phone would overflow for real: make it scroll and
 put the test back to 390×844. And give `tools/oracle-run.sh` a variant argument,
 so the walkable check can be repeated without a hand-edited copy.
+
+## Review — step 2 (architect, 24 Sep, `round41` at `4e1b2de`) — ACCEPTED
+
+**Verified here:** gate green (analyzer clean; **184 passed / 7 skipped, three
+runs of three**; 188 engine tests native + Intel); `core/` and `pubspec.yaml` 0
+files; native changes purely additive (0 lines removed) and the search class
+identical in both `Runner` files; **both Swift files typecheck clean on this
+seat's own run** against the real iOS and macOS SDKs (exit 0, no warnings).
+
+**Privacy, traced in the code rather than taken from the tests:**
+`place_index.dart` has no network code of any kind. Apple's channel is reached
+from exactly one place — the search field's typed-text handler
+(`place_search_field.dart` `_changed`), only after two letters and a 350 ms
+pause — and `resolve` only when the analyst taps an Apple result. What is sent
+is the typed text, the map's centre and a fixed 50 km span. The policy's new
+lines say exactly that: *what you type, together with the area the map is
+showing*. The coder widened the brief's wording to say the map area is sent too,
+because it is — correct, and the more honest sentence. It also fixed a code
+comment that claimed the policy says *"location never leaves the device"*, which
+the policy never said.
+
+**Finding for the owner: the privacy policy is not published anywhere.** App
+Store Connect's app record (read with the stored API key, read-only) has
+`privacyPolicyUrl = null`; the app has only ever gone to TestFlight. No GitHub
+Pages site exists on any of the owner's repositories. Hosting it and entering
+the URL are the owner's decisions, needed before any App Store or Play
+submission.
+
+**Accepted as disclosed:** Apple's live answers are unverified until a build
+(first run: try a query on the Mac, where the sandbox must let MapKit out); one
+intermediate commit fails two tests on its own (the tip passes all).
