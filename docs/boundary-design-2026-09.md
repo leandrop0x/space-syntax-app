@@ -1,5 +1,10 @@
 # Natural boundary (P27) — design document, step 4, 24 September 2026
 
+**ACCEPTED, 24 September 2026** — the architect's review ("Review — step 4" in
+`docs/review-round-2026-09-24.md`) accepted it with four corrections, now
+folded in (step 4b), and the owner ruled on the four open decisions (§13).
+**Implementation: round 42** (the brief's "step 5"; where this document says step 5, read round 42). Build 41 ships without it.
+
 **Branch `round41`. Design only: no code in the project, nothing built,
 installed, uploaded or published.** `core/`, `app/` and `pubspec.yaml` are
 untouched. Brief: `docs/review-round-2026-09-24.md`, note 9. Written by the
@@ -52,7 +57,9 @@ details of how to build it. It also changed one claim about what it achieves.
    until 144 m, then to everything at once: no steps at all. The rule "the
    largest cluster with an intersection within 250 m of the pin" gives the
    architect's steps exactly wherever the nearest-intersection seed works. It
-   also recovers real steps where that seed fails.
+   also recovers real steps where that seed fails. *(Corrected in review:)*
+   the seed is **locked** at the first d where that cluster reaches 30
+   intersections, then followed, so the offered outlines always nest (§3.1).
 4. **Walkable and vehicular give different boundaries, and both are real**
    (§4). On foot, Intramuros does not isolate. At the same distance at which
    its own streets bind, its cluster already takes in Ermita, Rizal Park and
@@ -78,17 +85,20 @@ details of how to build it. It also changed one claim about what it achieves.
    distances identical on three datasets**, including a check across two
    different triangulation libraries.
 
-**A claim the numbers qualify** (§4.4). The brief says a cut at a real break
-distorts far less than a circle. By the count of streets the edge severs,
-that holds for Intramuros: 11% of its streets cross the edge, against 15% for
-a circle of the same area. It does **not** hold for the Paris vehicular
-plateau: 5.3% against 2.8%. That outline is a long, branching band bounded by
-changes in block size, not by a moat. Proposal: show each outline's count of
-severed streets in the picker, so the analyst sees how clean each break is.
+**A claim the numbers qualify, then refined in review** (§4.4). The brief
+says a cut at a real break distorts far less than a circle. Per street
+analysed, that holds for Intramuros (11% of its streets cross the edge,
+against 15% for a circle of the same area) but not for the Paris vehicular
+plateau (5.3% against 2.8%). **Per kilometre of edge, the architect found the
+natural outline the cleaner cut in both places**: Paris 3.7 severed streets
+per km against 12.0 for the circle; Intramuros 6.8 against 9.2. The Paris
+plateau severs more in total only because its branching edge is ten times
+longer. The break holds; the shape is what costs. Each outline's severed-street
+count is shown in the picker (ruled, §13).
 
-**For the owner to rule** (§13): whether a boundary study on the walkable
-network computes Rn. His note-9 design says Rn is included; his P26 ruling
-says walkable studies stop at 2 km with no Rn. Also three smaller settings.
+**The owner's rulings** (§13): a boundary study computes Rn on either network
+when it fits the device; a walkable study's outline is drawn on the walkable
+network; the three defaults stand; P27 is built in round 42.
 
 ---
 
@@ -103,8 +113,10 @@ says walkable studies stop at 2 km with no Rn. Also three smaller settings.
 | Paris, region map | the owner's region `r_48.87_2.30`, the copy in `ssa-walkable-data/paris_region`: 30 cells, 48.75–49.00 N × 2.15–2.45 E, 1,276,837 nodes, 344,049 ways (the same counts step 3 reported) | `ss-cli`, vehicular and walkable, private on and off | 65,262 – 141,618 |
 | Manila, cells | the published cells on disk (`ss-extracts/cells`, Geofabrik Philippines, 21 Aug): 78 of the 90 cells in 14.35–14.85 N × 120.80–121.25 E (the other 12 are sea), 967,975 nodes, 263,544 ways | `ss-cli`, vehicular and walkable, private on and off | 141,224 – 199,880 |
 
-The owner's two study files were copied once into my scratch folder, with a
-time limit on each read. Nothing read his app folder after that.
+Three files per study were copied from the owner's app folder into my
+scratch folder — the network (`raw_network.json`), `meta.json` and the engine
+output (`engine_out.json`) — in two timed copies, with a time limit on each
+read. Nothing read his app folder after that.
 
 **"Intersection"** follows the architect's scripts exactly: the start and end
 of every segment, rounded to 1e-6°. A point where three or more segment ends
@@ -227,9 +239,24 @@ any intersection within 250 m of the pin.** Measured:
 | Intramuros vehicular, private on | 46 | at every d from 85 m | 52 instead of 5 at 80 m |
 | Intramuros walkable, private on | 63 | at every d from 85 m | 401 instead of 5 at 80 m |
 
-The 250 m is a stored constant, recorded with the study (`seed_m`). The
-analyst can always move the pin; the picker says which intersection seeded
-each outline.
+**Correction from the review — lock the seed, so the ladder nests.** Taken
+afresh at every d, "the largest nearby cluster" can change identity as d
+grows. The architect measured it (`tools/architect/percolation/seed_nest.py`):
+harmless at Châtelet, where every switch happens below 30 intersections, but
+on **walkable Intramuros the pick switches at 73 m between two different
+clusters of 227 and 257 intersections** — two offered outlines that do not
+contain each other. **The rule, as accepted:** at each d, find the largest
+cluster with an intersection within 250 m of the pin; at the **first d where
+that cluster reaches 30 intersections** (the step minimum of §3.2), lock onto
+it; from then on follow **that** cluster as it grows. A cluster at a larger d
+contains itself at a smaller d, so the ladder is nested by construction. Below
+the lock nothing is offered (no step has fewer than 30 intersections anyway).
+The table above was measured before the lock; step 5 re-measures the ladders
+with it.
+
+The 250 m is a stored constant, recorded with the study (`seed_m`) together
+with the lock distance. The analyst can always move the pin; the picker says
+which intersection seeded each outline.
 
 ### 3.2 The steps
 
@@ -304,10 +331,23 @@ with its original seed, except where marked.
 2. **A barrier for cars need not be a barrier on foot.** Intramuros's walls
    and moat isolate it on the vehicular network: 135 intersections, the
    walled city. On the walkable network, at the **same** 81–88 m, its cluster
-   already takes in Ermita, Rizal Park and the Port Area: footways around the
-   walls close the gaps the vehicular network leaves. Which links do it was
-   not traced. At 89 m it crosses the Pasig into Binondo. The walled city
-   is not a walkable step at all.
+   already takes in Ermita, Rizal Park and the Port Area, and at 89 m it
+   crosses the Pasig into Binondo. The walled city is not a walkable step at
+   all. **Why — traced by the architect** (`tools/architect/percolation/
+   trace_bridge.py`): **it is the moat, not the wall.** For cars the moat is a
+   ring 80–100 m wide with no intersections in it. On foot it is laced with
+   garden and moat paths (off Santa Lucia Street, Lawton Road, Magallanes
+   Drive and Riverside Drive) whose intersections sit within about 60 m of the
+   streets inside, some much closer, so the ring fills in long before 81 m.
+   Percolation measures how densely intersections sit, not whether one can
+   walk through. **The finding survives the stricter method:** Arcaute et al.
+   (2016) define a second percolation that joins two intersections only along
+   a real street, at the street's length. Run on the walkable network
+   (`net_perc.py`), at 81 m 88 of the cluster's 178 intersections already lie
+   outside the walls: the paths through the gates and in the moat gardens make
+   the walled city one fabric with its surroundings for a walker. That paper
+   ran the method on a roads network, so the published precedent is the
+   vehicular reading; the walkable one is new ground.
 3. **The private-roads switch moves the steps as much as the network does.**
    With private roads off, Manila's vehicular fabric joins at 118 m instead of
    102 m, because the gated subdivisions (22% of the road length) are the
@@ -337,9 +377,20 @@ segments it crosses.
 | Intramuros vehicular, 95 m (with the fringe) | 313 | 27 (8.6%) | 14 / 182 (7.7%) |
 | Paris vehicular, 108 m | 15,032 | **801 (5.3%)** | **259 / 9,294 (2.8%)** |
 
-The premise holds for the walled city. It does not hold for the Paris
-plateau: that outline is long and branching, and its edge is a change in block
-size rather than a moat. The two counts are not identical measures. One counts
+Per street analysed, the premise holds for the walled city and not for the
+Paris plateau. **Per kilometre of edge — the architect's figures,
+`tools/architect/percolation/poly_check.py` — the natural outline is the
+cleaner cut in both places:**
+
+| study region | severed per km of edge: natural outline | same-area circle |
+|---|---|---|
+| Intramuros vehicular, 88 m | **6.8** | 9.2 |
+| Paris vehicular, 108 m | **3.7** | 12.0 |
+
+The Paris plateau severs more streets in total only because it is a branching
+band with ten times the circle's edge: 218 km, holes included, against 21 km.
+So the premise holds for the break itself; the shape is what costs. The two
+counts per street are not identical measures. One counts
 street chains, the other segments, and there are almost no degree-2 nodes
 (136 in Paris), so they nearly coincide. Neither count is a measure of
 distortion in the analysis itself. **Proposal:** the picker shows each
@@ -539,9 +590,11 @@ network variant and settings, radii, name, edits, map timestamp, fingerprint,
 device that has not run it yet. The full outline does not travel: Paris's
 plateau outline (rule D, 108 m) has 2,226 boundary edges, about 50 KB as
 coordinates, and the key-value store holds 1 MB across 1,024 keys for every
-study together. The two native `Runner` files that let only `study:`
-and `studyw:` keys through gain `studyb:`. That is step 5 native work, the
-same kind step 3b did. A build ≤41 never asks for `studyb:`, so it never
+study together. **`studyb:` is the fourth prefix**, beside `study:`,
+`studyw:` and `studyr:`, which the two native `Runner` files
+(`AppDelegate.swift`, `MainFlutterWindow.swift`) already pass. Each gains
+`studyb:` in the same filter line. That is round-42 native work, the same
+kind steps 3b and 3 did. A build ≤41 never asks for `studyb:`, so it never
 reads a boundary study as a pin.
 
 **On the receiving device:** it downloads, cleans and runs the percolation at
@@ -654,22 +707,26 @@ clipped network, and nothing else. Two consequences:
 **Finite radii.** A street within R of the outline has its catchment cut by
 the edge, as in any bounded study. The owner's design analyses everything
 inside and shows no fading. Where the break is real (§4.4 measures how real)
-that is the point of the design. **A radius longer than the region's greatest
-network distance equals Rn:** Intramuros at 88 m is about 1 km across, so
-R1200 and above would repeat Rn. The picker offers only radii below the
-region's extent and says why the others are the same as Rn.
+that is the point of the design. **A radius longer than the region repeats
+Rn** — and "longer than the region" means longer than the **greatest network
+(metric) distance within the clipped network**: the longest shortest path
+along its streets between any two of its segments, which the engine computes
+on the clipped network. It is not the outline's width, which is shorter
+(streets bend and go round blocks). The picker offers only radii below that
+distance and says why the others are the same as Rn. *(Corrected in review;
+the first version used the outline's width.)*
 
 **Cost and the open ruling.** Rn costs with the square of the network. The
 walled-city steps are small (Intramuros 224 segments; Paris walkable 55–75 m,
 1,191 intersections), so Rn is trivial there. The brief's Barcelona walkable
 measurement, about 11,000 segments, ran 7.1 s with Rn against 4.6 s without.
-The Paris vehicular plateau has 15,032 segments. **The conflict for the owner:**
-his note-9 design says a boundary study is "analysed at every radius, Rn
-included". His P26 ruling says walkable studies use radii up to 2 km and **no
-Rn**. Proposal for his decision: a boundary study computes Rn on either
-network when the estimator says it fits the device. Otherwise Rn is shown as
-unavailable, with the reason. The P26 cap stays as it is for pin and region
-studies.
+The Paris vehicular plateau has 15,032 segments. **Ruled by the owner (§13):**
+a boundary study computes Rn on either network, walkable included, whenever
+the estimator says it fits the device; otherwise Rn is shown as unavailable,
+with the reason. The P26 cap (2 km, no Rn) stays for walkable pin and region
+studies. The architect's reason, which the owner accepted: Rn was dropped for
+walkable studies because a box edge is arbitrary, and a natural edge is
+exactly what makes Rn mean something.
 
 ---
 
@@ -727,19 +784,27 @@ argument chains p to q through shorter links. Measured: `delaunator` and
 
 ---
 
-## 13. For the owner to decide
+## 13. The owner's rulings, 24 September 2026
 
-1. **Rn in a walkable boundary study** (§11). Proposed: when it fits the
-   device, on either network.
-2. **How much to download first** (§9). Proposed: 10 km vehicular, 5 km
-   walkable, extended on request.
-3. **Show the severed-street count in the picker and atlas?** (§4.4).
-   Proposed: yes. It is the honest measure of how clean each break is, and on
-   the Paris plateau it is worse than a circle's.
-4. **The seed distance** (§3.1). Proposed: 250 m, fixed and recorded.
+*"Ok then yes"* — to the architect's four recommendations
+(`docs/review-round-2026-09-24.md`, "OWNER'S RULINGS, 24 Sep — on the step-4
+design (P27)"):
 
-Not for him, because his rulings already settle them: the outline is the study
-region; nothing outside is analysed; no fading inside.
+1. **Rn:** a boundary study computes Rn on either network, walkable included,
+   whenever the estimator says it fits the device; otherwise Rn is shown as
+   unavailable, with the reason. The P26 cap (2 km, no Rn) stays for walkable
+   pin and region studies (§11).
+2. **Which network draws the outline:** a walkable study's outline is drawn on
+   the walkable network, each network on its own (§4.3). On foot Intramuros
+   has no outline of its own; that is accepted as the finding.
+3. **The three defaults stand:** download 10 km vehicular / 5 km walkable
+   first (§9); each outline's severed-street count shown in the picker and
+   printed on the atlas (§4.4); seed distance 250 m, locked as in §3.1.
+4. **Build 41 ships without the P27 implementation.** P27 is built in
+   round 42.
+
+Already settled by his earlier design: the outline is the study region;
+nothing outside is analysed; no fading inside.
 
 ---
 
@@ -754,8 +819,9 @@ region; nothing outside is analysed; no fading inside.
   jump, off the map) stands.
 - **Paris's plateau is 105–112 m** by the architect's own step rule; the brief's
   105–110 m was read from the curve by eye. Same plateau.
-- **"A cut at a real break distorts far less than a circle"** holds at
-  Intramuros and not on the Paris vehicular plateau, by severed streets (§4.4).
+- **"A cut at a real break distorts far less than a circle"**: per street
+  analysed it holds at Intramuros and not on the Paris vehicular plateau; per
+  kilometre of edge it holds at both (the architect's figures, §4.4).
 - **Intramuros is a vehicular step only.** On foot it merges with Ermita at
   the same distance (§4.2).
 
@@ -775,7 +841,8 @@ figures.
 **Did not:** write or change any project code; touch `core/`, `app/`,
 `ios/`, `macos/`, `pubspec.yaml` or `analyze.rs`; build the app or the engine
 library; install, upload or publish anything; open the app or drive any GUI;
-read the owner's app folder beyond two timed copies of two study files.
+read the owner's app folder beyond two timed copies of three files per study
+(network, meta, engine output).
 **No PDF of this document:** `tools/md2pdf.py` has no image support, so the
 figures would print as raw lines, and I had no way to look at the result.
 **Not measured:** any timing on an iPhone or iPad; rule D in Rust (measured in
