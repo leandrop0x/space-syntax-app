@@ -495,3 +495,35 @@ segments are almost all genuinely isolated (Alabang walkable: 1 at R400; Paris
 vehicular: 195 at R400, 30 at R800, 5 at R1200 — and one, at R400, reaching a
 single other segment at zero depth). The rule is right; how a no-value street
 is drawn is still to check.
+
+## Review — step 3c (architect, 24 Sep, `round41` at `da79068`) — ACCEPTED
+
+Gated on the exact commit in a separate checkout: engine 194 tests native +
+Intel, analyzer clean, app suite **223 passed / 7 skipped, three runs of
+three**. `analyze.rs` differs from `main` only in `nain()`, its doc comment and
+its unit test (two hunks) — the change the owner ruled.
+
+**Reproduced here, not taken from the report** — Barcelona walkable, R400/800,
+a `main`-built `ss-cli` against the branch's: the 17 columns other than NAIN
+identical in every one of 11,027 rows; all 22,052 new NAIN values equal
+(NC + 2)^1.2 / TD applied to **main's** NC and TD (TD snapped to its exact
+1/256 step); the 2 zero-depth cells left blank; `NAIN_tk` equal, as exported
+text, to main's NAIN in every cell. The coder's four-case proof (Singapore and
+Barcelona, vehicular and walkable) and its oracle runs with the declared
+formula stand with it.
+
+**The brief's premise was wrong and the coder caught it.** It said to keep the
+existing "no value" meaning for a segment that reaches nothing; build 40 had
+none — such a segment got NC^1.2/2 (0.5 for an isolated one). The coder
+stopped and asked the owner, who chose **no value** (NaN; empty in CSV, null in
+GeoJSON, left out of the legend's ranges). Credit it: that is the rule working.
+
+**Existing studies update exactly.** Engine TD is always a whole number of 1/256
+steps, so a stored six-decimal TD snaps back to the exact value; on four studies
+the updated NAIN equals a fresh run bit for bit (without the snap it would have
+been up to 7.1e-6 relative). No engine re-run, no network, idempotent; Add radii
+updates first and never mixes formulas.
+
+**Carried forward, not blocking:** a no-value street is still drawn in the
+lowest colour, which reads as "least integrated" rather than "not measured" —
+worth a neutral grey later.
