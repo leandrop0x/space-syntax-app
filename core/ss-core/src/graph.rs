@@ -752,14 +752,18 @@ impl Net {
     /// piece).
     ///
     /// V1b: a piece that clears `min_len_m` but has no edge anywhere near the
-    /// study (`study = Some((pin, study_radius_m))`, tested the same way
-    /// `export::in_study_flags` tests a segment: midpoint within radius of
-    /// the pin) cannot change any in-study number — it has no path to one —
+    /// study (`study = Some(area)`, tested with `StudyArea::touches`: for a
+    /// pin study the same midpoint-within-radius test `export::in_study_flags`
+    /// uses, for a region anywhere in its box) cannot change any in-study number — it has no path to one —
     /// so it is dropped too, reported separately as "outside the study"
     /// rather than folded into the short-piece count. `study = None` (or the
     /// vehicular caller, which never passes it) keeps V1b out of the count
     /// entirely, matching pre-V1b behaviour.
-    pub fn keep_pieces_by_length(&mut self, min_len_m: f64, study: Option<(Pt, f64)>) -> PieceKeepResult {
+    pub fn keep_pieces_by_length(
+        &mut self,
+        min_len_m: f64,
+        study: Option<&crate::export::StudyArea>,
+    ) -> PieceKeepResult {
         let (comp, ncomp) = self.connected_components();
         if ncomp == 0 {
             return PieceKeepResult::default();
@@ -769,10 +773,10 @@ impl Net {
         for e in self.edges.iter().filter(|e| e.alive) {
             let c = comp[e.a];
             lens[c] += e.len();
-            if let Some((pin, r)) = study {
+            if let Some(area) = study {
                 if !touches_study[c] {
                     let mid = crate::geo::point_along(&e.poly, e.len() / 2.0);
-                    touches_study[c] = mid.dist(&pin) <= r;
+                    touches_study[c] = area.touches(&mid);
                 }
             }
         }

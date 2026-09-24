@@ -2,7 +2,7 @@
 //! cleaning log; GPKG/DXF are tracked TODOs for the depthmapX hand-off).
 
 use crate::analyze::{nach, nain, AnalysisOutput};
-use crate::geo::{point_along, UtmZone};
+use crate::geo::{dist_to_ring, point_along, point_in_polygon, Pt, UtmZone};
 use crate::model::{CleaningSummary, LogRow, Params};
 use crate::segment::Segment;
 use serde_json::{json, Value};
@@ -332,4 +332,88 @@ pub fn in_study_flags(segs: &[Segment], pin: crate::geo::Pt, study_radius_m: f64
     segs.iter()
         .map(|s| point_along(&s.poly, s.len / 2.0).dist(&pin) <= study_radius_m)
         .collect()
+}
+
+/// A region study's extent (P26): the downloaded region's own box, in
+/// degrees. A pin study has none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StudyBox {
+    pub south: f64,
+    pub west: f64,
+    pub north: f64,
+    pub east: f64,
+}
+
+/// Where a study's numbers are valid, in the study's own projected metres.
+pub enum StudyArea {
+    /// A pin study: the circle of `radius_m` around `pin` (R9.1) — exactly
+    /// what `in_study_flags` has always tested.
+    Circle { pin: Pt, radius_m: f64 },
+    /// A region study (P26): the region's box, projected (`ring`), less a
+    /// band `margin_m` wide inside its edge — the largest finite radius. A
+    /// street closer to the edge than that has part of its catchment cut off
+    /// by the edge, so it is shown faded, the way streets outside a pin
+    /// study's circle are.
+    Region { ring: Vec<Pt>, margin_m: f64 },
+}
+
+/// Points per box edge when projecting it. A line of constant latitude is
+/// not straight in UTM; 64 steps along a region's edge (tens of km at most)
+/// keep the projected ring within millimetres of the true edge.
+const BOX_EDGE_STEPS: usize = 64;
+
+impl StudyArea {
+    /// The region's box in the study's projection, walked south-west,
+    /// south-east, north-east, north-west.
+    pub fn region(b: &StudyBox, zone: UtmZone, margin_m: f64) -> StudyArea {
+        let corners = [
+            (b.south, b.west),
+            (b.south, b.east),
+            (b.north, b.east),
+            (b.north, b.west),
+        ];
+        let mut ring = Vec::with_capacity(4 * BOX_EDGE_STEPS);
+        for k in 0..4 {
+            let (lat0, lon0) = corners[k];
+            let (lat1, lon1) = corners[(k + 1) % 4];
+            for i in 0..BOX_EDGE_STEPS {
+                let t = i as f64 / BOX_EDGE_STEPS as f64;
+                ring.push(zone.project(lat0 + (lat1 - lat0) * t, lon0 + (lon1 - lon0) * t));
+            }
+        }
+        StudyArea::Region { ring, margin_m }
+    }
+
+    /// In the study: a pin study's circle, or a region's box more than the
+    /// largest radius from its edge.
+    pub fn contains(&self, p: &Pt) -> bool {
+        match self {
+            StudyArea::Circle { pin, radius_m } => p.dist(pin) <= *radius_m,
+            StudyArea::Region { ring, margin_m } => {
+                point_in_polygon(*p, ring) && dist_to_ring(*p, ring) > *margin_m
+            }
+        }
+    }
+
+    /// Near enough to the study to keep (V1b, pedestrian pieces): a pin
+    /// study's circle as before; for a region, anywhere inside its box — its
+    /// faded edge band is still shown, so a piece there is kept too.
+    pub fn touches(&self, p: &Pt) -> bool {
+        match self {
+            StudyArea::Circle { .. } => self.contains(p),
+            StudyArea::Region { ring, .. } => point_in_polygon(*p, ring),
+        }
+    }
+}
+
+/// Study-area membership for either kind of study. A pin study goes through
+/// `in_study_flags` itself, untouched, so its flags cannot change.
+pub fn study_flags(segs: &[Segment], area: &StudyArea) -> Vec<bool> {
+    match area {
+        StudyArea::Circle { pin, radius_m } => in_study_flags(segs, *pin, *radius_m),
+        StudyArea::Region { .. } => segs
+            .iter()
+            .map(|s| area.contains(&point_along(&s.poly, s.len / 2.0)))
+            .collect(),
+    }
 }

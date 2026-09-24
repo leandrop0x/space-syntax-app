@@ -179,6 +179,13 @@ fn main() {
                 pin_lat: lat,
                 pin_lon: lon,
                 study_radius_m: study,
+                // --region-box s,w,n,e: a region study (P26) — in-study is the box
+                // less a band as wide as the largest radius, not a circle
+                study_box: arg(&args, "region-box").map(|v| {
+                    let b: Vec<f64> = v.split(',').map(|x| x.trim().parse().expect("--region-box s,w,n,e")).collect();
+                    assert!(b.len() == 4, "--region-box needs four numbers: south,west,north,east");
+                    ss_core::export::StudyBox { south: b[0], west: b[1], north: b[2], east: b[3] }
+                }),
                 radii,
                 include_rn,
                 gates,
