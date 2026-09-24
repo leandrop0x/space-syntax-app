@@ -127,6 +127,11 @@ cause: `NC^1.2/(TD+2)` (owner's ruling 21 Aug) vs `NC^1.2/TD` differ by a
 negligible amount at Rn's total depths, and depthmapX does not compute NAIN at
 all — it is derived from NC and TD, which the oracle rig has verified.
 
+**UPDATE, same day — the primary source was found** (CORE; Hillier & Yang, JOSS 3(2) Appendix 2, p. 191): NAIN =
+(NC + 2)^1.2 / TD, which is neither of the engine's columns, and at R400 on a walkable study the choice moves 32% of
+segments to another colour class. "Negligible" above holds at Rn only. Decision P31;
+`docs/onboarding-tutorial-design-2026-09-24.md` §6.
+
 **OPEN — the owner to rule:** a switch that excludes motorways and their links
 from the vehicular network (like *Include private roads*). **Not in scope for
 this round until he rules.**
