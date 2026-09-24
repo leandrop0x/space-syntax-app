@@ -799,3 +799,16 @@ What is not in build 41 and what no device has checked are stated plainly.
 The coder disclosed that it briefly emptied the summary with a bad shell
 command and rewrote it in full before committing; the committed file is
 complete.
+
+## OWNER'S APPROVAL, 25 Sep — build 41
+
+*"Yes proceed"* — on `docs/build-41-change-summary.md` (round41 `67e7b84`).
+**Covered:** merge `round41` into `main`; `pubspec` 1.0.0+40 → 1.0.0+41; the
+engine rebuilt for iOS and Mac; iOS archive; Mac sign, notarize, staple, DMG;
+then the TestFlight upload — **after this seat has checked the exact built
+files**, as for build 40, and after its own announced launch check of the Mac
+app. **Not covered, still his separate yes:** publishing the Mac DMG and
+`mac-latest.json` on `ss-extracts` (from build 41 the Mac app announces its own
+updates, so publishing the manifest notifies users); anything Android.
+The owner will try the tutorial on a device (Credits → Tutorial) once build
+41 reaches TestFlight — the parts no test here can reach.
