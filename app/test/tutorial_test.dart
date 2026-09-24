@@ -754,6 +754,138 @@ void main() {
     timeout: const Timeout(Duration(minutes: 2)),
   );
 
+  group(
+    'a held tutorial study in the Library (the app closed mid-tutorial)',
+    () {
+      void study(String id, String name, {bool held = false}) {
+        final d = Directory('$appDocs/studies/$id')
+          ..createSync(recursive: true);
+        File('${d.path}/meta.json').writeAsStringSync(
+          jsonEncode({
+            'lat': 41.38,
+            'lon': 2.17,
+            'study_m': 800.0,
+            'radii': [400.0, 800.0],
+            'graph_variant': 'pedestrian',
+            'name': name,
+            'status': 'complete',
+            'saved': '2026-09-24T10:00:00',
+            'updated': '2026-09-24T10:00:00Z',
+            if (held) tutorialHoldKey: true,
+          }),
+        );
+      }
+
+      Future<void> library(WidgetTester t) async {
+        onboardedFlag(appDocs).writeAsStringSync('1');
+        t.view.physicalSize = _phone;
+        t.view.devicePixelRatio = 1.0;
+        addTearDown(t.view.reset);
+        await t.pumpWidget(
+          MaterialApp(
+            navigatorKey: navigatorKey,
+            theme: ThemeData(brightness: Brightness.dark, useMaterial3: true),
+            home: const StudiesScreen(),
+          ),
+        );
+        await t.pump(const Duration(milliseconds: 300));
+      }
+
+      Future<void> menuOf(WidgetTester t, String name) async {
+        await t.longPress(find.text(name).first);
+        await t.pump(const Duration(milliseconds: 400));
+      }
+
+      testWidgets(
+        'its card offers Keep this study, which releases it to sync',
+        (t) async {
+          study('41.3800_2.1700_ped', 'Held one', held: true);
+          study('41.3900_2.1800_ped', 'Ordinary one');
+          addTearDown(() {
+            for (final id in ['41.3800_2.1700_ped', '41.3900_2.1800_ped']) {
+              final d = Directory('$appDocs/studies/$id');
+              if (d.existsSync()) d.deleteSync(recursive: true);
+            }
+          });
+          await library(t);
+          expect(
+            find.text('TUTORIAL - NOT KEPT'),
+            findsOneWidget,
+            reason: 'only the held one',
+          );
+          // an ordinary study's menu has neither choice
+          await menuOf(t, 'Ordinary one');
+          expect(
+            find.byKey(const ValueKey('library-tutorial-keep')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const ValueKey('library-tutorial-delete')),
+            findsNothing,
+          );
+          await t.tapAt(const Offset(195, 60)); // dismiss
+          await t.pump(const Duration(milliseconds: 400));
+          await menuOf(t, 'Held one');
+          expect(
+            find.byKey(const ValueKey('library-tutorial-delete')),
+            findsOneWidget,
+          );
+          await t.tap(find.byKey(const ValueKey('library-tutorial-keep')));
+          await t.pump(const Duration(milliseconds: 400));
+          expect(
+            readStudyMeta(
+              '$appDocs/studies/41.3800_2.1700_ped',
+            )![tutorialHoldKey],
+            isNull,
+          );
+          expect(studySyncs(appDocs, '41.3800_2.1700_ped'), isTrue);
+          expect(find.text('TUTORIAL - NOT KEPT'), findsNothing);
+          expect(
+            find.text('Held one'),
+            findsWidgets,
+            reason: 'kept, still in the Library',
+          );
+        },
+      );
+
+      testWidgets(
+        'its card offers Delete it, which removes it and nothing else',
+        (t) async {
+          study('41.3800_2.1700_ped', 'Held one', held: true);
+          study('41.3900_2.1800_ped', 'Ordinary one');
+          addTearDown(() {
+            for (final id in ['41.3800_2.1700_ped', '41.3900_2.1800_ped']) {
+              final d = Directory('$appDocs/studies/$id');
+              if (d.existsSync()) d.deleteSync(recursive: true);
+            }
+          });
+          await library(t);
+          await menuOf(t, 'Held one');
+          await t.tap(find.byKey(const ValueKey('library-tutorial-delete')));
+          await t.pump(const Duration(milliseconds: 400));
+          expect(
+            Directory('$appDocs/studies/41.3800_2.1700_ped').existsSync(),
+            isFalse,
+          );
+          expect(
+            Directory('$appDocs/studies/41.3900_2.1800_ped').existsSync(),
+            isTrue,
+          );
+          expect(find.text('Held one'), findsNothing);
+          // the helper itself never removes a study without the hold
+          expect(
+            deleteHeldTutorialStudy(appDocs, '41.3900_2.1800_ped'),
+            isFalse,
+          );
+          expect(
+            Directory('$appDocs/studies/41.3900_2.1800_ped').existsSync(),
+            isTrue,
+          );
+        },
+      );
+    },
+  );
+
   test('nothing in the tutorial or its generator reads an app folder', () {
     for (final f in [
       ...Directory('lib/tutorial').listSync().whereType<File>(),

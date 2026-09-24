@@ -28,6 +28,8 @@ import '../nain.dart';
 import 'walkable_cap_dialog.dart';
 import 'regions_screen.dart';
 import '../tutorial/samples.dart' show sampleMapFile;
+import '../tutorial/tutorial.dart'
+    show isHeldTutorialStudy, releaseTutorialHold, deleteHeldTutorialStudy;
 import 'tutorial_screen.dart';
 import 'pin_screen.dart';
 import 'pipeline_screen.dart';
@@ -306,8 +308,42 @@ class _StudiesScreenState extends State<StudiesScreen> {
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        // scrolls: with a held tutorial study's two extra choices the menu
+        // is taller than a sheet's share of a phone
+        child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 8),
+          // P29: the tutorial's own study, left behind when the app closed
+          // before the tutorial ended — its two endings, here
+          if (isHeldTutorialStudy(e.meta)) ...[
+            ListTile(
+              key: const ValueKey('library-tutorial-keep'),
+              leading: const Icon(Icons.check_circle_outline, color: _text),
+              title: const Text('Keep this study',
+                  style: TextStyle(color: _text, fontSize: 15)),
+              subtitle: const Text(
+                  'Made by the tutorial - it stays, and syncs like any study',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                releaseTutorialHold(_docs, e.id);
+                setState(() {});
+              },
+            ),
+            ListTile(
+              key: const ValueKey('library-tutorial-delete'),
+              leading: const Icon(Icons.delete_outline, color: _amber),
+              title: const Text('Delete it',
+                  style: TextStyle(color: _amber, fontSize: 15)),
+              subtitle: const Text('It never left this device',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                deleteHeldTutorialStudy(_docs, e.id);
+                setState(() {});
+              },
+            ),
+          ],
           if (unfinished)
             ListTile(
               leading: const Icon(Icons.play_arrow_rounded, color: _text),
@@ -407,7 +443,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
               },
             ),
           const SizedBox(height: 8),
-        ]),
+        ])),
       ),
     );
   }
@@ -1110,6 +1146,12 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       e.status == StudyStatus.running ? 'RUNNING' : 'INTERRUPTED',
                       _stateColor(e)),
                 ),
+              if (isHeldTutorialStudy(e.meta) && !unfinished)
+                Positioned(
+                  left: 8,
+                  top: 8,
+                  child: _badge('TUTORIAL - NOT KEPT', _amber),
+                ),
               if (e.isPedestrian)
                 Positioned(
                   right: 8,
@@ -1197,6 +1239,10 @@ class _StudiesScreenState extends State<StudiesScreen> {
                 if (e.isPedestrian) ...[
                   const SizedBox(width: 6),
                   e.isRegion ? _badge('REGION', _teal) : _badge('WALKABLE', _green),
+                ],
+                if (isHeldTutorialStudy(e.meta)) ...[
+                  const SizedBox(width: 6),
+                  _badge('TUTORIAL - NOT KEPT', _amber),
                 ],
               ]),
               const SizedBox(height: 3),

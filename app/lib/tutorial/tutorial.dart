@@ -165,6 +165,22 @@ class TutorialController extends ChangeNotifier {
   }
 }
 
+/// Is this a tutorial-made study the analyst has not kept yet? (The app was
+/// closed mid-tutorial: the Library offers the tutorial's two endings.)
+bool isHeldTutorialStudy(Map<String, dynamic> meta) =>
+    meta[tutorialHoldKey] == true;
+
+/// *Delete it*, from the Library, for a held tutorial study — and only for
+/// one: a study without the hold is never removed here. Never synced, so
+/// there is nothing in iCloud to remove.
+bool deleteHeldTutorialStudy(String docs, String studyId) {
+  final dir = Directory('$docs/studies/$studyId');
+  final meta = readStudyMeta(dir.path);
+  if (meta == null || !isHeldTutorialStudy(meta)) return false;
+  dir.deleteSync(recursive: true);
+  return true;
+}
+
 /// A tutorial-made study, kept: it becomes an ordinary study and syncs as one.
 void releaseTutorialHold(String docs, String studyId) {
   final dir = '$docs/studies/$studyId';
