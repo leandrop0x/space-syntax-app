@@ -288,8 +288,15 @@ class RegionCells {
   final List<List<int>> missing;
   final int used;
   final String timestamp;
+
+  /// The square relations the cells carry (a region's "Update squares"
+  /// top-up, or a gap cell fetched with them), by id. A walkable study needs
+  /// them; before round 41 step 3b they were dropped here and never reached
+  /// the engine (a build-40 bug).
+  final Map<int, Map<String, dynamic>> relations;
   const RegionCells(
-      this.nodes, this.ways, this.missing, this.used, this.timestamp);
+      this.nodes, this.ways, this.missing, this.used, this.timestamp,
+      {this.relations = const {}});
 }
 
 /// A study's fetch box, read from whatever downloaded region cells already
@@ -302,6 +309,7 @@ RegionCells regionCellsForBox(
   final regions = listRegions(docs);
   final nodes = <int, Map<String, dynamic>>{};
   final ways = <int, Map<String, dynamic>>{};
+  final relations = <int, Map<String, dynamic>>{};
   final missing = <List<int>>[];
   var used = 0;
   var timestamp = 'unknown';
@@ -321,13 +329,17 @@ RegionCells regionCellsForBox(
       for (final w in (v['ways'] as List)) {
         ways[(w['id'] as num).toInt()] = w as Map<String, dynamic>;
       }
+      // de-duplicated by id: a square straddling two cells is in both
+      for (final r in ((v['relations'] as List?) ?? const [])) {
+        relations[(r['id'] as num).toInt()] = r as Map<String, dynamic>;
+      }
       timestamp = (v['timestamp'] as String?) ?? timestamp;
       used++;
     } catch (_) {
       missing.add(c);
     }
   }
-  return RegionCells(nodes, ways, missing, used, timestamp);
+  return RegionCells(nodes, ways, missing, used, timestamp, relations: relations);
 }
 
 /// Signature of [fetchTileRaw] — overridable so tests can assemble a
@@ -352,6 +364,7 @@ Future<RegionCells> fetchMissingCells(
   final regions = listRegions(docs);
   final nodes = Map<int, Map<String, dynamic>>.from(have.nodes);
   final ways = Map<int, Map<String, dynamic>>.from(have.ways);
+  final relations = Map<int, Map<String, dynamic>>.from(have.relations);
   var timestamp = have.timestamp;
   for (var i = 0; i < have.missing.length; i++) {
     final la = have.missing[i][0], lo = have.missing[i][1];
@@ -365,6 +378,10 @@ Future<RegionCells> fetchMissingCells(
     }
     for (final wy in tile.ways) {
       ways[(wy['id'] as num).toInt()] = wy;
+    }
+    // the tile query asks for square relations too; keep them (step 3b)
+    for (final r in tile.relations) {
+      relations[(r['id'] as num).toInt()] = r;
     }
     timestamp = tile.timestamp;
     if (tile.ways.isEmpty) continue;
@@ -380,6 +397,7 @@ Future<RegionCells> fetchMissingCells(
             'timestamp': tile.timestamp,
             'nodes': tile.nodes,
             'ways': tile.ways,
+            if (tile.relations.isNotEmpty) 'relations': tile.relations,
           });
           File('${dir.path}/${_cellName(la, lo)}.json.gz')
               .writeAsBytesSync(gzip.encode(utf8.encode(payload)));
@@ -388,7 +406,8 @@ Future<RegionCells> fetchMissingCells(
       }
     }
   }
-  return RegionCells(nodes, ways, const [], have.used, timestamp);
+  return RegionCells(nodes, ways, const [], have.used, timestamp,
+      relations: relations);
 }
 
 /// P26: every cell of a region study's box that is on disk, in any
@@ -520,6 +539,10 @@ String cellsToExtractJson(
     'fetch_radius_m': radiusM,
     'nodes': cells.nodes.values.toList(),
     'ways': cells.ways.values.toList(),
+    // step 3b: the squares the cells carry reach the engine. Written only
+    // when there are some, so a map without them is byte-for-byte what it
+    // always was.
+    if (cells.relations.isNotEmpty) 'relations': cells.relations.values.toList(),
   });
 }
 
