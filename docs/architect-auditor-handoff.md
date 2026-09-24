@@ -74,6 +74,8 @@
 > **Last reviewed `2d87569` — steps 0 and 1 ACCEPTED** (walkable oracle 8/8, reproduced here on two cases; atlas
 > fingerprint-identical to build 40 on three real studies; cleanup report was unreachable on iPad/Mac in build 40, now
 > fixed). Watch it with `watch_step.py` and `WORKTREE=~/dev/ssa-round41 BRANCH=round41 CODER_TRANSCRIPT=d804efae…`.
+> **RULED 24 Sep: NAIN = (NC + 2)^1.2 / TD** (Hillier & Yang 2012 eq. 3, found on CORE), superseding 21 Aug; the old
+> formulas stay as exported alternatives; `nain()` in analyze.rs is the ONE permitted change (step 3c).
 > OPEN with the owner: a switch to exclude motorways from the vehicular network (Paris Rn finding, brief note 5).
 >
 > **main** = `origin/main` + this seat's unpushed docs/tools commits (coders push them as their first instruction; this

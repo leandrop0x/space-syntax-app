@@ -416,3 +416,55 @@ starts — and `main` takes the same on the same map, so it is the cleaning, not
 region mode. The region dialog's time estimate must include it. Speeding up
 cleaning is engine work under the byte-identity rule and gets its own item
 (P30).
+
+## OWNER'S RULING, 24 Sep — NAIN follows the paper (P31) — step 3c
+
+*"agree lets do it"* — after seeing the formulas compared on his own Alabang
+walkable study. **This supersedes the ruling of 21 August (issue #3).**
+
+**NAIN = (NC + 2)^1.2 / TD** — Hillier & Yang, JOSS 3(2) 2012, Appendix 2,
+equation (3), p. 191: the reciprocal of normalised angular total depth, the +2
+on the node count as the paper's guard against Depthmap's NC = −1. The two
+conventions used until now are **kept as exported alternatives**:
+`NC^1.2/(TD+2)` (QGIS Space Syntax Toolkit and the training platform — the
+app's NAIN up to build 40) and `NC^1.2/TD` (the paper's main text; depthmapX
+`docs/howdoi.md`). NACH is unchanged: equation (2), log(CH+1)/log(TD+3), is
+already exactly what the engine computes.
+
+**Found while scoping it:** the methods spec (§8.2) says exports *"carry both
+columns — NAIN_Rr and NAIN_alt_Rr"*. The code never did — `export.rs` and
+`ss-ffi` write one NAIN only. This step delivers what the spec promised.
+
+**Also found:** every finished study stores `NC_Rr` and `TD_Rr` for every
+segment and radius, so NAIN on existing studies can be **recomputed from what
+is stored**, with no engine re-run.
+
+**Step 3c, for the coder:**
+1. **`analyze.rs` — the one permitted change, by the owner's ruling:** the body
+   of `nain()` and its unit test, nothing else. Define what a segment that
+   reaches nothing gets (TD ≤ 0): read what the engine gives such a segment's
+   NC and TD today and what NAIN it gets, and keep the same *no value* meaning.
+2. **Exports:** `NAIN_Rr` is the paper's formula; add `NAIN_tk_Rr` =
+   NC^1.2/(TD+2) and `NAIN_mt_Rr` = NC^1.2/TD to the CSV and GeoJSON, and
+   `nain_formula` to the manifest. The on-screen map, legend and atlas show NAIN
+   only.
+3. **The proof, restated for a change that is meant to happen:** on Singapore
+   and Barcelona, vehicular and walkable, against a fresh build of `main`:
+   every column other than NAIN **byte-identical**; the new NAIN **equal to
+   (NC + 2)^1.2 / TD applied to main's own NC and TD**; `NAIN_tk` **equal to
+   main's old NAIN**, bit for bit.
+4. **Existing studies:** stamp `nain_formula` in `meta.json`; a study without it
+   was computed with NC^1.2/(TD+2). Recompute its NAIN from its stored NC and TD
+   when it is opened (or on an explicit *Update NAIN — no re-run*), and
+   **measure** how close that comes to a fresh engine run of the same study —
+   stored values may carry less precision than the engine's doubles; report the
+   largest difference rather than assume none. *Add radii* must never merge
+   NAIN values made by two formulas.
+5. **Say which formula** on the legend's footnote, the atlas footer and
+   `REPRODUCE.txt`.
+6. **The oracle rig** applies the declared formula (`oracle-rig.py`); the
+   **methods spec §8.2** is rewritten: the primary source found, this ruling,
+   the dual export now real. The **user guide** names the source.
+7. The **build-41 change summary** says plainly that NAIN maps at short radii
+   change — on the Alabang walkable study, 32% of streets change colour at R400,
+   under 2% at R2000, none at Rn — and that NACH does not.
