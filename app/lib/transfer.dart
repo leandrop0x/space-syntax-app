@@ -212,19 +212,47 @@ Future<ImportResult> importFile(String docs, String path) async {
     final id = box != null
         ? regionStudyIdFor(box, graphVariant)
         : studyIdOf(lat, lon, graphVariant);
-    final dest = Directory('$docs/studies/$id')..createSync(recursive: true);
-    for (final e in archive.files) {
-      if (!e.isFile) continue;
-      final name = e.name.split('/').last;
-      if (name == 'transfer.json' || name.isEmpty) continue;
-      File('${dest.path}/${name == regionStudyManifest ? 'meta.json' : name}')
-          .writeAsBytesSync(e.content as List<int>);
-    }
+    _unpackStudy(archive, Directory('$docs/studies/$id'));
     final label = (meta['name'] as String?) ?? id;
     return ImportResult(ImportKind.study, 'Imported "$label"', studyId: id);
   } catch (e) {
     return ImportResult(ImportKind.unknown, 'Could not read that file: $e');
   }
+}
+
+/// A transfer's files into [dest], its manifest back under its own name.
+void _unpackStudy(Archive archive, Directory dest) {
+  dest.createSync(recursive: true);
+  for (final e in archive.files) {
+    if (!e.isFile) continue;
+    final name = e.name.split('/').last;
+    if (name == 'transfer.json' || name.isEmpty) continue;
+    File('${dest.path}/${name == regionStudyManifest ? 'meta.json' : name}')
+        .writeAsBytesSync(e.content as List<int>);
+  }
+}
+
+/// P29: a bundled tutorial sample, imported the way any study transfer is,
+/// but into the folder [studyId] the caller names rather than one derived
+/// from its pin — a sample of Intramuros must never land on, or overwrite,
+/// the analyst's own walkable study at the same pin. Refuses (returns
+/// false, touching nothing) when that folder already exists.
+bool importSampleStudy(String docs, List<int> zipBytes, String studyId) {
+  final dest = Directory('$docs/studies/$studyId');
+  if (dest.existsSync()) return false;
+  final archive = ZipDecoder().decodeBytes(zipBytes);
+  final hasMeta = archive.files.any((e) => e.name.endsWith('meta.json'));
+  final hasEngine = archive.files.any((e) => e.name.endsWith('engine_out.json'));
+  if (!hasMeta || !hasEngine) {
+    throw const FormatException('not a study transfer');
+  }
+  // unpacked beside, then moved into place whole: a failure part-way never
+  // leaves a half-installed sample for the Library to list
+  final tmp = Directory('$docs/studies/.$studyId.tmp');
+  if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+  _unpackStudy(archive, tmp);
+  tmp.renameSync(dest.path);
+  return true;
 }
 
 /// Corrections travel inside the study folder, so nothing extra is needed —

@@ -239,8 +239,13 @@ void stampEngineBuild(String dir) {
 /// cleaned segment map and never the analysis — so this is seconds, not
 /// another run. Throws with a readable reason when the cached map is not the
 /// one this study was computed from, or when a run is using the engine.
-Future<void> prepareRouting(StudyParams p, List<Map<String, double>> gates) async {
-  final cache = File('${p.docs}/extract.json');
+///
+/// [mapPath] is a study that carries its own map — a tutorial sample (P29),
+/// whose map travels in its folder so the shared cache, which belongs to the
+/// analyst's last study, is never touched.
+Future<void> prepareRouting(StudyParams p, List<Map<String, double>> gates,
+    {String? mapPath}) async {
+  final cache = File(mapPath ?? '${p.docs}/extract.json');
   if (!cache.existsSync()) {
     throw Exception('The map this study used is no longer on the device. '
         'Re-run it to trace routes.');
@@ -248,9 +253,10 @@ Future<void> prepareRouting(StudyParams p, List<Map<String, double>> gates) asyn
   // the cache holds ONE extract — the last one fetched. Routing on someone
   // else's network, or on a smaller map of this one, would draw confident
   // nonsense, so check the pin and the extent first.
-  if (p.isRegion
-      ? !regionExtractFits(p.docs, p.studyBox!)
-      : !sharedExtractFits(p.docs, p.lat, p.lon, p.fetchRadius)) {
+  if (mapPath == null &&
+      (p.isRegion
+          ? !regionExtractFits(p.docs, p.studyBox!)
+          : !sharedExtractFits(p.docs, p.lat, p.lon, p.fetchRadius))) {
     throw Exception('The map on this device is for a different study. '
         'Re-run this one to trace routes.');
   }

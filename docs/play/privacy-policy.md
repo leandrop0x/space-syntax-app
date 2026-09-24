@@ -11,14 +11,16 @@ no tracking of any kind. Your studies stay on your device.**
 
 ## What the app does with your location
 
-If you tap the location button on the pin screen or the map-region screen, the
-app asks Android or iOS for your current position and uses it to centre the
-map. That coordinate is used on the device to choose which part of the world
+If you tap the location button on the pin screen or the map-region screen, or
+choose to start the tutorial from where you are, the app asks Android or iOS
+for your current position and uses it to centre the map (for the tutorial, to
+place a small first study there). That coordinate is used on the device to choose which part of the world
 to analyse. It is not stored by us, not attached to any identity, and not sent
 to us — we operate no servers and receive nothing.
 
 You never have to use it. You can type coordinates or pan the map instead, and
-the app works identically.
+the app works identically; the tutorial runs on a sample study included with
+the app instead.
 
 ## What leaves your device
 
@@ -42,8 +44,8 @@ service concerned:
 
 These services have their own privacy practices, which we do not control. The
 map, imagery and search requests carry the map area you are working in —
-which, if you used the location button, is derived from where you were
-standing.
+which, if you used the location button or started the tutorial from where you
+are, is derived from where you were standing.
 
 Nothing else leaves the device. The street networks you analyse, the results,
 your manual corrections and your notes are written to the app's private

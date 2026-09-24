@@ -65,6 +65,8 @@ class _RegionsScreenState extends State<RegionsScreen> {
     if (!dir.existsSync()) return [];
     final out = <_Pin>[];
     for (final d in dir.listSync().whereType<Directory>()) {
+      // P29: a sample being unpacked is not a study yet
+      if (isWorkFolderName(d.uri.pathSegments.where((s) => s.isNotEmpty).last)) continue;
       final f = File('${d.path}/meta.json');
       if (!f.existsSync()) continue;
       try {

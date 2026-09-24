@@ -18,7 +18,9 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import 'pipeline.dart';
-import 'study_store.dart' show StudyBox, isRegionStudyId, studyBoxFromJson, studyBoxToJson;
+import 'study_store.dart'
+    show StudyBox, isRegionStudyId, isWorkFolderName, sampleStudyPrefix, studyBoxFromJson,
+        studyBoxToJson, studySyncs;
 
 const _channel = MethodChannel('dev.leandrop0x.foreground/cloud');
 
@@ -43,6 +45,17 @@ String _cloudKeyPrefix(String graphVariant, {bool region = false}) => region
 /// else — a key an older or newer scheme wrote that this build does not
 /// recognise is skipped, not guessed at.
 String? _idFromCloudKey(String key) {
+  final id = _idOfCloudKey(key);
+  // P29: a sample or a work folder never travels; one that somehow did is
+  // not rebuilt here from its recipe
+  if (id == null || !_idCanTravel(id)) return null;
+  return id;
+}
+
+bool _idCanTravel(String id) =>
+    !isWorkFolderName(id) && !id.startsWith(sampleStudyPrefix);
+
+String? _idOfCloudKey(String key) {
   if (key.startsWith('studyr:')) {
     final id = key.substring('studyr:'.length);
     // only a region study's own id may live under the region prefix
@@ -162,6 +175,8 @@ class CloudSync {
   }
 
   static Future<void> push(CloudStudy s) async {
+    // P29: samples and work folders stay on this device, whoever asks
+    if (!_idCanTravel(s.id)) return;
     try {
       await _channel.invokeMethod('put', {
         'key': '${_cloudKeyPrefix(s.graphVariant, region: s.isRegion)}${s.id}',
@@ -182,6 +197,9 @@ class CloudSync {
 
 /// Read what this device knows about a study, ready to publish.
 CloudStudy? localStudy(String docs, String id) {
+  // P29: what may not travel has no cloud form — every push goes through
+  // here (the run's save, corrections, renames, the Library's sync)
+  if (!studySyncs(docs, id)) return null;
   try {
     final meta = File('$docs/studies/$id/meta.json');
     if (!meta.existsSync()) return null;
@@ -247,6 +265,10 @@ Future<int> syncStudies(String docs) async {
   // anything the cloud has that is missing or stale here
   for (final entry in remote.entries) {
     final id = entry.key, theirs = entry.value;
+    // P29: never rebuild a sample or a work folder from a recipe, and never
+    // write over the tutorial's own study while it is held on this device
+    if (!_idCanTravel(id)) continue;
+    if (Directory('$docs/studies/$id').existsSync() && !studySyncs(docs, id)) continue;
     final mine = localStudy(docs, id);
     if (mine != null && !theirs.updated.isAfter(mine.updated)) continue;
 

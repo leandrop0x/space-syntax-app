@@ -42,6 +42,9 @@ import 'breakpoints.dart';
 import 'nav.dart';
 import '../nain.dart';
 import 'walkable_cap_dialog.dart';
+import '../tutorial/cards.dart' show tutorialAnchors;
+import '../tutorial/overlay.dart';
+import '../tutorial/tutorial.dart';
 
 /// The classic space syntax spectrum, lowest to highest. Seven equal-count
 /// classes, matching the printed atlas exactly — a colour has to mean the same
@@ -104,6 +107,12 @@ class ResultsScreen extends StatefulWidget {
   /// from the pin; a pin study's can, and callers that predate this field
   /// still get that.
   final String? studyId;
+
+  /// P29: the guided tutorial, when this screen is its study; null otherwise.
+  final TutorialController? tutorial;
+
+  /// P29: what the analyst chose to end the tutorial with.
+  final void Function(TutorialExit exit)? onTutorialExit;
   const ResultsScreen({
     super.key,
     required this.results,
@@ -116,6 +125,8 @@ class ResultsScreen extends StatefulWidget {
     this.onPrepareRoute,
     this.studyM,
     this.studyId,
+    this.tutorial,
+    this.onTutorialExit,
   });
 
   @override
@@ -298,10 +309,154 @@ class _ResultsScreenState extends State<ResultsScreen>
       final a = _fly;
       if (a != null) _transform.value = a.value;
     });
+    final t = widget.tutorial;
+    if (t != null) {
+      t.addListener(_tutorialChanged);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _applyCard());
+    }
   }
+
+  // ---------- P29: the guided tutorial ----------
+
+  /// The controls the tutorial's cards point at, one key each; only one
+  /// layout is built at a time, so each key is used once.
+  final Map<String, GlobalKey> _anchors = {
+    for (final n in tutorialAnchors) n: GlobalKey(debugLabel: 'tutorial-$n'),
+  };
+
+  /// A control, marked so the tutorial can find it on screen (and a test can
+  /// find it by name) — in both layouts, whether or not a tutorial is on.
+  Widget _anchor(String name, Widget child) => KeyedSubtree(
+    key: ValueKey('tutorial-anchor-$name'),
+    child: KeyedSubtree(key: _anchors[name], child: child),
+  );
+
+  TutorialController? get _tut => widget.tutorial;
+  bool get _tutOn => _tut != null && !_tut!.done;
+
+  /// The card whose screen state was last applied.
+  String? _appliedCard;
+  List<bool>? _bothMask;
+
+  void _tutorialChanged() {
+    if (!mounted) return;
+    if (_tut!.card.id != _appliedCard) {
+      _applyCard();
+    } else {
+      setState(() {});
+    }
+  }
+
+  /// Set the screen to what the card talks about: measure, radius, legend,
+  /// satellite, the tapped street's depth, card 7's streets.
+  void _applyCard() {
+    final t = _tut;
+    if (t == null || !mounted) return;
+    final sc = t.card.screen;
+    _appliedCard = t.card.id;
+    setState(() {
+      if (sc.measure != null) measure = sc.measure!;
+      if (sc.radius != null) {
+        final finite = [
+          for (final r in res.radii)
+            if (r != 'n') r,
+        ];
+        final want = sc.radius == 'max'
+            ? (finite.isEmpty
+                  ? res.radii.last
+                  : finite.reduce(
+                      (a, b) => double.parse(a) >= double.parse(b) ? a : b,
+                    ))
+            : sc.radius!;
+        if (res.radii.contains(want)) radius = want;
+      }
+      if (sc.legendOpen) legendOpen = true;
+      satOpacity = sc.satellite ?? 0.0;
+      _bothMask = sc.highInBoth ? highInBoth(res, radius) : null;
+      if (!sc.awaitGuess) selected = null;
+      if (!sc.depthFromGuess) {
+        if (pathMode == 'depth') pathMode = null;
+        depthVals = null;
+        routeInfo = '';
+      }
+    });
+    if (sc.depthFromGuess && t.guess != null) _depthFromGuess(t.guess!);
+  }
+
+  Future<void> _depthFromGuess(int i) async {
+    if (!await _prepareRoute()) return;
+    if (!mounted) return;
+    final s = res.segments[i];
+    final m = s.pts.length.isOdd
+        ? s.pts[s.pts.length ~/ 2]
+        : (s.pts[s.pts.length ~/ 2 - 1] + s.pts[s.pts.length ~/ 2]) / 2;
+    final (lat, lon) = res.latLonFromLocal(m);
+    setState(() => pathMode = 'depth');
+    await _depthFrom(lat, lon);
+  }
+
+  String _streetName(int i) => res.segments[i].name?.trim().isNotEmpty == true
+      ? res.segments[i].name!.trim()
+      : 'an unnamed street';
+
+  /// The line under a card that marks the guessed street.
+  String? get _guessLine {
+    final t = _tut;
+    if (t == null) return null;
+    final sc = t.card.screen;
+    if (!(sc.markGuess || sc.awaitGuess)) return null;
+    final g = t.guess;
+    if (g == null) {
+      return sc.awaitGuess
+          ? null
+          : 'You did not tap a street on the first card - go Back to choose one.';
+    }
+    if (sc.awaitGuess) {
+      return 'Your guess: ${_streetName(g)} (outlined in blue).';
+    }
+    if (sc.depthFromGuess) return 'Depth from your guess, ${_streetName(g)}.';
+    final v = res.segments[g].values[key];
+    if (v == null || !v.isFinite) {
+      return 'Your guess, ${_streetName(g)}, has no $measure value here.';
+    }
+    final k = res.quantileClasses(key)[g] + 1;
+    return 'Your guess, ${_streetName(g)}: $measure R$radius ${v.toStringAsFixed(2)} - '
+        'colour class $k of ${StudyResults.classCount} (${StudyResults.classCount} is red).';
+  }
+
+  String? get _cardNote {
+    final t = _tut;
+    if (t == null) return null;
+    final sc = t.card.screen;
+    if (sc.highInBoth) {
+      final n = _bothMask?.where((b) => b).length ?? 0;
+      return '$n ${n == 1 ? 'street is' : 'streets are'} in the top class of both NACH and '
+          'NAIN at R$radius (outlined in white).';
+    }
+    if (sc.depthFromGuess && t.guess != null && depthVals == null && tracing) {
+      return 'Tracing depth from your guess...';
+    }
+    return null;
+  }
+
+  Widget _tutorialLayer(bool wide) => Positioned.fill(
+    child: TutorialOverlay(
+      ctl: _tut!,
+      anchors: _anchors,
+      wide: wide,
+      guessLine: _guessLine,
+      note: _cardNote,
+      onSwitch: _tut!.card.screen.switchMeasures
+          ? () => setState(() => measure = measure == 'NACH' ? 'NAIN' : 'NACH')
+          : null,
+      switchLabel: measure == 'NACH' ? 'Show NAIN' : 'Show NACH',
+      onExit: (e) => widget.onTutorialExit?.call(e),
+    ),
+  );
 
   @override
   void dispose() {
+    widget.tutorial?.removeListener(_tutorialChanged);
     _flyCtl.dispose();
     _transform.dispose();
     super.dispose();
@@ -1349,6 +1504,14 @@ class _ResultsScreenState extends State<ResultsScreen>
                 mask,
                 widget.studyM,
                 activeFrame?.clip == null ? null : activeFrame,
+                // P29: the tutorial's own marks
+                _tutOn && _tut!.card.screen.plain,
+                _tutOn &&
+                        (_tut!.card.screen.markGuess ||
+                            _tut!.card.screen.awaitGuess)
+                    ? _tut!.guess
+                    : null,
+                _tutOn && _tut!.card.screen.highInBoth ? _bothMask : null,
               ),
             ),
           ),
@@ -1367,6 +1530,15 @@ class _ResultsScreenState extends State<ResultsScreen>
   Future<void> _pathTap(Offset screenPos) async {
     final (lat, lon) = _latLonAt(screenPos);
     if (pathMode == 'depth') {
+      await _depthFrom(lat, lon);
+      return;
+    }
+    await _routeTap(lat, lon);
+  }
+
+  /// Angular depth from the street nearest [lat],[lon] (§8.5).
+  Future<void> _depthFrom(double lat, double lon) async {
+    {
       setState(() => tracing = true);
       try {
         final out = await engine.route(
@@ -1388,8 +1560,10 @@ class _ResultsScreenState extends State<ResultsScreen>
       } finally {
         if (mounted) setState(() => tracing = false);
       }
-      return;
     }
+  }
+
+  Future<void> _routeTap(double lat, double lon) async {
     // route mode: first tap sets the origin, second traces
     if (routeFrom == null) {
       setState(() {
@@ -1482,6 +1656,11 @@ class _ResultsScreenState extends State<ResultsScreen>
       }
     }
     setState(() => selected = best);
+    // P29 card 1: the street the analyst thinks is most connected
+    final t = _tut;
+    if (best != null && t != null && !t.done && t.card.screen.awaitGuess) {
+      t.setGuess(res.segments.indexOf(best));
+    }
   }
 
   double _distToSeg(Offset p, Offset a, Offset b) {
@@ -1506,7 +1685,7 @@ class _ResultsScreenState extends State<ResultsScreen>
     final barTotal = barH + MediaQuery.of(context).padding.bottom;
     return Stack(
       children: [
-        Positioned.fill(child: _map()),
+        Positioned.fill(child: _anchor('map', _map())),
         SafeArea(
           child: Column(
             children: [
@@ -1522,7 +1701,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                       child: Center(
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: _segmented(),
+                          child: _anchor('measures', _segmented()),
                         ),
                       ),
                     ),
@@ -1530,22 +1709,25 @@ class _ResultsScreenState extends State<ResultsScreen>
                 ),
               ),
               const SizedBox(height: 8),
-              SizedBox(
-                height: 40,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    for (final r in res.radii)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: _chip(
-                          'R$r',
-                          r == radius,
-                          () => setState(() => radius = r),
+              _anchor(
+                'radii',
+                SizedBox(
+                  height: 40,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    children: [
+                      for (final r in res.radii)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: _chip(
+                            'R$r',
+                            r == radius,
+                            () => setState(() => radius = r),
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               // frames, when the study has any; a new one is saved from Export
@@ -1572,12 +1754,12 @@ class _ResultsScreenState extends State<ResultsScreen>
         Positioned(
           left: 16,
           bottom: selected == null ? barTotal + 12 : 200,
-          child: _legend(),
+          child: _anchor('legend', _legend()),
         ),
         Positioned(
           right: 12,
           bottom: selected == null ? barTotal + 12 : 200,
-          child: _satSlider(width: 110),
+          child: _anchor('satellite', _satSlider(width: 110)),
         ),
         Positioned(
           right: 12,
@@ -1602,6 +1784,7 @@ class _ResultsScreenState extends State<ResultsScreen>
         // street selected and its detail sheet open
         Positioned(left: 0, right: 0, bottom: 0, child: _actionBar()),
         if (recomputing) _recomputeOverlay(),
+        if (_tutOn) _tutorialLayer(false),
       ],
     );
   }
@@ -1712,7 +1895,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                             child: Center(
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
-                                child: _segmented(),
+                                child: _anchor('measures', _segmented()),
                               ),
                             ),
                           ),
@@ -1722,18 +1905,54 @@ class _ResultsScreenState extends State<ResultsScreen>
                             style: TextStyle(fontSize: 13, color: _dim),
                           ),
                           const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final r in res.radii)
-                                _chip(
-                                  'R$r',
-                                  r == radius,
-                                  () => setState(() => radius = r),
-                                ),
-                            ],
+                          _anchor(
+                            'radii',
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final r in res.radii)
+                                  _chip(
+                                    'R$r',
+                                    r == radius,
+                                    () => setState(() => radius = r),
+                                  ),
+                              ],
+                            ),
                           ),
+                          // Route and depth (§8.5) on a wide screen too:
+                          // until P29 they lived only in the phone's bottom
+                          // bar, so on iPad and Mac they could not be reached.
+                          if (routeReady || widget.onPrepareRoute != null) ...[
+                            const SizedBox(height: 16),
+                            const Text(
+                              'Trace',
+                              style: TextStyle(fontSize: 13, color: _dim),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                _pathButton('route', Icons.alt_route),
+                                const SizedBox(width: 8),
+                                _anchor(
+                                  'depth',
+                                  _pathButton('depth', Icons.blur_on),
+                                ),
+                              ],
+                            ),
+                            if (pathMode != null && routeInfo.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                routeInfo,
+                                key: const ValueKey('results-route-info'),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: _text,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ],
+                          ],
                           const SizedBox(height: 16),
                           const Text(
                             'Frames',
@@ -1765,9 +1984,9 @@ class _ResultsScreenState extends State<ResultsScreen>
                             ),
                           ],
                           const SizedBox(height: 16),
-                          _legendRows(),
+                          _anchor('legend', _legendRows()),
                           const SizedBox(height: 10),
-                          _satSlider(width: 170),
+                          _anchor('satellite', _satSlider(width: 170)),
                           const SizedBox(height: 12),
                           _foregroundFilter(),
                           const SizedBox(height: 12),
@@ -1812,10 +2031,11 @@ class _ResultsScreenState extends State<ResultsScreen>
               child: Stack(
                 children: [
                   Positioned.fill(
-                    child: Container(color: _bg, child: _map()),
+                    child: Container(color: _bg, child: _anchor('map', _map())),
                   ),
                   Positioned(right: 10, bottom: 8, child: _attribution()),
                   if (recomputing) _recomputeOverlay(),
+                  if (_tutOn) _tutorialLayer(true),
                 ],
               ),
             ),
@@ -1872,7 +2092,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                       const SizedBox(width: 7),
                       _pathButton('route', Icons.alt_route),
                       const SizedBox(width: 7),
-                      _pathButton('depth', Icons.blur_on),
+                      _anchor('depth', _pathButton('depth', Icons.blur_on)),
                     ],
                     if (widget.onReRun != null || widget.onMovePin != null) ...[
                       const SizedBox(width: 7),
@@ -3239,6 +3459,12 @@ class _NetworkPainter extends CustomPainter {
   final double? studyM; // effective-analysis radius, for the broken circle
   /// a frame with a clip: everything outside it is dimmed, never removed
   final StudyFrame? clipFrame;
+
+  /// P29, tutorial only: every street uncoloured (before the measures are
+  /// introduced), the street the analyst guessed, and card 7's streets.
+  final bool plain;
+  final int? guessIdx;
+  final List<bool>? both;
   // repaints on pinch (constant screen widths) and on tile arrival
   _NetworkPainter(
     this.res,
@@ -3254,7 +3480,23 @@ class _NetworkPainter extends CustomPainter {
     this.highlight,
     this.studyM,
     this.clipFrame,
+    this.plain = false,
+    this.guessIdx,
+    this.both,
   ]) : super(repaint: Listenable.merge([transform, tiles]));
+
+  Path _pathOf(SegmentResult s, _Fit fit) {
+    final path = Path();
+    for (var j = 0; j < s.pts.length; j++) {
+      final p = fit.toCanvas(s.pts[j]);
+      if (j == 0) {
+        path.moveTo(p.dx, p.dy);
+      } else {
+        path.lineTo(p.dx, p.dy);
+      }
+    }
+    return path;
+  }
 
   /// The frame's clip in scene space.
   Path? _clipPath(_Fit fit) {
@@ -3397,6 +3639,15 @@ class _NetworkPainter extends CustomPainter {
         }
         canvas.drawPath(path, paint);
       }
+    } else if (plain) {
+      final paint = Paint()
+        ..color = const Color(0xFF9AA5B2)
+        ..strokeWidth = 1.2 / z
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      for (final s in res.segments) {
+        canvas.drawPath(_pathOf(s, fit), paint);
+      }
     } else {
       for (var klass = 0; klass < _ramp.length; klass++) {
         final paint = Paint()
@@ -3450,6 +3701,45 @@ class _NetworkPainter extends CustomPainter {
           );
         }
       }
+    }
+    final hi = both;
+    if (hi != null && hi.length == res.segments.length) {
+      final halo = Paint()
+        ..color = Colors.white
+        ..strokeWidth = 5.5 / z
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      final core = Paint()
+        ..color = _ramp.last
+        ..strokeWidth = 2.6 / z
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      for (var i = 0; i < hi.length; i++) {
+        if (!hi[i]) continue;
+        final path = _pathOf(res.segments[i], fit);
+        canvas.drawPath(path, halo);
+        canvas.drawPath(path, core);
+      }
+    }
+    final g = guessIdx;
+    if (g != null && g >= 0 && g < res.segments.length) {
+      final path = _pathOf(res.segments[g], fit);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = const Color(0xFF6FD3E0)
+          ..strokeWidth = 7 / z
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke,
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = const Color(0xFF0C1015)
+          ..strokeWidth = 2.2 / z
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke,
+      );
     }
     final clip = _clipPath(fit);
     if (clip == null) _paintStudyCircle(canvas, fit, z);
@@ -3620,5 +3910,8 @@ class _NetworkPainter extends CustomPainter {
       old.depthVals != depthVals ||
       old.metricPts != metricPts ||
       old.highlight != highlight ||
-      old.clipFrame != clipFrame;
+      old.clipFrame != clipFrame ||
+      old.plain != plain ||
+      old.guessIdx != guessIdx ||
+      old.both != both;
 }

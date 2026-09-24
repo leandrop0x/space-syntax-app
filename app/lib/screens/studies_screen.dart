@@ -27,7 +27,8 @@ import 'nav.dart';
 import '../nain.dart';
 import 'walkable_cap_dialog.dart';
 import 'regions_screen.dart';
-import 'onboarding_screen.dart';
+import '../tutorial/samples.dart' show sampleMapFile;
+import 'tutorial_screen.dart';
 import 'pin_screen.dart';
 import 'pipeline_screen.dart';
 import 'results_screen.dart';
@@ -85,16 +86,22 @@ class _StudiesScreenState extends State<StudiesScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final flag = File('$_docs/onboarded');
       if (!flag.existsSync()) {
-        // First run: explain, then go straight to dropping a pin. Landing on an
-        // empty library gives a new user nothing to do.
+        // First run (P29): the tutorial — its first card is the one-screen
+        // introduction this used to be. Finishing or skipping it writes the
+        // flag, so it never opens by itself again; the analyst who skips it
+        // goes straight to dropping a pin, as before.
         Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const OnboardingScreen()))
-            .then((_) {
-          flag.writeAsStringSync('1');
+            .push<TutorialOutcome>(
+                MaterialPageRoute(builder: (_) => const TutorialFlow()))
+            .then((out) {
           if (!mounted) return;
-          Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => const PinScreen()))
-              .then((_) => setState(() {}));
+          if (out == TutorialOutcome.skippedAtWelcome) {
+            Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const PinScreen()))
+                .then((_) => setState(() {}));
+          } else {
+            setState(() {});
+          }
         });
       } else {
         _sync();
@@ -576,7 +583,11 @@ class _StudiesScreenState extends State<StudiesScreen> {
                     studyBox: e.studyBox,
                     regionName: e.regionName,
                   ),
-                  const []),
+                  const [],
+                  // P29: a kept tutorial sample routes on its own map
+                  mapPath: File('${e.dir}/$sampleMapFile').existsSync()
+                      ? '${e.dir}/$sampleMapFile'
+                      : null),
               onReRun: (req, onProgress) =>
                   handleRerun(e.dir, _docs, req, onProgress: onProgress),
               onMovePin: e.isRegion ? null : () => _movePin(e),

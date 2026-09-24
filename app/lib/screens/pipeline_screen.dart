@@ -140,7 +140,21 @@ Future<void> continueStudy(BuildContext context, StudyEntry e) async {
 class PipelineScreen extends StatefulWidget {
   final StudyRun run;
   final bool autoRun;
-  const PipelineScreen({super.key, required this.run, this.autoRun = false});
+
+  /// P29: the tutorial's first card, taught while the map comes in.
+  final Widget? banner;
+
+  /// P29: called once when every stage has finished — the tutorial moves on
+  /// to the results with its guided layer. Null: the screen behaves as ever.
+  final void Function(StudyRun run)? onFinished;
+
+  const PipelineScreen({
+    super.key,
+    required this.run,
+    this.autoRun = false,
+    this.banner,
+    this.onFinished,
+  });
 
   @override
   State<PipelineScreen> createState() => _PipelineScreenState();
@@ -178,9 +192,22 @@ class _PipelineScreenState extends State<PipelineScreen> {
     super.dispose();
   }
 
+  bool _handedOver = false;
+
   void _onRun() {
     if (!mounted) return;
     setState(() {});
+    final done = widget.onFinished;
+    if (done != null &&
+        !_handedOver &&
+        !run.busy &&
+        run.results != null &&
+        run.stages.every((s) => s == StageState.done)) {
+      _handedOver = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) done(run);
+      });
+    }
     final r = run.refusal;
     if (r != null && r != _askedAbout) {
       _askedAbout = r;
@@ -556,6 +583,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
     final stage3 = run.stages[2];
     final ckpt = stage3 == StageState.idle ? readCheckpointInfo(run.checkpointPath) : null;
     return [
+      if (widget.banner != null) ...[widget.banner!, const SizedBox(height: 10)],
       if (ckpt != null && run.refusal == null)
         _banner(
           color: _green,

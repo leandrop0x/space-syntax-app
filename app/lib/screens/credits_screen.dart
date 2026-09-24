@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import 'breakpoints.dart';
 import 'nav.dart';
+import 'tutorial_screen.dart';
 
 const _bg = Color(0xFF10141A);
 const _surface = Color(0xFF161B22);
@@ -189,6 +190,17 @@ class CreditsScreen extends StatelessWidget {
             Text('the research, software and data behind this app',
                 style: TextStyle(fontSize: 12, color: _dim)),
           ]),
+        ),
+        // P29: the tutorial, re-opened — it walks through the ideas these
+        // papers set out, on a study of its own
+        Builder(
+          builder: (context) => TextButton.icon(
+            key: const ValueKey('credits-tutorial'),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const TutorialFlow(fromCredits: true))),
+            icon: const Icon(Icons.school_outlined, size: 18, color: _accent),
+            label: const Text('Tutorial', style: TextStyle(color: _text)),
+          ),
         ),
       ]);
 

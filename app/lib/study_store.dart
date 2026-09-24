@@ -362,6 +362,24 @@ StudyEntry? readStudy(String dir, {String? liveId}) {
   );
 }
 
+/// P29: a folder name starting with a dot is work in progress (a sample
+/// being unpacked, `.sample_…_ped.tmp`), never a study.
+bool isWorkFolderName(String name) => name.startsWith('.');
+
+/// P29: the tutorial's bundled samples live in `studies/sample_<slug>_ped`.
+const sampleStudyPrefix = 'sample_';
+
+/// P29: set in a tutorial-made study's meta.json until the analyst keeps it.
+const tutorialHoldKey = 'tutorial_hold';
+
+/// P29: does this study travel to iCloud? Not a sample — every device has
+/// the samples bundled, kept or not — not a work folder, and not the
+/// tutorial's own study until the analyst chooses *Keep this study*.
+bool studySyncs(String docs, String id) {
+  if (isWorkFolderName(id) || id.startsWith(sampleStudyPrefix)) return false;
+  return readStudyMeta('$docs/studies/$id')?[tutorialHoldKey] != true;
+}
+
 /// Every study on this device, including the ones whose run never finished.
 /// [liveId] is the study running in this app right now, if any.
 List<StudyEntry> listStudies(String docs, {String? liveId}) {
@@ -369,6 +387,7 @@ List<StudyEntry> listStudies(String docs, {String? liveId}) {
   if (!root.existsSync()) return [];
   final out = <StudyEntry>[];
   for (final d in root.listSync().whereType<Directory>()) {
+    if (isWorkFolderName(d.uri.pathSegments.where((s) => s.isNotEmpty).last)) continue;
     final e = readStudy(d.path, liveId: liveId);
     if (e != null) out.add(e);
   }
