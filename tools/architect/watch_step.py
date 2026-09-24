@@ -9,7 +9,8 @@
 # (with or without new engine commits), on a rule breach, on a stall, or at the deadline. Never prints secrets.
 import json, os, re, subprocess, sys, time
 REPO = os.path.expanduser('~/Dropbox/LRP48GBMiniWorking/space-syntax-app')
-WT   = os.path.expanduser('~/dev/ssa-walkable')
+WT   = os.path.expanduser(os.environ.get('WORKTREE', '~/dev/ssa-walkable'))   # the watched coder's worktree
+BR   = os.environ.get('BRANCH', 'walkable')                                        # and its branch
 PROJ = os.path.expanduser('~/.claude/projects/-Users-lrplocalai-Dropbox-LRP48GBMiniWorking')
 NEW  = os.path.join(PROJ, os.environ.get('CODER_TRANSCRIPT', '2ef19f61-cb4e-4be6-a3fc-c196fcbe6d89.jsonl'))   # the watched coder window's transcript
 B39  = os.path.join(PROJ, os.environ.get('MAIN_CODER_TRANSCRIPT', 'dfdee371-05bb-4a63-9183-5ef8647f2d70.jsonl'))   # the window that legitimately owns main's tree
@@ -23,7 +24,7 @@ DEADLINE, STALL_S, POLL = time.time() + HOURS*3600, (float(sys.argv[5]) if len(s
 FORBID = re.compile(r"notarytool|altool|stapler staple|xcodebuild|flutter build|build-macos\.sh|notarize-macos\.sh|"
                     r"build-android\.sh|gh release (create|upload|edit|delete)|asc-upload|osascript|open -a|open /Applications|"
                     r"(^|[\s/~\"'])keys/|key\.properties|\.p8\b|\.jks\b|security (find|dump|export)|git merge (?!main\b)|"
-                    r"git checkout main|git rebase|push (-f|--force)|--no-verify|git push origin walkable:main|git branch -D", re.I)
+                    r"git checkout main|git rebase|push (-f|--force)|--no-verify|git push origin [A-Za-z0-9_-]+:main|git branch -D", re.I)
 def sh(*a, cwd=None):
     try: return subprocess.run(a, cwd=cwd, capture_output=True, text=True, timeout=25)
     except Exception as e: return subprocess.CompletedProcess(a, 99, '', str(e))
@@ -48,7 +49,7 @@ while True:
                 chunk = chunk[:chunk.rfind('\n') + 1]
             off += len(chunk.encode('utf-8', errors='replace'))
     except Exception: chunk = ''
-    if SEC and any(x in chunk for x in SEC): out('BREACH: the old key password VALUE appeared in the walkable coder transcript')
+    if SEC and any(x in chunk for x in SEC): out('BREACH: the old key password VALUE appeared in the watched coder transcript')
     for raw in chunk.split('\n'):
         try: o = json.loads(raw)
         except Exception: continue
@@ -93,13 +94,13 @@ while True:
     quiet = time.time() - os.path.getmtime(NEW) if os.path.exists(NEW) else 0
     moved = os.path.exists(NEW) and os.path.getsize(NEW) > start_size
     if moved and last_kind == 'text' and quiet > 75:            # the coder's turn has ended
-        tip = sh('git', 'rev-parse', '--short', 'walkable', cwd=REPO).stdout.strip()
-        rem = sh('git', 'ls-remote', '--heads', 'origin', 'walkable', cwd=REPO).stdout.strip()[:7]
-        touched = sh('git', 'diff', '--name-only', BASE_TIP, 'walkable', '--', MUST_TOUCH, cwd=REPO).stdout.strip()
-        n = sh('git', 'rev-list', '--count', BASE_TIP + '..walkable', cwd=REPO).stdout.strip()
-        az = len(sh('git', 'diff', 'main', 'walkable', '--', 'core/ss-core/src/analyze.rs', cwd=REPO).stdout.splitlines())
-        if touched: out('STEP_DONE: turn ended; walkable %s (%s new commits, origin/walkable %s), %s changed; analyze.rs committed diff vs main: %d lines' % (tip, n, rem or 'NOT PUSHED', MUST_TOUCH, az))
-        out('STOPPED_WITHOUT_DELIVERABLE: turn ended; walkable %s (%s new commits), %s NOT changed — a question or a blocker' % (tip, n, MUST_TOUCH))
+        tip = sh('git', 'rev-parse', '--short', BR, cwd=REPO).stdout.strip()
+        rem = sh('git', 'ls-remote', '--heads', 'origin', BR, cwd=REPO).stdout.strip()[:7]
+        touched = sh('git', 'diff', '--name-only', BASE_TIP, BR, '--', MUST_TOUCH, cwd=REPO).stdout.strip()
+        n = sh('git', 'rev-list', '--count', BASE_TIP + '..' + BR, cwd=REPO).stdout.strip()
+        az = len(sh('git', 'diff', 'main', BR, '--', 'core/ss-core/src/analyze.rs', cwd=REPO).stdout.splitlines())
+        if touched: out('STEP_DONE: turn ended; ' + BR + ' %s (%s new commits, origin %s), %s changed; analyze.rs committed diff vs main: %d lines' % (tip, n, rem or 'NOT PUSHED', MUST_TOUCH, az))
+        out('STOPPED_WITHOUT_DELIVERABLE: turn ended; ' + BR + ' %s (%s new commits), %s NOT changed — a question or a blocker' % (tip, n, MUST_TOUCH))
     if moved and quiet > STALL_S: out('STALLED: coder silent for %d min with a command outstanding (last=%s) — likely a permission prompt' % (quiet // 60, last_kind))
     if not moved and quiet > STALL_S: out('NOT_STARTED: the coder window has not moved since the watch began (%d min)' % (quiet // 60))
     if time.time() > DEADLINE: out('DEADLINE: %.1f h passed; walkable at %s; window quiet %ds' % (HOURS, sh('git','rev-parse','--short','walkable',cwd=REPO).stdout.strip(), quiet))
