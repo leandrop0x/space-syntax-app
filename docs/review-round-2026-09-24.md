@@ -609,3 +609,23 @@ design proposes — it is the network analysed, and the clip stays exact); the
 design's three small defaults; and whether build 41 ships without the P27
 implementation (architect: yes — P27 is a new crate, native work, UI and
 proofs, and its usability waits on P30's 12-minute cleaning).
+
+## OWNER'S RULINGS, 24 Sep — on the step-4 design (P27)
+
+*"Ok then yes"* — to all four of the architect's recommendations above:
+1. **A boundary study computes Rn — on either network, walkable included —
+   whenever the estimator says it fits the device**; otherwise Rn is shown as
+   unavailable, with the reason. The P26 cap (2 km, no Rn) stays for walkable
+   pin and region studies.
+2. **A walkable study's outline is drawn on the walkable network** (each
+   network on its own, as the design proposes). On foot Intramuros has no
+   outline of its own; that is accepted as the finding.
+3. **The design's three defaults stand:** download 10 km vehicular / 5 km
+   walkable first; each outline's severed-street count shown in the picker and
+   printed on the atlas; seed distance 250 m (locked per correction 1).
+4. **Build 41 ships without the P27 implementation.** P27 is built in round 42;
+   build 41 carries steps 0–3c, with P27 and P29 as designs only.
+
+**Next — step 4b, docs only:** the design amended with the four corrections and
+these rulings; the punchlist; the build-41 change summary brought up to date
+for the owner's approval.

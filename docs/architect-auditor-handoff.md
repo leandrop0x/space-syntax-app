@@ -7,7 +7,7 @@
 > region-built pin studies), 3c (**NAIN = (NC + 2)^1.2 / TD** — owner's ruling P31, the only `analyze.rs` change, two
 > hunks in `nain()` and its test). **Step 4 — the P27 boundary DESIGN DOCUMENT — ACCEPTED 24 Sep** (`docs/boundary-design-2026-09.md`; four
 > corrections and four owner decisions at the brief's end; the reviewer's no-triangulation yardstick and tracing
-> scripts are in `tools/architect/percolation/`). **Next: the owner's four answers, then step 4b** (the design amended
+> scripts are in `tools/architect/percolation/`). **The owner answered all four ("yes" — recorded at the brief's end). Next: step 4b** (the design amended
 > with the corrections and his rulings, the build-41 change summary brought up to date — docs only). Then: the owner's decisions on the P29 onboarding design
 > (`docs/onboarding-tutorial-design-2026-09-24.md` §5), the build-41 change summary (the coder has a draft on the
 > branch), merge, build 41 — nothing built or published without his approval of that summary.
