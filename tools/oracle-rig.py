@@ -12,10 +12,33 @@ Acceptance, from methods-spec 12.2:
   TD   max relative error <= 1e-4, Spearman = 1.0
   CH   max relative error <= 1e-4, Spearman = 1.0
 A tie-break divergence is fixed in the engine, never by relaxing this.
+
+NAIN (owner ruling 24 Sep 2026, P31): depthmapX does not compute NAIN, so it
+is checked as the DECLARED formula applied to depthmapX's own NC and TD. The
+formula is read from our run's manifest.json (`nain_formula.NAIN`, beside the
+CSV); our NAIN must match it to the same 1e-4, and be empty exactly where
+depthmapX's TD is 0 or -1 (no value). A run whose manifest declares no
+formula (before build 41) skips this check and says so.
 """
-import csv, math, re, sys
+import csv, json, math, os, re, sys
 
 TOL = 1e-4
+
+# The formulas a manifest may declare, keyed by its own wording.
+NAIN_FORMULAS = {
+    "(NC + 2)^1.2 / TD": lambda nc, td: (nc + 2) ** 1.2 / td if td > 0 else None,
+    "NC^1.2 / (TD + 2)": lambda nc, td: nc ** 1.2 / (td + 2),
+    "NC^1.2 / TD": lambda nc, td: nc ** 1.2 / td if td > 0 else None,
+}
+
+
+def declared_nain(ours_path):
+    """The NAIN formula our run declares, or None (a pre-build-41 run)."""
+    m = os.path.join(os.path.dirname(os.path.abspath(ours_path)), "manifest.json")
+    try:
+        return json.load(open(m))["nain_formula"]["NAIN"]
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
 
 
 def endpoints(r):
@@ -214,6 +237,31 @@ def main():
                                 key=lambda t: -abs(t[1] - t[2]) / max(abs(t[2]), 1e-9))[:5]
                 for k, x, y in worst5:
                     print(f"        {k}: ours {x:.6f}  oracle {y:.6f}")
+
+    # NAIN: the declared formula on depthmapX's own NC and TD
+    formula = declared_nain(ours_path)
+    col = f'NAIN_R{radius}'
+    if formula is None or col not in next(iter(ours.values())):
+        print(f"  NAIN  not checked: this run's manifest declares no formula")
+    elif formula not in NAIN_FORMULAS:
+        print(f"  NAIN  FAIL: unknown declared formula {formula!r}")
+        ok = False
+    else:
+        f = NAIN_FORMULAS[formula]
+        worst, blank_bad, n = 0.0, 0, 0
+        for o, d in both:
+            want = f(float(d[ocols['NC']]), float(d[ocols['TD']]))
+            got = o[col].strip()
+            if want is None or got == '':
+                blank_bad += (want is None) != (got == '')
+                continue
+            n += 1
+            worst = max(worst, abs(float(got) - want) / max(abs(want), 1e-9))
+        good = worst <= TOL and blank_bad == 0
+        ok &= good
+        print(f"  NAIN  declared {formula}: {n} values, max rel err {worst:.3e} "
+              f"(limit {TOL:.0e}), no-value mismatches {blank_bad}: "
+              f"{'PASS' if good else 'FAIL'}")
 
     print(f"\n{'ACCEPTED' if ok and not any(unmatched) else 'NOT ACCEPTED'} "
           f"(methods spec 12.2)")

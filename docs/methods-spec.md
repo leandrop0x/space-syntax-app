@@ -504,9 +504,13 @@ a separate pass. Origins are independent → parallelise across cores.
 
 ```
 NACH_r = log(CH_r + 1) / log(TD_r + 3)
-NAIN_r = NC_r^1.2 / (TD_r + 2)
+NAIN_r = (NC_r + 2)^1.2 / TD_r          (no value where TD_r <= 0)
 ```
-(Hillier, Yang & Turner 2012.) Compute after the raw measures; export both raw and normalised (§10).
+Hillier & Yang, "Normalising least angle choice in Depthmap", *Journal of
+Space Syntax* 3(2), 2012, **Appendix 2, p. 191**: equation (2) for NACH and
+equation (3) for NAIN. Compute after the raw measures; export both raw and
+normalised (§10). Owner's ruling, 24 September 2026 (P31); see "NAIN
+provenance" below.
 
 ### 8.3 Weighting
 
@@ -536,26 +540,62 @@ fragile at small radii** (ρ 0.51–0.82, worst at R400). This is peer-reviewed
 support for the app's automated-pipeline premise **and** the reason to warn
 users about NACH at R400 specifically.
 
-NAIN provenance (owner ruling 2026-08-21, issue #3): published sources disagree — depthmapX `docs/howdoi.md` gives `NC^1.2/TD`; the QGIS Space Syntax Toolkit (`DepthmapEngine.py`) and the Space Syntax online training platform give `NC^1.2/(TD+2)`. This spec adopts **`NC^1.2/(TD+2)`** (shipped community tooling + Space Syntax's own training material). CH is salalib-convention unweighted choice: both ordered directions, not halved.
+NAIN provenance (owner's ruling, 24 September 2026, P31 — **superseding
+the ruling of 21 August 2026, issue #3**). The primary source is in hand: an
+open copy of Hillier & Yang (JOSS 3(2), 2012) is on CORE
+(`core.ac.uk/download/16255392.pdf`). Its Appendix 2 (p. 191) defines
+normalised angular total depth as NAtd = ATD / (NC + 2)^1.2 and NAIN as its
+reciprocal, **NAIN = (NC + 2)^1.2 / TD** — equation (3). The +2 is on the
+**node count**: the paper's guard (p. 192) against the reciprocal of zero
+when Depthmap reports NC = −1 for a segment longer than the radius. NACH,
+equation (2), is exactly what the engine already computed and is unchanged.
 
-The primary source cannot settle it: the *Journal of Space Syntax* server is
-offline and no open copy of Hillier, Yang & Turner (2012) is obtainable, and
-two 2012 papers by those authors are cited interchangeably in the literature
-(the JOSS "Normalising least angle choice…" and the SSS8 Santiago "Advancing
-DepthMap…"). Exports therefore carry **both** columns — `NAIN_Rr`
-(`NC^1.2/(TD+2)`, this spec's convention) and `NAIN_alt_Rr` (`NC^1.2/TD`,
-depthmapX's `docs/howdoi.md`) — with the manifest naming which is primary.
+In August the paper could not be found (the JOSS server was offline), and
+the spec adopted `NC^1.2/(TD+2)` from shipped community tooling — the QGIS
+Space Syntax Toolkit (`DepthmapEngine.py`) and the Space Syntax online
+training platform — noting that depthmapX's `docs/howdoi.md` and the paper's
+main text give `NC^1.2/TD`. Neither is the appendix formula. On the owner's
+Alabang walkable study the difference moves 32% of segments to another colour
+class at R400, 9.6% at R800, 4.7% at R1200, 1.7% at R2000 and none at Rn: it
+matters exactly at the short radii walkable studies use.
+
+**The three conventions, all exported** (this is now what the code does; the
+August text promised a dual export the code never wrote):
+
+| column | formula | source |
+|---|---|---|
+| `NAIN_Rr` | `(NC + 2)^1.2 / TD` | the paper, Appendix 2, eq. (3) — the app's NAIN from build 41 |
+| `NAIN_tk_Rr` | `NC^1.2 / (TD + 2)` | QGIS Space Syntax Toolkit; the training platform; the app's NAIN up to build 40 |
+| `NAIN_mt_Rr` | `NC^1.2 / TD` | the paper's main text; depthmapX `docs/howdoi.md` |
+
+The manifest names them (`nain_formula`). **A segment with TD ≤ 0 has no
+NAIN** (and no `NAIN_mt`): an empty CSV cell, `null` in GeoJSON. These are
+segments that reach nothing at any angular depth, nearly all isolated (NC = 1;
+a few NC = 2 straight continuations), and only at short radii — none at R2000
+or Rn on the reference cities. `NAIN_tk` keeps its number. The screen, legend
+and atlas show `NAIN_Rr` only, and name its formula.
+
+**Existing studies.** A study's `meta.json` carries `nain_formula`; a study
+without it was computed with `NC^1.2/(TD+2)`. Every finished study stores NC
+and TD per segment and radius, so its NAIN is recomputed from them, with no
+engine re-run, the first time it is opened. The stored TD is rounded to six
+decimals, but the engine's TD is always a whole number of 1/256 steps (tulip
+1024: 513 angular bins, depth scale 256), so it snaps back to the exact
+value: measured on four studies, the recomputed NAIN equals a fresh engine run
+bit for bit. Add radii brings a study to the paper's formula before it merges,
+so a study never holds NAIN made by two formulas.
+
+CH is salalib-convention unweighted choice: both ordered directions, not
+halved.
+
 **depthmapX does not compute NACH/NAIN natively** — in practice they are
 added as attribute-calculator columns on top of its output. That does **not**
 put them beyond validation: they are pure transformations of `T1024 Choice`,
 `T1024 Node Count` and `T1024 Total Depth`, so if the rig confirms our NC, TD
 and CH against depthmapX, our NACH/NAIN follow deterministically and are
-verified **transitively** — and the rig should do exactly that: apply the
-declared formula to depthmapX's own columns and compare against our exported
-NACH/NAIN, which also catches transcription and rounding errors on our side.
-The only thing that cannot be settled against depthmapX is the *choice of
-convention* (`TD` vs `TD+2`), which is definitional rather than
-computational — hence the dual export above.
+verified **transitively**. The rig (`tools/oracle-rig.py`) does exactly that
+for NAIN: it applies the formula our run's manifest declares to depthmapX's
+own NC and TD and compares our exported `NAIN_Rr`, empty cells included.
 
 ### 8.4 Rn
 
@@ -584,11 +624,11 @@ study_<slug>_<date>/
   audit/     cleaning_log.csv, twin_mapping.csv
 ```
 
-- **CSV row:** `segment_id, osm_way_ids, graph_variant, length_m, x1, y1, x2, y2`, then per radius: `NC_Rr, TD_Rr, CH_Rr, NACH_Rr, NAIN_Rr` (r ∈ {400…5000, n}).
+- **CSV row:** `segment_id, osm_way_ids, graph_variant, length_m, x1, y1, x2, y2`, then per radius: `NC_Rr, TD_Rr, CH_Rr, NACH_Rr, NAIN_Rr, NAIN_tk_Rr, NAIN_mt_Rr` (r ∈ {400…5000, n}; the NAIN conventions in §8.2; an empty NAIN cell is no value).
 - **GeoPackage:** same attributes on segment linestring geometry, projected CRS.
 - **DXF + unlinks:** the exact cleaned segment map, importable into depthmapX so a reviewer can reproduce the analysis independently.
 - **manifest.json:** `format_version, app_version, engine_version, depthmapx_reference_version, pin, study_radius_m, fetch_radius_m, buffer_factor, epsg, osm_source, osm_timestamp, ruleset_version, parameters (all of Table 2), radii, tulip_bins: 1024, weighting: "none", private_roads_included, private_network_share, cleaning_summary, rn_cap_m`.
-- **summary_stats.csv:** per radius: mean/max NACH, mean/max NAIN, segment count (the figures quoted in cross-city comparisons).
+- **summary_stats.csv:** per radius: mean/max NACH, mean/max NAIN (over the segments that have one), segment count (the figures quoted in cross-city comparisons).
 - **Licensing (R10.1):** all exports contain `© OpenStreetMap contributors, ODbL 1.0` attribution (README, manifest, PDF footers, map attribution corner). Exported data bundles are ODbL-licensed derivative databases; state this in README.txt.
 
 ---
