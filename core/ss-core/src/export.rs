@@ -10,6 +10,34 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
+/// The NAIN the exports' `NAIN_Rr` columns carry (owner ruling 2026-09-24,
+/// P31): the paper's, `analyze::nain`.
+pub const NAIN_FORMULA: &str = "(NC + 2)^1.2 / TD";
+pub const NAIN_SOURCE: &str =
+    "Hillier & Yang, JOSS 3(2) 2012, Appendix 2, eq. (3); no value where TD <= 0";
+
+/// `NAIN_tk_Rr`: NC^1.2 / (TD + 2) — the QGIS Space Syntax Toolkit and the
+/// training platform's convention, and the app's NAIN up to build 40. The
+/// same expression `analyze::nain` had, so these columns equal the old NAIN
+/// bit for bit.
+pub fn nain_tk(node_count: f64, total_depth: f64) -> f64 {
+    node_count.powf(1.2) / (total_depth + 2.0)
+}
+
+/// `NAIN_mt_Rr`: NC^1.2 / TD — the paper's main text (and depthmapX
+/// docs/howdoi.md). No value where TD <= 0, as for NAIN.
+pub fn nain_mt(node_count: f64, total_depth: f64) -> f64 {
+    if total_depth <= 0.0 {
+        return f64::NAN;
+    }
+    node_count.powf(1.2) / total_depth
+}
+
+/// A NAIN for the CSV: six decimals, or an empty cell where it has no value.
+fn csv_nain(v: f64) -> String {
+    if v.is_nan() { String::new() } else { format!("{v:.6}") }
+}
+
 pub fn radius_label(r: f64) -> String {
     if r.is_infinite() { "n".into() } else { format!("{}", r as i64) }
 }
@@ -29,7 +57,8 @@ pub fn write_csv(
         "segment_id,osm_way_ids,graph_variant,in_study_area,length_m,x1,y1,x2,y2".to_string();
     for rr in &out.per_radius {
         let l = radius_label(rr.radius);
-        write!(head, ",NC_R{l},TD_R{l},CH_R{l},NACH_R{l},NAIN_R{l}").unwrap();
+        write!(head, ",NC_R{l},TD_R{l},CH_R{l},NACH_R{l},NAIN_R{l},NAIN_tk_R{l},NAIN_mt_R{l}")
+            .unwrap();
     }
     writeln!(w, "{head}")?;
     for (i, seg) in segs.iter().enumerate() {
@@ -42,7 +71,17 @@ pub fn write_csv(
         )?;
         for rr in &out.per_radius {
             let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
-            write!(w, ",{:.0},{:.6},{:.4},{:.6},{:.6}", nc, td, ch, nach(ch, td), nain(nc, td))?;
+            write!(
+                w,
+                ",{:.0},{:.6},{:.4},{:.6},{},{},{}",
+                nc,
+                td,
+                ch,
+                nach(ch, td),
+                csv_nain(nain(nc, td)),
+                csv_nain(nain_tk(nc, td)),
+                csv_nain(nain_mt(nc, td))
+            )?;
         }
         writeln!(w)?;
     }
@@ -87,7 +126,10 @@ pub fn write_geojson(
             let l = radius_label(rr.radius);
             let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
             props.insert(format!("NACH_R{l}"), json!((nach(ch, td) * 1e6).round() / 1e6));
+            // NaN (no value) becomes null
             props.insert(format!("NAIN_R{l}"), json!((nain(nc, td) * 1e6).round() / 1e6));
+            props.insert(format!("NAIN_tk_R{l}"), json!((nain_tk(nc, td) * 1e6).round() / 1e6));
+            props.insert(format!("NAIN_mt_R{l}"), json!((nain_mt(nc, td) * 1e6).round() / 1e6));
             props.insert(format!("CH_R{l}"), json!(ch));
             props.insert(format!("TD_R{l}"), json!((td * 1e6).round() / 1e6));
             props.insert(format!("NC_R{l}"), json!(nc));
@@ -235,8 +277,10 @@ pub fn write_summary(path: &Path, out: &AnalysisOutput, in_study: &[bool]) -> st
         let n = vals.len() as f64;
         let mean_nach = vals.iter().map(|v| v.0).sum::<f64>() / n;
         let max_nach = vals.iter().map(|v| v.0).fold(f64::MIN, f64::max);
-        let mean_nain = vals.iter().map(|v| v.1).sum::<f64>() / n;
-        let max_nain = vals.iter().map(|v| v.1).fold(f64::MIN, f64::max);
+        // NAIN over the segments that have one (P31: none where TD <= 0)
+        let with_nain: Vec<f64> = vals.iter().map(|v| v.1).filter(|v| !v.is_nan()).collect();
+        let mean_nain = with_nain.iter().sum::<f64>() / with_nain.len() as f64;
+        let max_nain = with_nain.iter().cloned().fold(f64::MIN, f64::max);
         writeln!(
             s,
             "R{},{},{:.4},{:.4},{:.4},{:.4}",
@@ -282,6 +326,8 @@ pub fn write_manifest(
         "buffer_factor": params.buffer_factor,
         "epsg": zone.epsg(),
         "graph_variant": params.variant.as_str(),
+        "nain_formula": {"NAIN": NAIN_FORMULA, "source": NAIN_SOURCE,
+                          "NAIN_tk": "NC^1.2 / (TD + 2)", "NAIN_mt": "NC^1.2 / TD"},
         "radii_m": radii.iter().map(|r| radius_label(*r)).collect::<Vec<_>>(),
         "ruleset_version": params.ruleset_version,
         "parameters": params,
