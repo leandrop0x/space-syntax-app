@@ -2,21 +2,24 @@
 >
 > **Round 41 (target build 41)** — brief `docs/review-round-2026-09-24.md` (the owner's nine testing notes, P23–P31,
 > every review so far at its end). Branch `round41`, worktree `~/dev/ssa-round41`. **Last reviewed and accepted:
-> `da79068` (step 3c).** Accepted so far: step 0 (the owed walkable oracle run — 8/8), 1 (wide layouts P23, quantile
+> `31021b1` (step 4, the P27 design — review at the brief's end; `da79068` was step 3c).** Accepted so far: step 0 (the owed walkable oracle run — 8/8), 1 (wide layouts P23, quantile
 > legend P25), 2 (search P24, privacy policy text), 3 + 3b (walkable 2 km cap and region studies P26; squares now reach
 > region-built pin studies), 3c (**NAIN = (NC + 2)^1.2 / TD** — owner's ruling P31, the only `analyze.rs` change, two
-> hunks in `nain()` and its test). **Next: step 4 — the P27 boundary DESIGN DOCUMENT, no code** (brief note 9; the
-> architect's percolation scripts and figures are in `tools/architect/percolation/` and `docs/figures/`; set the coder
-> window to HIGH effort for it). Then: the owner's decisions on the P29 onboarding design
+> hunks in `nain()` and its test). **Step 4 — the P27 boundary DESIGN DOCUMENT — ACCEPTED 24 Sep** (`docs/boundary-design-2026-09.md`; four
+> corrections and four owner decisions at the brief's end; the reviewer's no-triangulation yardstick and tracing
+> scripts are in `tools/architect/percolation/`). **The owner answered all four ("yes" — recorded at the brief's end). Next: step 4b** (the design amended
+> with the corrections and his rulings, the punchlist — docs only). **He then asked for the onboarding tutorial (P29)
+> in build 41** — its three §5 choices are with him; its implementation step is written after he answers, and the
+> build-41 change summary is finished after that. Then: the owner's decisions on the P29 onboarding design
 > (`docs/onboarding-tutorial-design-2026-09-24.md` §5), the build-41 change summary (the coder has a draft on the
 > branch), merge, build 41 — nothing built or published without his approval of that summary.
 >
-> **Coder window:** "SS Coder 41" (Opus 5.5, medium), transcript `d804efae-c66b-4209-a95a-3cc6698230af.jsonl`, near
-> the end of its context — the owner is opening a fresh one; its first paste is in the brief's review of step 3c's
-> successor, or write one from this box. **Watch it** with `tools/architect/watch_step.py` and
+> **Coder window:** the fresh one, transcript `2e1471a2-07e0-45c9-9e23-cb6828a5d8b8.jsonl` (took over from "SS Coder
+> 41", `d804efae…`, at step 4; idle after step 4). **Watch it** with `tools/architect/watch_step.py` and
 > `WORKTREE=~/dev/ssa-round41 BRANCH=round41 CODER_TRANSCRIPT=<new transcript>`. `analyze.rs` now legitimately differs
 > from `main` (the NAIN change): pass its diff hash as the 4th argument (`git diff main -- core/ss-core/src/analyze.rs |
-> shasum | cut -c1-12` — it was `1703d18b8469`) so only a FURTHER change fires. **Your own commits on `main` trip the
+> shasum | cut -c1-12` — it was `1703d18b8469`) so only a FURTHER change fires. For a docs-only step add
+> `FROZEN_PATH=':!docs' FROZEN_SINCE=<branch tip>` — any change outside `docs/` then fires (step 4 was watched so). **Your own commits on `main` trip the
 > watch's main-tree guard** — hold them while a watch runs, or re-arm after.
 >
 > **Open with the owner:** a switch to exclude motorways from the vehicular network (Paris Rn is dominated by the

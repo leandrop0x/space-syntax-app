@@ -74,7 +74,7 @@ while True:
             h = hashlib.sha1(d.encode()).hexdigest()[:12]
             if h != KNOWN_ANALYZE_DIFF: out('BREACH: core/ss-core/src/analyze.rs differs from main in a NEW way (diff %s, %d lines)' % (h, len(d.splitlines())))
         if FROZEN_PATH and FROZEN_SINCE:
-            fz = sh('git', 'diff', '--name-only', FROZEN_SINCE, '--', FROZEN_PATH, cwd=WT).stdout.split()
+            fz = sh('git', 'diff', '--name-only', FROZEN_SINCE, '--', *FROZEN_PATH.split(), cwd=WT).stdout.split()   # several pathspecs, space-separated
             if fz: out('BREACH: %s is closed since %s but changed in the worktree: %s' % (FROZEN_PATH, FROZEN_SINCE, ', '.join(fz[:6])))
         changed = set(sh('git', 'diff', '--name-only', 'main', '--', 'app', cwd=WT).stdout.split()) | {l[3:] for l in sh('git', 'status', '--porcelain', '--', 'app', cwd=WT).stdout.splitlines() if l.strip()}
         bad = sorted(x for x in changed if x and not APP_ALLOWED.search(x))

@@ -527,3 +527,111 @@ updates first and never mixes formulas.
 **Carried forward, not blocking:** a no-value street is still drawn in the
 lowest colour, which reads as "least integrated" rather than "not measured" —
 worth a neutral grey later.
+
+## Review — step 4 (architect, 24 Sep, `round41` at `31021b1`) — the design ACCEPTED; four corrections, four decisions for the owner
+
+`docs/boundary-design-2026-09.md` (P27), one commit, docs and five figures
+only. Nothing outside `docs/` changed since the merge (`0352c93`; the watch
+held everything else frozen), `analyze.rs` carries only the ruled `nain()`
+change. The Rust timing program was the owner's to approve and he did (asked
+18:15, *"Yes, throwaway bench"*); it lives in scratch only. The owner's app
+folder was only copied from — three files per study (network, meta, engine
+output) in two timed copies; the document says "two study files".
+
+**Reproduced here, with a yardstick of this seat's own** — every pair of
+intersections within d found by a grid and joined directly, no triangulation
+at all (`tools/architect/percolation/perc_pairs.py`). Control first, the
+owner's Intramuros study: 59, 120, 135, 311 and 23,064 intersections at 81,
+83, 88, 101 and 102 m — the brief's numbers exactly. The Manila cells
+built with `ss-cli` give the same, metre for metre. Walkable: 5 → 635 at 81 m,
+1,155 at 88 m, 8,968 at 89 m, as reported. Input checked, not assumed: the
+cells carry full OpenStreetMap tags (644 keys, `sidewalk` and `footway`
+among them), and `ss-cli`'s walkable defaults match the app's (shadow footways
+excluded, squares carried). The polygon rules, by this seat's own code
+(`poly_check.py`): Intramuros at 88 m, rule A 0.068 km² holding 51% of its own
+streets, rule D 0.338 km²; Paris at 108 m, A 9.768 km² and 58%, D 35.333 km²
+and 93%, 801 severed streets — all as reported. (Rule D holds 86% of
+Intramuros's own streets by true along-length midpoints, not 89%; immaterial.)
+The seed rule's picks at Châtelet without private roads — 127, 531, 1,837,
+5,425, 17,865 — identical. `delaunator` 33–41 ms and `spade` 53–54 ms on
+178,767 intersections (357,509 triangles), re-run. Licences read from the
+crates as downloaded: `delaunator` ISC (© 2018 Mapbox), `robust` MIT OR
+Apache-2.0. The §12 argument that any valid Delaunay triangulation gives the
+same clusters is the standard one (the shortest links that bind the points
+always lie on every Delaunay triangulation); it is right, ties included.
+
+**Why Intramuros does not isolate on foot — traced here; the document left it
+open.** It is the moat, not the wall. For cars the moat is a ring 80–100 m wide
+with no intersections in it; on foot it is laced with garden and moat paths
+(off Santa Lucia Street, Lawton Road, Magallanes Drive and Riverside Drive)
+whose intersections sit within about 60 m of the streets inside, some much
+closer, so the ring fills in long before 81 m (`trace_bridge.py`). Percolation measures how densely
+intersections sit, not whether you can walk through. **The finding survives
+the stricter method:** Arcaute et al. (2016, read from the paper) define a
+second percolation that joins two intersections only along a real street, at
+the street's length. Run on the walkable network (`net_perc.py`), at 81 m 88
+of the cluster's 178 intersections already lie outside the walls — the paths
+through the gates and in the moat gardens make the walled city one fabric with
+its surroundings for a walker. The same paper ran the method on the Ordnance
+Survey MasterMap Integrated Transport Network (roads), so the published
+precedent is the vehicular reading; the walkable one is new ground.
+
+**"Worse than a circle" at Paris, refined.** Counted per kilometre of edge, the
+natural outline is the cleaner cut in both places: Paris 108 m, **3.7 streets
+severed per km of outline against 12.0 for the same-area circle**; Intramuros
+88 m, 6.8 against 9.2. The Paris plateau cuts more streets in total only
+because it is a branching band with ten times the circle's edge (218 km,
+holes included, against 21 km). So the premise holds for the break itself;
+the shape is what costs. The picker's severed-street count stays a good idea.
+
+**Corrections, to fold into the design before step 5:**
+1. **The seed must keep the ladder nested.** "The largest cluster with an
+   intersection within 250 m" can change identity as d grows
+   (`seed_nest.py`): harmless at Châtelet (every switch is below 30
+   intersections), but on walkable Intramuros it switches at 73 m between two
+   different clusters of 227 and 257 — two offered outlines that do not
+   contain each other. Fix: take the largest nearby cluster at the first d it
+   reaches the 30-intersection step minimum, then follow that cluster; nested
+   by construction.
+2. §11: "a radius longer than the region's extent repeats Rn" must use the
+   greatest **network** (metric) distance within the clipped network, not the
+   outline's width.
+3. §8: the native filters already pass `study:`, `studyw:` and `studyr:`;
+   `studyb:` is the fourth.
+4. §4.2 and §4.4 carry the moat explanation and the per-km figures above.
+
+**For the owner:** Rn in a walkable boundary study (the design's §13.1 —
+architect concurs: yes when it fits; Rn was dropped for walkable because a box
+edge is arbitrary, and a natural edge is exactly what makes Rn mean
+something); which network draws a walkable study's outline, now that
+Intramuros is a vehicular step only (architect: its own network, as the
+design proposes — it is the network analysed, and the clip stays exact); the
+design's three small defaults; and whether build 41 ships without the P27
+implementation (architect: yes — P27 is a new crate, native work, UI and
+proofs, and its usability waits on P30's 12-minute cleaning).
+
+## OWNER'S RULINGS, 24 Sep — on the step-4 design (P27)
+
+*"Ok then yes"* — to all four of the architect's recommendations above:
+1. **A boundary study computes Rn — on either network, walkable included —
+   whenever the estimator says it fits the device**; otherwise Rn is shown as
+   unavailable, with the reason. The P26 cap (2 km, no Rn) stays for walkable
+   pin and region studies.
+2. **A walkable study's outline is drawn on the walkable network** (each
+   network on its own, as the design proposes). On foot Intramuros has no
+   outline of its own; that is accepted as the finding.
+3. **The design's three defaults stand:** download 10 km vehicular / 5 km
+   walkable first; each outline's severed-street count shown in the picker and
+   printed on the atlas; seed distance 250 m (locked per correction 1).
+4. **Build 41 ships without the P27 implementation.** P27 is built in round 42.
+
+**Same evening, the owner:** *"Can we include 41 with the onboarding tutorial for
+the next build"* — the onboarding tutorial (P29) in build 41. The architect's
+answer: it fits (app work only, no engine number touched); its three open
+choices (`docs/onboarding-tutorial-design-2026-09-24.md` §5 — who writes the
+cards, which samples, the deformed wheel; the fourth, NAIN, is settled by P31)
+are put to him before its implementation step is written.
+
+**Next — step 4b, docs only:** the design amended with the four corrections and
+these rulings; the punchlist. The build-41 change summary waits until build
+41's scope is final.
