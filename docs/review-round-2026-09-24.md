@@ -731,3 +731,46 @@ gate: analyzer clean, app suite three times. Report in
 anything you could not verify without a device (the location prompt itself).
 Then step 5b swaps in the owner-approved text; then the build-41 change
 summary.
+
+## Review — step 5 (architect, 24 Sep, `round41` at `5aa952c`) — the tutorial ACCEPTED; one small fix with step 6
+
+**Stopped where the brief said, and asked.** The Intramuros sample came out
+at 6,753,006 bytes, over the 3 MB limit, because a Manila pin study assembles
+two whole 0.05° cells (19,264 segments for 1,195 in study). The architect
+ruled the cut to the study's 1.6 km fetch box, the same as Ciutat Vella.
+
+**Gated on the exact commit in a separate checkout:** engine 194 tests native
++ Intel, analyzer clean, app suite **247 passed / 7 skipped, three runs of
+three** (was 223). `core/`, `app/ios`, `app/macos` 0 files since step 4b;
+`analyze.rs` diff hash unchanged (`1703d18b8469`); `pubspec.yaml` gains only
+its two asset folders, version not bumped.
+
+**The samples, re-made here with the committed generator:** both ways for
+Intramuros, cut (1,686,322 bytes) and whole-tile (6,753,023) — the same 1,195
+in-study streets by geometry and **0 of their 11,950 values different** (NC,
+TD, CH, NACH, NAIN at R400 and R800), by this seat's own comparison. The
+shipped zips' `engine_out.json` equal the regenerated ones byte for byte, for
+both samples; the only other differences are save times in `meta.json` and
+the order of Intramuros's 94 cleaning marks (the same marks). Both stamp
+walkable, 800 m, R400 + R800, no Rn, `nain_formula` (NC+2)^1.2/TD, the map's
+source and timestamp, and the ODbL credit.
+
+**The card text is the owner's, word for word:** all eleven bodies and
+questions, and the optional deformed wheel, equal the provisionally approved
+draft; every card `"approved": "provisional"`.
+
+**The iCloud catch is closed properly:** one rule (`studySyncs`) that every
+push passes through, and the pull side refuses `sample_` ids, dot-folders and
+a held tutorial study; the Library and the Regions pin list skip half-unpacked
+folders. The privacy policy's location paragraph now covers the tutorial,
+accurately; still unpublished.
+
+**Found on the way, a build-40 gap:** the route and depth tools were missing
+from the iPad/Mac layout; now in the wide sidebar (additive).
+
+**Back with step 6 (small):** the coder's own known gap — if the app is killed
+mid-tutorial, the tutorial's study stays in the Library held off iCloud with no
+way out. Its Library card gets *Keep this study* / *Delete it*.
+**Not verifiable without a device, for the change summary:** the location
+prompt, the hand-over from the progress screen to the tutorial, satellite tiles
+on card 6, phone timing.
