@@ -812,3 +812,35 @@ app. **Not covered, still his separate yes:** publishing the Mac DMG and
 updates, so publishing the manifest notifies users); anything Android.
 The owner will try the tutorial on a device (Credits → Tutorial) once build
 41 reaches TestFlight — the parts no test here can reach.
+
+## BUILD 41 SHIPPED to TestFlight, 25 Sep (architect's verification)
+
+`main` at `dfc7f00` (merge `05a124a` + version 1.0.0+41). The merge changed
+`analyze.rs` against pre-merge `main` by exactly the ruled `nain()` diff
+(hash `1703d18b8469`); the merged tree equals the reviewed round41 tip plus
+this seat's docs.
+
+**iOS — VALID on TestFlight** (`tools/asc-status.py 41`, this seat's own run:
+uploaded 04:06). The uploaded file is the one verified here, not a re-export
+(`upload-ios.sh` deletes the IPA and exports again, so it was not run; the
+coder uploaded with its final `altool` command after re-confirming the hash):
+`SpaceSyntaxApp.ipa`, 28,286,763 bytes, sha256 `73b937ea…31ef`; build 41,
+1.0.0, `dev.leandrop0x.foreground`; 9/9 engine exports; Apple Distribution
+with the *SpaceSyntaxApp App Store* profile (no device list,
+get-task-allow false); iCloud key-value entitlement with its value; both
+samples and `cards.json` inside, byte-identical to the reviewed assets.
+
+**Mac — built, notarized, stapled; NOT published** (the owner's separate
+yes): `SpaceSyntaxApp-41.dmg`, 30,280,992 bytes, sha256 `ea6291e8…1e43`;
+stapler and `spctl` (Notarized Developer ID) on the DMG and the app inside;
+engine `x86_64 arm64`, 9 exports per slice; sandbox, network client, location
+and iCloud entitlements; samples inside. **Launched from the read-only mount,
+announced and with the owner's yes**, for about 40 s, then quit cleanly — no
+crash report. `log show` returned nothing at all from this seat, the control
+included (no line of any process in the last minute), so the amfid log was
+**not** read; the launch itself is the evidence, since the -413 failure stops
+the app at exec.
+
+**Open with the owner:** the device check (Credits → Tutorial, on a phone and
+on the Mac, the location prompt and the hand-over); publishing the Mac DMG
+and `mac-latest.json`; the privacy policy's home; the motorway switch; P30.

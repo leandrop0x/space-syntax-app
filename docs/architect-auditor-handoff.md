@@ -13,9 +13,11 @@
 > approves each; samples Ciutat Vella + Intramuros; deformed wheel optional). **Next: step 5, the tutorial** (brief's
 > end), then 5b (the approved card text), then the build-41 change summary. The card drafts (`docs/onboarding-cards-draft.md`, every
 > claim with its page) were **approved provisionally by the owner, all cards** — step 5 builds with them.
-> **Step 5 ACCEPTED at `5aa952c`; step 6 ACCEPTED at `67e7b84`** (reviews at the brief's end). **The build-41 change
-> summary (`docs/build-41-change-summary.md` on round41) is with the owner for approval.** Then merge, build 41 — the
-> exact artefacts back to this seat before any upload, as for build 40. Step-5 watch command, for reference:
+> **BUILD 41 SHIPPED, 25 Sep: TestFlight 41 VALID** (`main` `dfc7f00`; IPA sha256 `73b937ea…31ef`, verified here and
+> uploaded as is). **Mac DMG built, notarized, NOT published** (`SpaceSyntaxApp-41.dmg`, sha256 `ea6291e8…1e43`;
+> launch-checked with the owner's yes). Record at the brief's end. For build stages use
+> `tools/architect/watch_ship.py` (`ALLOW_ALTOOL=1` for the approved upload); `log show` is blind from this seat.
+> **Open:** the owner's device check of the tutorial; publishing the Mac DMG; P27 is round 42. Step-5 watch command, for reference:
 > `CODER_TRANSCRIPT=<its .jsonl> MAIN_CODER_TRANSCRIPT=<same> WORKTREE=~/dev/ssa-round41 BRANCH=round41
 > APP_ALLOWED='^app/((lib|test|assets)/[A-Za-z0-9_./-]+|pubspec\.yaml|ios/Runner/AppDelegate\.swift|macos/Runner/MainFlutterWindow\.swift)$'
 > FROZEN_PATH='core app/ios app/macos' FROZEN_SINCE=a472a21 python3 tools/architect/watch_step.py a472a21
