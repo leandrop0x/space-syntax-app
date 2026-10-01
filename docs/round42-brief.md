@@ -104,6 +104,12 @@ symlink.
 
 ---
 
+**BUILD 42 SHIPPED, 1 Oct — verified from outside by the architect:** TestFlight 42 VALID (uploaded 09:33,
+the verified IPA as is); `mac-42` published, the public DMG byte-identical to the verified and launch-checked
+file; `mac-latest.json` → build 42 with its sha256; `mac-41`, `mac-40`, `mac-38` and the map cells unchanged.
+
+---
+
 ## OWNER, 1 Oct — build 43 carries two items: the motorway switch and P30
 
 *"ok lets proceed w motorway switch - but verbiage should be: leave out
