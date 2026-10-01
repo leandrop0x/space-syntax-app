@@ -54,6 +54,9 @@ class PinScreen extends StatefulWidget {
   final double? initialLat, initialLon;
   final List<double>? initialRadii;
   final bool? initialIncludePrivate;
+
+  /// P33: the vehicular motorway switch, when a study carries one over
+  final bool? initialExcludeMotorways;
   /// 'vehicular' (default) or 'pedestrian' — from a shared pin, a moved
   /// study, or "Run as walkable/vehicular network…".
   final String? initialGraphVariant;
@@ -75,6 +78,7 @@ class PinScreen extends StatefulWidget {
     this.initialLon,
     this.initialRadii,
     this.initialIncludePrivate,
+    this.initialExcludeMotorways,
     this.initialGraphVariant,
     this.initialExcludeShadowFootways,
     this.initialRegionId,
@@ -138,6 +142,9 @@ class _PinScreenState extends State<PinScreen> {
     }
     if (widget.initialIncludePrivate != null) {
       includePrivate = widget.initialIncludePrivate!;
+    }
+    if (widget.initialExcludeMotorways != null) {
+      excludeMotorways = widget.initialExcludeMotorways!;
     }
     if (widget.initialGraphVariant != null) {
       graphVariant = widget.initialGraphVariant!;
@@ -245,6 +252,9 @@ class _PinScreenState extends State<PinScreen> {
   double get studyM => rmax;
   double get fetchR => 2.0 * rmax;
   bool includePrivate = true;
+
+  /// P33: off by default; vehicular only
+  bool excludeMotorways = false;
   /// 'vehicular' (today's network, the default) or 'pedestrian' (everything
   /// walkable — squares, footways, paths, twinned carriageways kept).
   String graphVariant = 'vehicular';
@@ -330,6 +340,7 @@ class _PinScreenState extends State<PinScreen> {
     final c = e.checkpoint;
     if (c == null || !c.usable) return true; // nothing worth keeping
     final same = e.includePrivate == includePrivate &&
+        (e.excludeMotorways == (excludeMotorways && !isPedestrian)) &&
         e.radii.length == radii.length &&
         List.generate(radii.length, (i) => e.radii[i] == radii[i]).every((b) => b);
     if (!mounted) return false;
@@ -343,6 +354,8 @@ class _PinScreenState extends State<PinScreen> {
         'radii ${_radiiWords(e.radii)} -> ${_radiiWords(radii)}',
       if (e.includePrivate != includePrivate)
         includePrivate ? 'private roads now included' : 'private roads now left out',
+      if (e.excludeMotorways != (excludeMotorways && !isPedestrian))
+        excludeMotorways ? 'motorways now left out' : 'motorways now included',
     ];
     final choice = await showDialog<String>(
       context: context,
@@ -465,6 +478,7 @@ class _PinScreenState extends State<PinScreen> {
           studyM: studyM,
           radii: radii,
           includePrivate: includePrivate,
+          excludeMotorways: excludeMotorways && !isPedestrian,
           docs: appDocs,
           graphVariant: graphVariant,
           excludeShadowFootways: excludeShadowFootways,
@@ -890,6 +904,27 @@ class _PinScreenState extends State<PinScreen> {
             onChanged: (v) => setState(() => includePrivate = v),
           ),
         ]),
+        // P33: vehicular only — a walkable network already leaves them out
+        if (!isPedestrian) ...[
+          const SizedBox(height: 10),
+          Row(children: [
+            const Expanded(
+                child: Text(motorwaySwitchWords,
+                    key: ValueKey('pin-exclude-motorways-label'),
+                    style: TextStyle(fontSize: 14.5, color: _text))),
+            Switch(
+              key: const ValueKey('pin-exclude-motorways'),
+              value: excludeMotorways,
+              activeThumbColor: const Color(0xFF3FB566),
+              onChanged: (v) => setState(() => excludeMotorways = v),
+            ),
+          ]),
+          const SizedBox(height: 4),
+          const Text(
+              'Motorway and motorway_link, or any way tagged motorroad, expressway or toll. '
+              'Plain trunk roads stay - off by default.',
+              style: TextStyle(fontSize: 11.5, color: _dim, height: 1.3)),
+        ],
         const SizedBox(height: 6),
         Text(
             radii.isEmpty

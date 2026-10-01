@@ -288,6 +288,10 @@ class _ResultsScreenState extends State<ResultsScreen>
   /// P31: the NAIN formula this study's values carry (meta.json; absent is
   /// the formula before build 41). A study with no saved folder yet — a live
   /// run — is this engine's, the paper's.
+  /// P33: this study left motorways, expressways and tollways out.
+  late final bool _motorwaysOut =
+      readStudyMeta(_studyDir)?['exclude_motorways'] == true;
+
   late final String _nainFormula = () {
     final m = readStudyMeta(_studyDir);
     return m == null ? nainFormulaPaper : studyNainFormula(m);
@@ -1067,6 +1071,7 @@ class _ResultsScreenState extends State<ResultsScreen>
       double newStudyM = widget.studyM ?? 2000.0;
       var radii = <double>[];
       var includePrivate = false;
+      var excludeMotorways = false;
       var excludeShadowFootways = true;
       try {
         final m = jsonDecode(
@@ -1078,6 +1083,7 @@ class _ResultsScreenState extends State<ResultsScreen>
             .map((r) => (r as num).toDouble())
             .toList();
         includePrivate = m['include_private'] == true;
+        excludeMotorways = m['exclude_motorways'] == true;
         excludeShadowFootways = (m['exclude_shadow_footways'] as bool?) ?? true;
       } catch (_) {}
       if (radii.isEmpty) radii = const [400.0, 800.0, 1200.0, 2000.0];
@@ -1102,6 +1108,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                 studyM: newStudyM,
                 radii: radii,
                 includePrivate: includePrivate,
+                excludeMotorways: excludeMotorways,
                 graphVariant: other,
                 excludeShadowFootways: excludeShadowFootways,
                 docs: docs,
@@ -1229,6 +1236,7 @@ class _ResultsScreenState extends State<ResultsScreen>
           initialLon: newLon,
           initialRadii: plan.radii,
           initialIncludePrivate: plan.includePrivate,
+          initialExcludeMotorways: plan.excludeMotorways,
           initialGraphVariant: plan.graphVariant,
           initialExcludeShadowFootways: plan.excludeShadowFootways,
           initialName: plan.suggestedName.isEmpty ? null : plan.suggestedName,
@@ -2439,6 +2447,7 @@ class _ResultsScreenState extends State<ResultsScreen>
           studyM: widget.studyM,
           regionBandM: isRegion ? _regionBandM : null,
           nainFormula: _nainFormula,
+          motorwaysOut: _motorwaysOut,
           satOpacity: satOpacity,
           date: today,
           osmDate: (osm == null || osm == 'unknown') ? null : osm,
@@ -2585,6 +2594,7 @@ class _ResultsScreenState extends State<ResultsScreen>
         studyM: widget.studyM,
         regionBandM: isRegion ? _regionBandM : null,
         nainFormula: _nainFormula,
+        motorwaysOut: _motorwaysOut,
         measures: choice.measures,
         radii: choice.radii,
         foregroundSection: choice.foreground,

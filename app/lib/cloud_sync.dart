@@ -72,6 +72,10 @@ class CloudStudy {
   final double lat, lon, studyM;
   final List<double> radii;
   final bool includePrivate;
+
+  /// P33: the vehicular motorway switch; false (and absent) for every study
+  /// that never had it
+  final bool excludeMotorways;
   final String graphVariant;
   final bool excludeShadowFootways;
   final String? name;
@@ -90,6 +94,7 @@ class CloudStudy {
     required this.studyM,
     required this.radii,
     required this.includePrivate,
+    this.excludeMotorways = false,
     this.graphVariant = 'vehicular',
     this.excludeShadowFootways = true,
     required this.name,
@@ -105,6 +110,7 @@ class CloudStudy {
         'study_m': studyM,
         'radii': radii,
         'include_private': includePrivate,
+        if (excludeMotorways) 'exclude_motorways': true,
         'graph_variant': graphVariant,
         'exclude_shadow_footways': excludeShadowFootways,
         if (name != null && name!.isNotEmpty) 'name': name,
@@ -125,6 +131,7 @@ class CloudStudy {
             .map((r) => (r as num).toDouble())
             .toList(),
         includePrivate: m['include_private'] == true,
+        excludeMotorways: m['exclude_motorways'] == true,
         graphVariant: (m['graph_variant'] as String?) ?? 'vehicular',
         excludeShadowFootways: (m['exclude_shadow_footways'] as bool?) ?? true,
         name: m['name'] as String?,
@@ -213,6 +220,7 @@ CloudStudy? localStudy(String docs, String id) {
           .map((r) => (r as num).toDouble())
           .toList(),
       includePrivate: m['include_private'] == true,
+      excludeMotorways: m['exclude_motorways'] == true,
       graphVariant: (m['graph_variant'] as String?) ?? 'vehicular',
       excludeShadowFootways: (m['exclude_shadow_footways'] as bool?) ?? true,
       name: m['name'] as String?,
@@ -287,6 +295,7 @@ Future<int> syncStudies(String docs) async {
       'lon': theirs.lon,
       'study_m': theirs.studyM,
       'include_private': theirs.includePrivate,
+      'exclude_motorways': theirs.excludeMotorways,
       'graph_variant': theirs.graphVariant,
       'exclude_shadow_footways': theirs.excludeShadowFootways,
       'radii': theirs.radii,

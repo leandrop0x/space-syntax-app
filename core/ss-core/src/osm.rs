@@ -108,6 +108,12 @@ pub fn classify(way: &RawWay, params: &Params) -> Selection {
     if !included_class {
         return Selection::ExcludedOther;
     }
+    // P33: the analyst asked for the city without its motorways (vehicular
+    // only: the walkable network already leaves them out). Plain `trunk`
+    // stays — EDSA, Aoyama-dori and Singapore's trunk roads are streets.
+    if !ped && params.exclude_motorways && is_motorway_like(&way.tags) {
+        return Selection::ExcludedOther;
+    }
     if ped && matches!(tag(&way.tags, "foot"), Some("no") | Some("private")) {
         return Selection::ExcludedOther;
     }
@@ -153,6 +159,15 @@ fn classify_area(way: &RawWay, params: &Params, ped: bool, hw: &str) -> Selectio
         return Selection::ExcludedPrivate;
     }
     Selection::Area
+}
+
+/// P33: a motorway, a motorway link, or a way tagged as built to motorway
+/// standard, an expressway or a tollway.
+pub fn is_motorway_like(tags: &Tags) -> bool {
+    matches!(tag(tags, "highway"), Some("motorway") | Some("motorway_link"))
+        || tag(tags, "motorroad") == Some("yes")
+        || tag(tags, "expressway") == Some("yes")
+        || tag(tags, "toll") == Some("yes")
 }
 
 pub fn is_oneway(tags: &Tags) -> bool {
@@ -211,6 +226,44 @@ mod tests {
             nodes: vec![1, 2],
             tags: pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
         }
+    }
+
+    #[test]
+    fn motorway_switch_rules() {
+        let off = Params::default();
+        let mut on = Params::default();
+        on.exclude_motorways = true;
+        // each rule leaves a way out when the switch is on, and only then
+        for tags in [
+            &[("highway", "motorway")][..],
+            &[("highway", "motorway_link")],
+            &[("highway", "trunk"), ("motorroad", "yes")],
+            &[("highway", "primary"), ("expressway", "yes")],
+            &[("highway", "secondary"), ("toll", "yes")],
+            &[("highway", "residential"), ("toll", "yes")],
+        ] {
+            assert_eq!(classify(&way(tags), &off), Selection::Include, "{tags:?} off");
+            assert_eq!(classify(&way(tags), &on), Selection::ExcludedOther, "{tags:?} on");
+        }
+        // plain trunk (EDSA, Aoyama-dori, Singapore's trunk roads) stays, and
+        // so does a way whose tags merely say no
+        for tags in [
+            &[("highway", "trunk")][..],
+            &[("highway", "trunk_link")],
+            &[("highway", "primary"), ("toll", "no")],
+            &[("highway", "primary"), ("motorroad", "no")],
+            &[("highway", "residential")],
+        ] {
+            assert_eq!(classify(&way(tags), &on), Selection::Include, "{tags:?} on");
+        }
+        // a tollway that is also private is still excluded as ordinary
+        // selection says; the switch does not widen anything
+        assert_eq!(classify(&way(&[("highway", "footway")]), &on), Selection::ExcludedOther);
+        // walkable ignores the switch (it already leaves motorways out)
+        let mut ped = Params::for_variant(GraphVariant::Pedestrian);
+        let before = classify(&way(&[("highway", "residential"), ("toll", "yes")]), &ped);
+        ped.exclude_motorways = true;
+        assert_eq!(classify(&way(&[("highway", "residential"), ("toll", "yes")]), &ped), before);
     }
 
     #[test]

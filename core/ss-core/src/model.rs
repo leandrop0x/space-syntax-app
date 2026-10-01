@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 /// is most of what a large extract costs to load: a 20 km fetch carries
 /// hundreds of thousands of ways, each with a map and a String per key and
 /// value, almost all of it never read. Serde skips fields a struct does not
-/// declare without allocating them, so naming the thirteen keys the engine
+/// declare without allocating them, so naming the keys the engine
 /// consumes turns the whole tag cloud into a fixed handful of Options.
 ///
 /// `get` is kept so every existing call site reads unchanged; adding a key
@@ -37,6 +37,12 @@ pub struct Tags {
     /// Pedestrian fix 2: a trunk road built to motorway standard, walkers
     /// legally excluded regardless of `foot`.
     pub motorroad: Option<String>,
+    /// P33: `expressway=yes` / `toll=yes`, read only by the motorway switch.
+    /// Not serialised when absent, so nothing written from a `Tags` changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expressway: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub toll: Option<String>,
     /// S3/change H: a relation's own `type` tag (`multipolygon`) — squares
     /// stored as relations are the only thing that ever reads this; a way
     /// carrying it (rare, harmless) is simply ignored.
@@ -63,6 +69,8 @@ impl Tags {
             "footway" => self.footway.as_ref(),
             "indoor" => self.indoor.as_ref(),
             "motorroad" => self.motorroad.as_ref(),
+            "expressway" => self.expressway.as_ref(),
+            "toll" => self.toll.as_ref(),
             "type" => self.r#type.as_ref(),
             _ => None,
         }
@@ -90,6 +98,8 @@ impl Tags {
             "footway" => self.footway = Some(v),
             "indoor" => self.indoor = Some(v),
             "motorroad" => self.motorroad = Some(v),
+            "expressway" => self.expressway = Some(v),
+            "toll" => self.toll = Some(v),
             "type" => self.r#type = Some(v),
             // everything else is deliberately dropped: see the type's note
             _ => {}
@@ -263,6 +273,10 @@ impl GraphVariant {
     }
 }
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// Engine parameters — spec Table 2. Never hardcode these elsewhere (spec §0.1).
 #[derive(Clone, Debug, Serialize)]
 pub struct Params {
@@ -300,6 +314,13 @@ pub struct Params {
     pub node_consolidate_r_m: f64,
     pub rn_cap_m: f64,
     pub include_private_roads: bool,
+    /// P33 (vehicular only): leave out motorways, expressways and tollways —
+    /// `highway` motorway / motorway_link, or `motorroad=yes`,
+    /// `expressway=yes`, `toll=yes`. Plain `trunk` stays. Off by default, and
+    /// not written to the manifest when off, so an unchanged run's manifest
+    /// is byte-identical to what it always was.
+    #[serde(skip_serializing_if = "is_false")]
+    pub exclude_motorways: bool,
     /// V1 (pedestrian only): a connected piece below this total length is a
     /// crumb and is dropped; at or above it, it survives and is analysed
     /// within itself (Giudecca, Murano — a quarter of Venice). Vehicular
@@ -351,6 +372,7 @@ impl Default for Params {
             node_consolidate_r_m: 12.0,
             rn_cap_m: 20_000.0,
             include_private_roads: false,
+            exclude_motorways: false,
             min_piece_len_m: 500.0,
             shadow_footway_r_m: 15.0,
             shadow_footway_frac: 0.70,

@@ -95,6 +95,12 @@ String atlasNainNote(String measure, {String nainFormula = '(NC+2)^1.2/TD'}) {
       : 'NAIN = NC^1.2 / (TD + 2), the formula before build 41. ';
 }
 
+/// P33: a study whose motorways were left out says so in the footer of every
+/// map page, so a printed sheet cannot be mistaken for the whole network.
+String atlasMotorwayNote(bool motorwaysOut) => motorwaysOut
+    ? 'Motorways, expressways and tollways left out of this network. '
+    : '';
+
 /// The cover's sentence about the faded streets, for either kind of study.
 /// A pin study's is the sentence the atlas has always printed.
 String atlasCoverFadeNote({double? regionBandM}) => regionBandM == null
@@ -170,6 +176,8 @@ Future<String> buildAtlasPdf({
   double? regionBandM,
   // P31: the NAIN formula the study's values carry; named on NAIN pages
   String nainFormula = '(NC+2)^1.2/TD',
+  // P33: the study left motorways, expressways and tollways out
+  bool motorwaysOut = false,
   List<String>? measures,
   List<String>? radii,
   bool foregroundSection = true,
@@ -189,6 +197,7 @@ Future<String> buildAtlasPdf({
           studyM: studyM,
           regionBandM: regionBandM,
           nainFormula: nainFormula,
+          motorwaysOut: motorwaysOut,
           measures: measures,
           radii: radii,
           foregroundSection: foregroundSection,
@@ -224,6 +233,7 @@ Future<String> _buildSync({
   double? studyM,
   double? regionBandM,
   String nainFormula = '(NC+2)^1.2/TD',
+  bool motorwaysOut = false,
   List<String>? measures,
   List<String>? radii,
   bool foregroundSection = true,
@@ -492,7 +502,8 @@ Future<String> _buildSync({
               pw.SizedBox(height: 4),
               _footer(
                   '$sampledNote${atlasMapNoteFor(regionBandM: regionBandM)}'
-                  '${atlasNainNote(measure, nainFormula: nainFormula)}$attribution',
+                  '${atlasNainNote(measure, nainFormula: nainFormula)}'
+                  '${atlasMotorwayNote(motorwaysOut)}$attribution',
                   myPage, totalPages),
             ],
           );
