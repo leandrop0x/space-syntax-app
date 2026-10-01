@@ -71,3 +71,17 @@ the sheet's line present when the area shrinks and absent when it does not.
 **Not:** no engine change (`core/` 0 files), no native change, no new screen.
 App work only; gate: analyzer clean, app suite three times. Report in
 `docs/round42-step0.md`, commit, push `round42`, stop.
+
+## Review — step 0 (architect, 1 Oct, `round42` at `6918ff0`) — ACCEPTED
+
+Gated on the exact commit in a separate checkout: engine 194 tests native +
+Intel, analyzer clean, app suite **264 passed / 7 skipped, three runs of
+three** (249 before; 15 new). `core/`, native files, `app/assets` and
+`pubspec.yaml` 0 files. The rule, read in the code: `walkableStudyArea` =
+min(carried area, largest radius after the cap), applied to walkable pin
+studies in *Run as walkable* and *Recompute* (a region study keeps its box)
+and in *Move pin*, which now also caps walkable radii at 2 km without Rn and
+names the drops. Vehicular paths unchanged. Also fixed on the way: after
+*Run as walkable* from the Library, the new study's route tools took the
+vehicular study's radii. Unseen until a device: how the new line reads on a
+phone.
