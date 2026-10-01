@@ -163,13 +163,15 @@ fn classify_area(way: &RawWay, params: &Params, ped: bool, hw: &str) -> Selectio
 
 /// P33: a motorway, a motorway link, or a way tagged as built to motorway
 /// standard, an expressway or a tollway — and (owner's ruling, 1 Oct) a
-/// `trunk` / `trunk_link` that walkers are forbidden on (`foot=no`): the same
-/// test the walkable network already uses to tell a limited-access road from
-/// a city avenue (osm.rs fix 2). A trunk walkers can use (EDSA) stays.
+/// `trunk` / `trunk_link` closed to BOTH walkers and cyclists (`foot=no` and
+/// `bicycle=no`): a limited-access road, where a city avenue that merely
+/// forbids walkers on one carriageway (EDSA, Roxas Boulevard) is not. A trunk
+/// walkers or cyclists can use stays.
 pub fn is_motorway_like(tags: &Tags) -> bool {
     matches!(tag(tags, "highway"), Some("motorway") | Some("motorway_link"))
         || (matches!(tag(tags, "highway"), Some("trunk") | Some("trunk_link"))
-            && tag(tags, "foot") == Some("no"))
+            && tag(tags, "foot") == Some("no")
+            && tag(tags, "bicycle") == Some("no"))
         || tag(tags, "motorroad") == Some("yes")
         || tag(tags, "expressway") == Some("yes")
         || tag(tags, "toll") == Some("yes")
@@ -247,8 +249,8 @@ mod tests {
             &[("highway", "secondary"), ("toll", "yes")],
             &[("highway", "residential"), ("toll", "yes")],
             // a trunk walkers are forbidden on is a limited-access road
-            &[("highway", "trunk"), ("foot", "no")],
-            &[("highway", "trunk_link"), ("foot", "no")],
+            &[("highway", "trunk"), ("foot", "no"), ("bicycle", "no")],
+            &[("highway", "trunk_link"), ("foot", "no"), ("bicycle", "no")],
         ] {
             assert_eq!(classify(&way(tags), &off), Selection::Include, "{tags:?} off");
             assert_eq!(classify(&way(tags), &on), Selection::ExcludedOther, "{tags:?} on");
@@ -260,9 +262,12 @@ mod tests {
             &[("highway", "trunk_link")],
             // a trunk walkers may use (EDSA) stays, and so does a non-trunk
             // road that merely forbids foot
-            &[("highway", "trunk"), ("foot", "yes")],
+            &[("highway", "trunk"), ("foot", "no")],
+            &[("highway", "trunk"), ("bicycle", "no")],
+            &[("highway", "trunk_link"), ("foot", "no"), ("bicycle", "yes")],
+            &[("highway", "trunk"), ("foot", "yes"), ("bicycle", "no")],
             &[("highway", "trunk"), ("foot", "designated")],
-            &[("highway", "primary"), ("foot", "no")],
+            &[("highway", "primary"), ("foot", "no"), ("bicycle", "no")],
             &[("highway", "primary"), ("toll", "no")],
             &[("highway", "primary"), ("motorroad", "no")],
             &[("highway", "residential")],

@@ -149,7 +149,10 @@ void main() {
       ('expressway=yes', {'expressway': 'yes'}),
       ('highway=motorway', {'highway': 'motorway'}),
       // a trunk walkers are forbidden on counts as an expressway
-      ('trunk with foot=no', {'highway': 'trunk', 'foot': 'no'}),
+      (
+        'trunk closed to walkers and cyclists',
+        {'highway': 'trunk', 'foot': 'no', 'bicycle': 'no'},
+      ),
     ]) {
       test(
         '$label leaves those ways out when on, and changes nothing when off',
@@ -186,6 +189,23 @@ void main() {
         timeout: const Timeout(Duration(minutes: 3)),
       );
     }
+
+    test(
+      'a trunk closed to walkers only (foot=no, bicycle open) is kept',
+      () async {
+        if (!File(_fixture).existsSync()) {
+          return markTestSkipped('no fixture');
+        }
+        final extract = _tagged(tmp, 12, {'highway': 'trunk', 'foot': 'no'});
+        final a = '${tmp.path}/a', b = '${tmp.path}/b';
+        Directory(a).createSync(recursive: true);
+        Directory(b).createSync(recursive: true);
+        final (_, nOff) = await _run(a, extract);
+        final (_, nOn) = await _run(b, extract, excludeMotorways: true);
+        expect(nOn, nOff);
+      },
+      timeout: const Timeout(Duration(minutes: 3)),
+    );
 
     test('plain trunk is kept', () async {
       if (!File(_fixture).existsSync()) return markTestSkipped('no fixture');

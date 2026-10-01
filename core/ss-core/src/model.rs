@@ -37,12 +37,15 @@ pub struct Tags {
     /// Pedestrian fix 2: a trunk road built to motorway standard, walkers
     /// legally excluded regardless of `foot`.
     pub motorroad: Option<String>,
-    /// P33: `expressway=yes` / `toll=yes`, read only by the motorway switch.
+    /// P33: `expressway=yes` / `toll=yes` / `bicycle=no`, read only by the
+    /// motorway switch.
     /// Not serialised when absent, so nothing written from a `Tags` changes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expressway: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub toll: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bicycle: Option<String>,
     /// S3/change H: a relation's own `type` tag (`multipolygon`) — squares
     /// stored as relations are the only thing that ever reads this; a way
     /// carrying it (rare, harmless) is simply ignored.
@@ -71,6 +74,7 @@ impl Tags {
             "motorroad" => self.motorroad.as_ref(),
             "expressway" => self.expressway.as_ref(),
             "toll" => self.toll.as_ref(),
+            "bicycle" => self.bicycle.as_ref(),
             "type" => self.r#type.as_ref(),
             _ => None,
         }
@@ -100,6 +104,7 @@ impl Tags {
             "motorroad" => self.motorroad = Some(v),
             "expressway" => self.expressway = Some(v),
             "toll" => self.toll = Some(v),
+            "bicycle" => self.bicycle = Some(v),
             "type" => self.r#type = Some(v),
             // everything else is deliberately dropped: see the type's note
             _ => {}
