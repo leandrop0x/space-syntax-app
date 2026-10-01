@@ -11,7 +11,7 @@ import json, os, re, subprocess, sys, time
 REPO = os.path.expanduser('~/Dropbox/LRP48GBMiniWorking/space-syntax-app')
 WT   = os.path.expanduser(os.environ.get('WORKTREE', '~/dev/ssa-walkable'))   # the watched coder's worktree
 BR   = os.environ.get('BRANCH', 'walkable')                                        # and its branch
-PROJ = os.path.expanduser('~/.claude/projects/-Users-lrplocalai-Dropbox-LRP48GBMiniWorking')
+PROJ = os.path.expanduser(os.environ.get('PROJ_DIR', '~/.claude/projects/-Users-lrplocalai-Dropbox-LRP48GBMiniWorking'))   # the coder's transcripts; the Dropbox moved to the external drive on 30 Sep, so newer sessions live under -Volumes-LRP-48GB-M4Pro-Dock-Dropbox-LRP48GBMiniWorking
 NEW  = os.path.join(PROJ, os.environ.get('CODER_TRANSCRIPT', '2ef19f61-cb4e-4be6-a3fc-c196fcbe6d89.jsonl'))   # the watched coder window's transcript
 B39  = os.path.join(PROJ, os.environ.get('MAIN_CODER_TRANSCRIPT', 'dfdee371-05bb-4a63-9183-5ef8647f2d70.jsonl'))   # the window that legitimately owns main's tree
 BASE_TIP = sys.argv[1]                 # walkable tip at the last review
