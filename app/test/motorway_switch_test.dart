@@ -104,7 +104,9 @@ void main() {
     _mockChannels();
   });
   tearDown(() async {
-    await StudyRun.releaseIdle();
+    // only when a run exists: releasing starts an isolate, which a widget
+    // test's tear-down cannot wait on
+    if (StudyRun.active != null) await StudyRun.releaseIdle();
     tmp.deleteSync(recursive: true);
   });
 
@@ -146,6 +148,8 @@ void main() {
       ('motorroad=yes', {'motorroad': 'yes'}),
       ('expressway=yes', {'expressway': 'yes'}),
       ('highway=motorway', {'highway': 'motorway'}),
+      // a trunk walkers are forbidden on counts as an expressway
+      ('trunk with foot=no', {'highway': 'trunk', 'foot': 'no'}),
     ]) {
       test(
         '$label leaves those ways out when on, and changes nothing when off',

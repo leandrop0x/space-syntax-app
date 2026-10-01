@@ -162,9 +162,14 @@ fn classify_area(way: &RawWay, params: &Params, ped: bool, hw: &str) -> Selectio
 }
 
 /// P33: a motorway, a motorway link, or a way tagged as built to motorway
-/// standard, an expressway or a tollway.
+/// standard, an expressway or a tollway — and (owner's ruling, 1 Oct) a
+/// `trunk` / `trunk_link` that walkers are forbidden on (`foot=no`): the same
+/// test the walkable network already uses to tell a limited-access road from
+/// a city avenue (osm.rs fix 2). A trunk walkers can use (EDSA) stays.
 pub fn is_motorway_like(tags: &Tags) -> bool {
     matches!(tag(tags, "highway"), Some("motorway") | Some("motorway_link"))
+        || (matches!(tag(tags, "highway"), Some("trunk") | Some("trunk_link"))
+            && tag(tags, "foot") == Some("no"))
         || tag(tags, "motorroad") == Some("yes")
         || tag(tags, "expressway") == Some("yes")
         || tag(tags, "toll") == Some("yes")
@@ -241,6 +246,9 @@ mod tests {
             &[("highway", "primary"), ("expressway", "yes")],
             &[("highway", "secondary"), ("toll", "yes")],
             &[("highway", "residential"), ("toll", "yes")],
+            // a trunk walkers are forbidden on is a limited-access road
+            &[("highway", "trunk"), ("foot", "no")],
+            &[("highway", "trunk_link"), ("foot", "no")],
         ] {
             assert_eq!(classify(&way(tags), &off), Selection::Include, "{tags:?} off");
             assert_eq!(classify(&way(tags), &on), Selection::ExcludedOther, "{tags:?} on");
@@ -250,6 +258,11 @@ mod tests {
         for tags in [
             &[("highway", "trunk")][..],
             &[("highway", "trunk_link")],
+            // a trunk walkers may use (EDSA) stays, and so does a non-trunk
+            // road that merely forbids foot
+            &[("highway", "trunk"), ("foot", "yes")],
+            &[("highway", "trunk"), ("foot", "designated")],
+            &[("highway", "primary"), ("foot", "no")],
             &[("highway", "primary"), ("toll", "no")],
             &[("highway", "primary"), ("motorroad", "no")],
             &[("highway", "residential")],
