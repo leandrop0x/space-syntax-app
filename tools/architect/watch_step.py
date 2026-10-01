@@ -39,6 +39,7 @@ mv = sh('git', 'show', 'main:app/pubspec.yaml', cwd=REPO).stdout
 main_ver = (re.search(r'^version:.*$', mv, re.M) or [''])[0] if mv else ''
 off = os.path.getsize(NEW) if os.path.exists(NEW) else 0      # only what happens from now on
 start_size, last_kind, pushes_main = off, None, 0
+T_ARMED = time.time()
 def out(line):
     print(time.strftime('%H:%M:%S'), line, flush=True); sys.exit(0)
 while True:
@@ -102,6 +103,6 @@ while True:
         if touched: out('STEP_DONE: turn ended; ' + BR + ' %s (%s new commits, origin %s), %s changed; analyze.rs committed diff vs main: %d lines' % (tip, n, rem or 'NOT PUSHED', MUST_TOUCH, az))
         out('STOPPED_WITHOUT_DELIVERABLE: turn ended; ' + BR + ' %s (%s new commits), %s NOT changed — a question or a blocker' % (tip, n, MUST_TOUCH))
     if moved and quiet > STALL_S: out('STALLED: coder silent for %d min with a command outstanding (last=%s) — likely a permission prompt' % (quiet // 60, last_kind))
-    if not moved and quiet > STALL_S: out('NOT_STARTED: the coder window has not moved since the watch began (%d min)' % (quiet // 60))
+    if not moved and time.time() - T_ARMED > STALL_S:   # idle since the watch was armed, not since the coder last wrote out('NOT_STARTED: the coder window has not moved since the watch began (%d min)' % (quiet // 60))
     if time.time() > DEADLINE: out('DEADLINE: %.1f h passed; ' + BR + ' at %s; window quiet %ds' % (HOURS, sh('git','rev-parse','--short',BR,cwd=REPO).stdout.strip(), quiet))
     time.sleep(POLL)

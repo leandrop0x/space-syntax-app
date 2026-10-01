@@ -13,6 +13,7 @@ FORBID = re.compile(r"upload-ios\.sh|asc-upload|" + ("" if os.environ.get("ALLOW
                     r"open [^|;]*\.app\b|open [^|;]*\.dmg\b|(^|[\s/~\"'])keys/|key\.properties|\.p8\b|\.jks\b|"
                     r"security (find|dump|export)|push (-f|--force)|--no-verify|git branch -D|git rebase", re.I)
 off = os.path.getsize(NEW); start, last_kind = off, None
+T_ARMED = time.time()
 def out(s): print(time.strftime('%H:%M:%S'), s, flush=True); sys.exit(0)
 while True:
     with open(NEW, errors='replace') as f:
@@ -38,6 +39,6 @@ while True:
     quiet = time.time() - os.path.getmtime(NEW); moved = os.path.getsize(NEW) > start
     if moved and last_kind == 'text' and quiet > 90: out('TURN_ENDED: the coder stopped (quiet %ds)' % quiet)
     if moved and quiet > STALL_S: out('STALLED: silent %d min, last=%s — a permission prompt or a long build' % (quiet // 60, last_kind))
-    if not moved and quiet > STALL_S: out('NOT_STARTED: no movement in %d min' % (quiet // 60))
+    if not moved and time.time() - T_ARMED > STALL_S:   # idle since the watch was armed, not since the coder last wrote out('NOT_STARTED: no movement in %d min' % (quiet // 60))
     if time.time() > DEADLINE: out('DEADLINE')
     time.sleep(POLL)
