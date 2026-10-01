@@ -13,6 +13,11 @@ published. Never drive the app GUI; never read the owner's app folder in a
 test or a gate. Work in the worktree and branch named in your paste, never on
 `main`. When instructions conflict, stop and ask.
 
+**Owner, 2 Oct — never compete with PlaceWright:** every heavy command — `ss-cli`, `cargo test`/`build`,
+`flutter test`, the proof scripts, `build-ios.sh`, `notarize-macos.sh` — runs prefixed with `taskpolicy -b`
+(background priority: on this Mac it stays on the 4 efficiency cores and leaves the 10 performance cores free;
+child processes inherit it). Slower, by design. Measured: a Paris Rn run fell from about 11 cores to about 2.
+
 ---
 
 ## Step 0 — a walkable copy at the walkable scale (P32)

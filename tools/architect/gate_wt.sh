@@ -1,4 +1,7 @@
 #!/bin/zsh
+# Always at background priority (owner, 2 Oct): on Apple silicon this keeps the run on the efficiency
+# cores, so it never competes with PlaceWright. Children inherit it.
+[ -z "$SS_BG" ] && exec env SS_BG=1 taskpolicy -b zsh "$0" "$@"
 # Auditor's gate, run inside a given tree (default: the walkable worktree).
 T=${1:-$HOME/dev/ssa-walkable}
 cd "$T/core" || exit 1
