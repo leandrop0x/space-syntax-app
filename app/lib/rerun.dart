@@ -61,6 +61,9 @@ List<Map<String, double>> _gatesFromMeta(Map<String, dynamic> meta) => [
         },
     ];
 
+double _studyMFromMeta(Map<String, dynamic> meta) =>
+    (meta['study_m'] as num?)?.toDouble() ?? 2000.0;
+
 List<double> _radiiFromMeta(Map<String, dynamic> meta) =>
     ((meta['radii'] as List?) ?? const [])
         .map((r) => (r as num).toDouble())
@@ -107,11 +110,12 @@ StudyParams _paramsFromMeta(
   required int per,
   required int threads,
   bool? includeRn,
+  double? studyM,
 }) =>
     StudyParams(
       lat: (meta['lat'] as num).toDouble(),
       lon: (meta['lon'] as num).toDouble(),
-      studyM: (meta['study_m'] as num?)?.toDouble() ?? 2000.0,
+      studyM: studyM ?? (meta['study_m'] as num?)?.toDouble() ?? 2000.0,
       radii: radii,
       includePrivate: meta['include_private'] == true,
       docs: docs,
@@ -206,8 +210,16 @@ Future<StudyResults> recomputeAll(
   final (per, threads) =
       await _planFor(radii,
           docs: docs, box: box, pedestrian: walkable, includeRn: !walkable);
+  // P32: a walkable pin study's area is its largest radius (a region
+  // study's is its box, and stays)
   final p = _paramsFromMeta(meta, docs,
-      radii: radii, graphVariant: graphVariant, per: per, threads: threads);
+      radii: radii,
+      graphVariant: graphVariant,
+      per: per,
+      threads: threads,
+      studyM: walkable && box == null
+          ? walkableStudyArea(_studyMFromMeta(meta), radii)
+          : null);
   final extractPath = await acquireStudyExtract(p);
   final out = await runFullPipeline(p, extractPath, gates, onProgress: onProgress);
   final header = jsonDecode(out) as Map<String, dynamic>;
@@ -242,8 +254,14 @@ Future<StudyResults> runAsVariant(
   final suffix = walkable ? ' (walkable)' : ' (vehicular)';
   final newName = (oldName == null || oldName.isEmpty) ? '' : '$oldName$suffix';
   final (per, threads) = await _planFor(radii, includeRn: !walkable);
+  // P32: the walkable copy is sized to the walkable scale, not to the
+  // vehicular study's area; a vehicular copy keeps what it has
   final p = _paramsFromMeta(meta, docs,
-      radii: radii, graphVariant: graphVariant, per: per, threads: threads);
+      radii: radii,
+      graphVariant: graphVariant,
+      per: per,
+      threads: threads,
+      studyM: walkable ? walkableStudyArea(_studyMFromMeta(meta), radii) : null);
   final extractPath = await acquireStudyExtract(p);
   final out = await runFullPipeline(p, extractPath, gates, onProgress: onProgress);
   final header = jsonDecode(out) as Map<String, dynamic>;

@@ -1137,6 +1137,8 @@ class _ResultsScreenState extends State<ResultsScreen>
     hasRn: res.radii.contains('n'),
     graphVariant: graphVariant,
     sibling: sibling,
+    // P32: the area this study covers now; a region study has none to carry
+    studyM: widget.studyM,
   );
 
   /// The same Move pin flow studies_screen.dart's and pipeline_screen.dart's

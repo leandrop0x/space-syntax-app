@@ -15,6 +15,7 @@ import 'dart:math' as math;
 
 import 'acquire.dart';
 import 'pipeline.dart';
+import 'rerun.dart' show walkableCapDrops;
 import 'study_store.dart';
 
 /// One gate or edit's carry/drop verdict is a pure distance-from-the-new-pin
@@ -42,6 +43,15 @@ class MovedStudyPlan {
   final int droppedGates;
   final List<NetEdit> carriedEdits;
   final int droppedEdits;
+
+  /// P32: what the walkable cap left out of the carried settings — radii over
+  /// 2 km ("R5000") and Rn — named for the confirmation. Empty for a
+  /// vehicular study, and for a walkable one that had nothing over the cap.
+  final List<String> droppedByWalkableCap;
+
+  /// P32: the line saying a walkable copy covers less than the study it was
+  /// carried from; null when the area does not shrink.
+  final String? areaLine;
   const MovedStudyPlan({
     required this.docs,
     required this.oldDir,
@@ -60,6 +70,8 @@ class MovedStudyPlan {
     required this.droppedGates,
     required this.carriedEdits,
     required this.droppedEdits,
+    this.droppedByWalkableCap = const [],
+    this.areaLine,
   });
 
   /// One sentence for the pin screen: why this is a full re-run, and what
@@ -75,8 +87,15 @@ class MovedStudyPlan {
     final drop = dropped == 0
         ? ''
         : ' $dropped fell outside the new map and were dropped.';
+    final cap = droppedByWalkableCap.isEmpty
+        ? ''
+        : ' Walkable studies use radii up to 2 km, without Rn, so '
+            '${droppedByWalkableCap.join(' and ')} '
+            '${droppedByWalkableCap.length == 1 && droppedByWalkableCap.single != 'Rn' ? 'is' : 'are'} '
+            'left out.';
+    final area = areaLine == null ? '' : ' $areaLine';
     return 'Choice depends on every street in the map, so a moved pin is a '
-        'full re-run. $carry$drop';
+        'full re-run. $carry$drop$cap$area';
   }
 }
 
@@ -84,12 +103,27 @@ class MovedStudyPlan {
 /// carry and drop. Pure — writes nothing.
 MovedStudyPlan planMovedStudy(String docs, String oldDir, double newLat, double newLon) {
   final meta = jsonDecode(File('$oldDir/meta.json').readAsStringSync()) as Map<String, dynamic>;
-  final studyM = (meta['study_m'] as num?)?.toDouble() ?? 2000.0;
-  final radii = ((meta['radii'] as List?) ?? const [])
+  var studyM = (meta['study_m'] as num?)?.toDouble() ?? 2000.0;
+  final carriedStudyM = studyM;
+  var radii = ((meta['radii'] as List?) ?? const [])
       .map((r) => (r as num).toDouble())
       .toList();
   final includePrivate = meta['include_private'] == true;
   final graphVariant = (meta['graph_variant'] as String?) ?? 'vehicular';
+  // P26 + P32: a moved walkable pin study keeps the walkable rules — radii
+  // up to 2 km, no Rn, and an area of its largest radius. (Move pin is for
+  // pin studies; a region study has no pin to move.)
+  var dropped = const <String>[];
+  String? areaLine;
+  if (graphVariant == 'pedestrian' && meta['study_box'] == null) {
+    dropped = walkableCapDrops(
+        radii: radii,
+        hasRn: (meta['include_rn'] as bool?) ?? true,
+        graphVariant: graphVariant);
+    areaLine = walkableAreaLine(carriedStudyM, radii, 'it covers now');
+    studyM = walkableStudyArea(carriedStudyM, radii);
+    radii = capWalkableRadii(radii);
+  }
   final excludeShadowFootways = (meta['exclude_shadow_footways'] as bool?) ?? true;
   final oldName = (meta['name'] as String?)?.trim();
   final oldId = oldDir.split('/').where((s) => s.isNotEmpty).last;
@@ -141,6 +175,8 @@ MovedStudyPlan planMovedStudy(String docs, String oldDir, double newLat, double 
     droppedGates: droppedGates,
     carriedEdits: carriedEdits,
     droppedEdits: droppedEdits,
+    droppedByWalkableCap: dropped,
+    areaLine: areaLine,
   );
 }
 
@@ -166,6 +202,8 @@ void applyMovedStudyPlan(MovedStudyPlan plan) {
     'include_private': plan.includePrivate,
     'graph_variant': plan.graphVariant,
     'exclude_shadow_footways': plan.excludeShadowFootways,
+    // P26 + P32: a walkable study has no Rn
+    if (plan.graphVariant == 'pedestrian') 'include_rn': false,
     'radii': plan.radii,
     'derived_from': plan.derivedFrom,
     'from_cloud': true,
