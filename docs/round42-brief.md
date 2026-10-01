@@ -85,3 +85,81 @@ names the drops. Vehicular paths unchanged. Also fixed on the way: after
 *Run as walkable* from the Library, the new study's route tools took the
 vehicular study's radii. Unseen until a device: how the new line reads on a
 phone.
+
+## Build 42 — verified by the architect, 1 Oct
+
+`main` `f28b4c5` (merge `ef358c3`, version 1.0.0+42; `core/` unchanged).
+**IPA** 28,294,887 bytes, sha256 `64ad8f25…c5fd`: build 42, 9 engine exports,
+Apple Distribution with the App Store profile (get-task-allow false), app
+code compiled 1 Oct 09:19, samples and cards identical to the reviewed ones,
+P32's wording present in the compiled app. **DMG** `SpaceSyntaxApp-42.dmg`
+30,290,013 bytes, sha256 `3fe6a143…7075`: build 42, notarized and stapled
+(DMG and app), engine `x86_64 arm64` with 9 exports each, entitlements as
+build 41, P32's wording present; **launched from the read-only mount for
+20 s, announced, quit cleanly, no crash report.** The owner approved the
+TestFlight upload and the Mac publication ("yes mac build also"). Noted by
+the coder: Xcode's Mac link fails from the space-containing
+`/Volumes/LRP 48GB M4Pro Dock/…` path — build from the `~/Dropbox/…`
+symlink.
+
+---
+
+## OWNER, 1 Oct — build 43 carries two items: the motorway switch and P30
+
+*"ok lets proceed w motorway switch - but verbiage should be: leave out
+motorways, expressways, tollways"*; *"ok with p30"*; *"lets do both and
+include under Build 43"*.
+
+## Step 1 — *Leave out motorways, expressways, tollways* (P33)
+
+**Why** (round 41, note 5): on the owner's Châtelet study, NAIN at Rn peaks
+4–6 km out; the top 1% of streets by NAIN Rn are 70% motorway, trunk and
+their slip roads (the Périphérique, A86, A3, the northern and eastern
+autoroutes) against under 1% of the network. A ring joined to every radial is
+the shallowest thing in the system. The switch shows the city without them.
+
+**Do:** a vehicular-only option, **off by default**, beside *Include private
+roads*, worded exactly **"Leave out motorways, expressways, tollways"**. In
+the engine's vehicular selection (`osm.rs` `classify`), when it is on, a way
+is left out if `highway` is `motorway` or `motorway_link`, or it is tagged
+`motorroad=yes`, `expressway=yes` or `toll=yes`. **Plain `trunk` stays** —
+EDSA, Aoyama-dori and Singapore's trunk roads are city streets (the walkable
+brief's fix 2 found the same). The engine's tag model (`model.rs`) may need
+`toll` and `expressway` fields; the app's Overpass query and the region cells
+already carry every tag (`out body`; the Manila cells hold 644 keys).
+Carried like *Include private roads*: the pin screen, the re-run sheet,
+`meta.json` (`exclude_motorways`), the sync recipe, the Library card, the
+atlas footer and `REPRODUCE.txt`; `ss-cli` gains `--no-motorways`. Hidden for
+walkable studies (they already leave motorways out).
+
+**Report, measured on the owner's data:** what the switch removes on Metro
+Manila (the published cells) and on the Châtelet map — by class and by name,
+so the owner can see which roads went (expected: Skyway, NLEX, SLEX, CAVITEX,
+NAIAX out; EDSA, C-5 in) — and the Châtelet NAIN Rn top 1% before and after.
+
+**Proof:** with the switch **off**, vehicular output byte-identical to
+`main`'s `ss-cli` (Singapore, Barcelona with relations, sorted cleaning logs
+— `tools/architect/vehicular_proof.sh`, `REF=` a fresh `main` build);
+walkable unchanged. Tests: each tag rule; plain trunk kept; off = identical.
+
+## Step 2 — faster cleaning on whole regions (P30)
+
+**Measured in round 41:** the Paris region, walkable, 219,101 segments, takes
+**about 12 minutes** on the Mac mini, nearly all of it single-threaded
+cleaning (`heal_endpoints`, `rebuild_adj`) before an analysis of about a
+minute; `main` takes the same on the same map.
+
+**Do:** profile that run, find where the time goes, and make cleaning faster
+**without changing a single output byte** — the cleaned network is an input to
+every number. Report the time per cleaning stage before and after, on the
+Paris region walkable and on a vehicular region; aim for under 2 minutes on
+Paris and report the result against that aim, met or not.
+
+**Proof, against a fresh `main` build of `ss-cli`:** byte-identical results,
+GeoJSON, DXF, manifest and sorted cleaning logs on vehicular Singapore and
+Barcelona-with-relations (`vehicular_proof.sh`), walkable Venice and
+Barcelona, and the Paris region walkable itself; each run twice for
+determinism. `analyze.rs` untouched.
+
+**Then:** the build-43 change summary for the owner's approval. P27 (the
+natural boundary) stays in this brief's queue after build 43.
