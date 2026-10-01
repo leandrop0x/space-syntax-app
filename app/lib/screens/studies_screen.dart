@@ -804,7 +804,11 @@ class _StudiesScreenState extends State<StudiesScreen> {
     if (!mounted) return;
     if (choice == 'recompute' &&
         !await confirmWalkableCap(context,
-            radii: current, hasRn: e.includeRn, graphVariant: e.graphVariant, sibling: false)) {
+            radii: current,
+            hasRn: e.includeRn,
+            graphVariant: e.graphVariant,
+            sibling: false,
+            studyM: e.isRegion ? null : e.studyM)) {
       return;
     }
 
@@ -843,7 +847,11 @@ class _StudiesScreenState extends State<StudiesScreen> {
   Future<void> _runAsVariant(StudyEntry e) async {
     final other = e.isPedestrian ? 'vehicular' : 'pedestrian';
     if (!await confirmWalkableCap(context,
-        radii: e.radii, hasRn: e.includeRn, graphVariant: other, sibling: true)) {
+        radii: e.radii,
+        hasRn: e.includeRn,
+        graphVariant: other,
+        sibling: true,
+        studyM: e.studyM)) {
       return;
     }
     if (!mounted) return;
@@ -879,7 +887,9 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       lat: e.lat,
                       lon: e.lon,
                       studyM: sibling?.studyM ?? e.studyM,
-                      radii: e.radii.isEmpty ? const [400.0, 800.0, 1200.0, 2000.0] : e.radii,
+                      radii: (sibling?.radii ?? e.radii).isEmpty
+                          ? const [400.0, 800.0, 1200.0, 2000.0]
+                          : (sibling?.radii ?? e.radii),
                       includePrivate: e.includePrivate,
                       graphVariant: other,
                       excludeShadowFootways: sibling?.excludeShadowFootways ?? true,

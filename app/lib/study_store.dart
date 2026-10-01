@@ -43,6 +43,36 @@ const walkableMaxRadiusM = 2000.0;
 List<double> capWalkableRadii(Iterable<double> radii) =>
     [for (final r in radii) if (r <= walkableMaxRadiusM) r];
 
+/// P32: a walkable pin study's area is its largest radius after the 2 km
+/// cap — the pin screen's own rule for a fresh study (map = 2 x Rmax, values
+/// valid within Rmax), applied wherever settings are carried from another
+/// study. Never larger than the area it was carried from. With no radius at
+/// or under the cap there is nothing to size by, and the carried area stays.
+double walkableStudyArea(double carriedStudyM, Iterable<double> radii) {
+  final kept = capWalkableRadii(radii);
+  if (kept.isEmpty) return carriedStudyM;
+  final rmax = kept.reduce((a, b) => a > b ? a : b);
+  return carriedStudyM < rmax ? carriedStudyM : rmax;
+}
+
+/// A distance as the analyst reads it: "2 km", "800 m".
+String areaWords(double m) {
+  if (m < 1000) return '${m.round()} m';
+  final km = m / 1000;
+  return '${km == km.roundToDouble() ? km.round().toString() : km.toStringAsFixed(1)} km';
+}
+
+/// P32: the one line a confirmation carries when a walkable copy covers less
+/// than the study it was carried from; null when the area does not shrink.
+/// [carried] names where the larger area came from, e.g. "the vehicular study
+/// covers" or "it covers now".
+String? walkableAreaLine(double carriedStudyM, Iterable<double> radii, String carried) {
+  final area = walkableStudyArea(carriedStudyM, radii);
+  if (area >= carriedStudyM) return null;
+  return 'Walkable study: ${areaWords(area)} around the same pin '
+      '($carried ${areaWords(carriedStudyM)}).';
+}
+
 /// A region study's extent (P26): its downloaded region's box, in degrees.
 typedef StudyBox = ({double south, double west, double north, double east});
 
