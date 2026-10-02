@@ -241,3 +241,16 @@ of magnitude (P30) and is updated in the same build. Covered: that fix, merge
 builds (background priority, from the `~/Dropbox/…` path), the architect's
 check of the exact files and announced Mac launch, the TestFlight upload, and
 **publishing `mac-43` with `mac-latest.json` → 43**. P27 stays queued.
+
+## Build 43 — verified by the architect, 2 Oct
+
+`main` `863a003` (merge `2e20c5d`, version 1.0.0+43; `analyze.rs` 0 lines
+against build 42). **IPA** 28,308,308 bytes, sha256 `b7229b9e…f89d`: build 43,
+9 engine exports, Apple Distribution with the App Store profile
+(get-task-allow false), app code compiled 2 Oct 15:52, samples and cards
+identical, the switch's wording present and the old "11 minutes" note gone.
+**DMG** `SpaceSyntaxApp-43.dmg` 30,317,255 bytes, sha256 `ca09fdc0…4e30`:
+build 43, notarized and stapled (DMG and app), engine `x86_64 arm64` with 9
+exports each, the wording present; **launched from the read-only mount for
+20 s, announced, quit cleanly, no crash report.** Approved: upload and
+publish.
