@@ -198,3 +198,35 @@ rule) against 1% of the network, the Périphérique alone 160 of 720; switch on
 Maréchaux, the Seine quays and Clichy. Mean NAIN Rn of the top 1% 1.97 → 1.15.
 With the motorways out, Rn's highest streets are the next ring in, not the
 historic core: how Rn reads a ring-and-radial city over 10 km.
+
+## Review — step 2 (architect, 2 Oct, `round42` at `01b3557`) — ACCEPTED
+
+**Proved here, independently, at background priority, against an UNTOUCHED
+`main` build** (the coder's Paris reference carried a timing patch):
+
+| run | branch | `main` | outputs |
+|---|---|---|---|
+| Paris region walkable, 30 cells, R400–R2000 | **245.8 s** | **2,856.0 s** | identical* |
+| Barcelona walkable (136 relation squares) | 10.1 s | 28.0 s | identical* |
+| Venice walkable | 6.6 s | 22.7 s | identical* |
+| Singapore, Barcelona vehicular (`vehicular_proof.sh`) | — | — | identical, sorted logs equal |
+
+\* every file byte-identical except `cleaning_marks.json`, whose marks are
+the **same set** (Paris 18,597 = 18,597; Barcelona 1,778; Venice 700) in a
+different order — and **`main` itself writes them in a different order on
+every run** (three `main` runs of Venice, three orders; HashMap iteration).
+Pre-existing, harmless (the order is not drawn), and the reason no
+determinism check ever covered that file. The coder's report said "every
+output file identical"; strictly that file differs in order — a reporting
+gap, not a defect. *Suggested, not required:* sort the marks on output so the
+file is deterministic.
+
+Engine tests 86 + 13, native and Intel, all pass — including
+`a_finished_analysis_survives_until_its_results_are_written`, whose race
+(another test clearing the shared session without the lock) the coder found
+and closed. The method, read in the code: each spatial index returns
+candidates in ascending order and the original exact test is applied to
+them, so the same items are chosen in the same order. `analyze.rs` 0 lines;
+no app change. The time was never in `heal_endpoints`: it was four
+all-against-all loops in the walkable squares code and a full adjacency
+rebuild after every weld in `induce_junctions`.
