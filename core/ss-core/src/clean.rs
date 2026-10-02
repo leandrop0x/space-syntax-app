@@ -302,10 +302,39 @@ fn induce_junctions(
             at: Some((target_pos.x, target_pos.y)),
         });
         changed = true;
-        net.rebuild_adj();
+        // P30: only the vertices this weld touched change their incidence
+        // (the dangle's old end v, the weld point w, the target's ends, and
+        // the far end of a split). Rebuild just their lists, exactly as
+        // `rebuild_adj` would — every alive incident edge, once, in edge
+        // order — instead of the whole network's after every weld.
+        refresh_adj(net, &[v, w, ta, tb, own_other], &[own, ei, net.edges.len() - 1]);
     }
     if changed {
         net.rebuild_adj();
+    }
+}
+
+/// P30: recompute `adj` for `verts` only, as `Net::rebuild_adj` would build
+/// it: each alive edge incident to the vertex, once (a loop counts once), in
+/// ascending edge order. Every edge that can be incident to one of them after
+/// a local change is either already in one of their lists or in `extra`.
+fn refresh_adj(net: &mut Net, verts: &[usize], extra: &[usize]) {
+    let mut cand: Vec<usize> = extra.to_vec();
+    for &u in verts {
+        cand.extend_from_slice(&net.adj[u]);
+    }
+    cand.sort_unstable();
+    cand.dedup();
+    for &u in verts {
+        let list: Vec<usize> = cand
+            .iter()
+            .copied()
+            .filter(|&ei| {
+                let e = &net.edges[ei];
+                e.alive && (e.a == u || e.b == u)
+            })
+            .collect();
+        net.adj[u] = list;
     }
 }
 

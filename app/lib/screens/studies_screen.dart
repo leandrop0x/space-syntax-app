@@ -432,6 +432,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
                         lon: e.lon,
                         radii: e.radii,
                         includePrivate: e.includePrivate,
+                        excludeMotorways: e.excludeMotorways,
                         graphVariant: e.graphVariant,
                         excludeShadowFootways: e.excludeShadowFootways,
                         name: e.name,
@@ -476,6 +477,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       initialLon: p.lon,
                       initialRadii: p.radii,
                       initialIncludePrivate: p.includePrivate,
+                      initialExcludeMotorways: p.excludeMotorways,
                       initialGraphVariant: p.graphVariant,
                       initialExcludeShadowFootways: p.excludeShadowFootways,
                       initialName: p.name)))
@@ -613,6 +615,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
                     studyM: e.studyM,
                     radii: e.radii.isEmpty ? const [400.0, 800.0, 1200.0, 2000.0] : e.radii,
                     includePrivate: e.includePrivate,
+                    excludeMotorways: e.excludeMotorways,
                     graphVariant: e.graphVariant,
                     excludeShadowFootways: e.excludeShadowFootways,
                     docs: _docs,
@@ -697,6 +700,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
               initialLon: newLon,
               initialRadii: plan.radii,
               initialIncludePrivate: plan.includePrivate,
+              initialExcludeMotorways: plan.excludeMotorways,
               initialGraphVariant: plan.graphVariant,
               initialExcludeShadowFootways: plan.excludeShadowFootways,
               initialName: plan.suggestedName.isEmpty ? null : plan.suggestedName,
@@ -998,6 +1002,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       initialLon: e.lon,
                       initialRadii: e.radii,
                       initialIncludePrivate: e.includePrivate,
+                      initialExcludeMotorways: e.excludeMotorways,
                       initialGraphVariant: e.graphVariant,
                       initialExcludeShadowFootways: e.excludeShadowFootways,
                       initialName: e.name,
@@ -1047,6 +1052,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
                   initialLon: e.lon,
                   initialRadii: e.radii,
                   initialIncludePrivate: e.includePrivate,
+                  initialExcludeMotorways: e.excludeMotorways,
                   initialGraphVariant: e.graphVariant,
                   initialExcludeShadowFootways: e.excludeShadowFootways,
                   initialName: e.name,
@@ -1162,6 +1168,12 @@ class _StudiesScreenState extends State<StudiesScreen> {
                   top: 8,
                   child: _badge('TUTORIAL - NOT KEPT', _amber),
                 ),
+              if (e.excludeMotorways && !e.isPedestrian)
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: _badge('NO MOTORWAYS', _teal),
+                ),
               if (e.isPedestrian)
                 Positioned(
                   right: 8,
@@ -1262,7 +1274,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                           '${e.radii.isEmpty ? 2 : (e.radii.reduce(math.max) / 1000).toStringAsFixed(1)} km - $saved'
                       : '${e.studyM ~/ 1000} km - ${e.meta['gates'] ?? 0} gates - '
                           '${named ? '${e.coords} - ' : ''}$saved'
-                          '${e.includePrivate ? ' - private roads in' : ''}',
+                          '${e.includePrivate ? ' - private roads in' : ''}'
+                          '${e.excludeMotorways ? ' - motorways out' : ''}',
                   style: const TextStyle(fontSize: 12, color: _dim)),
               if (unfinished) ...[
                 const SizedBox(height: 3),

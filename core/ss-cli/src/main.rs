@@ -214,6 +214,10 @@ fn main() {
             if args.contains_key("include-private") {
                 cfg.params.include_private_roads = true;
             }
+            // P33: leave out motorways, expressways, tollways (vehicular)
+            if args.contains_key("no-motorways") {
+                cfg.params.exclude_motorways = true;
+            }
             // F1g: on by default (Params::default()); the matrix re-run needs
             // an explicit off switch to compare against.
             if args.contains_key("no-shadow-footways") {
@@ -385,7 +389,7 @@ fn main() {
             );
         }
         _ => {
-            eprintln!("usage:\n  ss-cli fetch --lat L --lon L --radius-m R --out extract.json\n  ss-cli run --extract extract.json --lat L --lon L --study-m S [--radii 400,800,...] [--rn] [--straight] [--include-private] [--variant vehicular|pedestrian] [--no-shadow-footways] [--render-radius 2000] --out dir");
+            eprintln!("usage:\n  ss-cli fetch --lat L --lon L --radius-m R --out extract.json\n  ss-cli run --extract extract.json --lat L --lon L --study-m S [--radii 400,800,...] [--rn] [--straight] [--include-private] [--no-motorways] [--variant vehicular|pedestrian] [--no-shadow-footways] [--render-radius 2000] --out dir");
             std::process::exit(2);
         }
     }

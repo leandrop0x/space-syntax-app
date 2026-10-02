@@ -27,6 +27,7 @@ import 'atlas_pdf.dart'
         atlasLegendRows,
         atlasLegendTitle,
         atlasMapNoteFor,
+        atlasMotorwayNote,
         atlasNainNote,
         atlasMapTitle,
         atlasPointsPerGroundMetre,
@@ -59,6 +60,9 @@ class SheetSpec {
 
   /// P31: the study's NAIN formula, named when the frame shows NAIN.
   final String nainFormula;
+
+  /// P33: the study left motorways, expressways and tollways out
+  final bool motorwaysOut;
   final double satOpacity;
   final String date; // yyyy-mm-dd
   final String? osmDate; // the OpenStreetMap snapshot, when known
@@ -72,6 +76,7 @@ class SheetSpec {
     required this.studyM,
     this.regionBandM,
     this.nainFormula = '(NC+2)^1.2/TD',
+    this.motorwaysOut = false,
     required this.satOpacity,
     required this.date,
     this.osmDate,
@@ -92,6 +97,7 @@ class SheetSpec {
         '${frame.lat.toStringAsFixed(5)}, ${frame.lon.toStringAsFixed(5)}. '
         '${atlasMapNoteFor(regionBandM: regionBandM)}'
         '${atlasNainNote(frame.measure, nainFormula: nainFormula)}'
+        '${atlasMotorwayNote(motorwaysOut)}'
         '${atlasAttribution(date)}$osm';
   }
 

@@ -43,6 +43,14 @@ const walkableMaxRadiusM = 2000.0;
 List<double> capWalkableRadii(Iterable<double> radii) =>
     [for (final r in radii) if (r <= walkableMaxRadiusM) r];
 
+/// P33: the switch's one wording, wherever it is named.
+const motorwaySwitchWords = 'Leave out motorways, expressways, tollways';
+
+/// P33: what a study whose motorways were left out says about itself.
+const motorwayStudyNote = 'Motorways, expressways and tollways left out '
+    '(highway motorway and motorway_link, or tagged motorroad, expressway or toll). '
+    'Plain trunk roads are kept.';
+
 /// P32: a walkable pin study's area is its largest radius after the 2 km
 /// cap — the pin screen's own rule for a fresh study (map = 2 x Rmax, values
 /// valid within Rmax), applied wherever settings are carried from another
@@ -284,6 +292,11 @@ class StudyEntry {
       .map((r) => (r as num).toDouble())
       .toList();
   bool get includePrivate => meta['include_private'] == true;
+
+  /// P33: motorways, expressways and tollways were left out of this
+  /// (vehicular) study. Absent means they were in, as ever.
+  bool get excludeMotorways => meta['exclude_motorways'] == true;
+
   /// Step 3: absent means vehicular — every study saved before this field
   /// existed reads the same as it always ran.
   String get graphVariant => (meta['graph_variant'] as String?) ?? 'vehicular';

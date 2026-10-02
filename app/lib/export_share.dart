@@ -21,15 +21,22 @@ import 'package:share_plus/share_plus.dart';
 /// reproduce command does not silently ask ss-cli for the vehicular network.
 @visibleForTesting
 String reproduceNoteForTest(bool hasEdits,
-        {String graphVariant = 'vehicular', bool includeRn = true, bool nainPaper = true}) =>
+        {String graphVariant = 'vehicular',
+        bool includeRn = true,
+        bool nainPaper = true,
+        bool excludeMotorways = false}) =>
     _reproduceNote(hasEdits,
-        graphVariant: graphVariant, includeRn: includeRn, nainPaper: nainPaper);
+        graphVariant: graphVariant,
+        includeRn: includeRn,
+        nainPaper: nainPaper,
+        excludeMotorways: excludeMotorways);
 
 String _reproduceNote(bool hasEdits,
     {String graphVariant = 'vehicular',
     bool excludeShadowFootways = true,
     bool includeRn = true,
-    bool nainPaper = true}) {
+    bool nainPaper = true,
+    bool excludeMotorways = false}) {
   final corrections = hasEdits
       ? '  corrections.json       manual corrections - link, unlink, extend,\n'
           '                         straighten, gate - replayed in this order on\n'
@@ -40,6 +47,8 @@ String _reproduceNote(bool hasEdits,
   final isPedestrian = graphVariant == 'pedestrian';
   final variantFlag = isPedestrian ? ' --variant pedestrian' : '';
   final shadowFlag = isPedestrian && !excludeShadowFootways ? ' --no-shadow-footways' : '';
+  // P33: the vehicular motorway switch
+  final motorwayFlag = !isPedestrian && excludeMotorways ? ' --no-motorways' : '';
   // P26: a walkable study since build 41 runs without Rn
   final rnFlag = includeRn ? ' --rn' : '';
   // P31: which NAIN the tables carry — read from their own manifest
@@ -73,7 +82,16 @@ String _reproduceNote(bool hasEdits,
           '  Footways that shadow a kept street were '
           '${excludeShadowFootways ? 'treated as its sidewalk (the default; --no-shadow-footways turns it off)' : 'kept as independent paths (--no-shadow-footways, set for this study)'}.\n'
           '\n'
-      : '';
+      : excludeMotorways
+          ? 'MOTORWAYS LEFT OUT\n'
+              '\n'
+              '  This study was run with "Leave out motorways, expressways, tollways":\n'
+              '  a way is left out if its highway tag is motorway or motorway_link, or\n'
+              '  it is tagged motorroad=yes, expressway=yes or toll=yes. Plain trunk\n'
+              '  roads are kept. The reproduce command below carries --no-motorways;\n'
+              '  without it the same pin gives the whole vehicular network.\n'
+              '\n'
+          : '';
   return 'SpaceSyntaxApp study bundle\n'
       '===========================\n'
       '\n'
@@ -106,7 +124,7 @@ String _reproduceNote(bool hasEdits,
       '    ss-cli run --extract <extract.json> \\\n'
       '      --lat <manifest pin_lat> --lon <manifest pin_lon> \\\n'
       '      --study-m <manifest study_radius_m> \\\n'
-      '      --radii <manifest radii>$rnFlag$variantFlag$shadowFlag \\\n'
+      '      --radii <manifest radii>$rnFlag$variantFlag$shadowFlag$motorwayFlag \\\n'
       '      --gates gates.json$editsFlag \\\n'
       '      --out ./out\n'
       '\n'
@@ -200,12 +218,14 @@ Future<String> _zipBundle(String docs, String label, String studyDir) async {
   var graphVariant = 'vehicular';
   var excludeShadowFootways = true;
   var includeRn = true;
+  var excludeMotorways = false;
   try {
     final m = jsonDecode(File('$studyDir/meta.json').readAsStringSync())
         as Map<String, dynamic>;
     graphVariant = (m['graph_variant'] as String?) ?? 'vehicular';
     excludeShadowFootways = (m['exclude_shadow_footways'] as bool?) ?? true;
     includeRn = (m['include_rn'] as bool?) ?? true;
+    excludeMotorways = m['exclude_motorways'] == true;
   } catch (_) {}
   // the tables' own manifest says which NAIN they carry (P31)
   var nainPaper = false;
@@ -220,7 +240,8 @@ Future<String> _zipBundle(String docs, String label, String studyDir) async {
           graphVariant: graphVariant,
           excludeShadowFootways: excludeShadowFootways,
           includeRn: includeRn,
-          nainPaper: nainPaper)));
+          nainPaper: nainPaper,
+          excludeMotorways: excludeMotorways)));
   encoder.close();
   return zipPath;
 }

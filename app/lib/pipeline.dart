@@ -40,6 +40,10 @@ class StudyParams {
   final bool includePrivate;
   final String docs;
 
+  /// P33 (vehicular only): leave out motorways, expressways and tollways.
+  /// Off by default; a walkable study already leaves them out and ignores it.
+  final bool excludeMotorways;
+
   /// 'vehicular' (default, today's network) or 'pedestrian' (the walkable
   /// network — squares, footways, paths, twinned carriageways kept). Stored
   /// as the engine's own string, not an enum, so every JSON boundary
@@ -106,6 +110,7 @@ class StudyParams {
     this.studyBox,
     this.regionName,
     bool? includeRn,
+    this.excludeMotorways = false,
   }) : includeRn = includeRn ?? graphVariant != 'pedestrian';
 
   String get studyId => studyBox != null
@@ -133,6 +138,8 @@ class StudyParams {
         'radii': radii,
         'include_rn': includeRn ?? this.includeRn,
         'include_private_roads': includePrivate,
+        // written only when on, so every other study's config is as it was
+        if (excludeMotorways && graphVariant != 'pedestrian') 'exclude_motorways': true,
         'graph_variant': graphVariant,
         'exclude_shadow_footways': excludeShadowFootways,
         'gates': gates,
@@ -373,6 +380,7 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
       'lon': p.lon,
       'study_m': p.studyM,
       'include_private': p.includePrivate,
+      if (p.excludeMotorways && !p.isPedestrian) 'exclude_motorways': true,
       'graph_variant': p.graphVariant,
       'exclude_shadow_footways': p.excludeShadowFootways,
       'radii': p.radii,
@@ -393,7 +401,11 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
       if (done && graphFp != null) 'graph_fp': graphFp,
       if (done && originsFp != null) 'origins_fp': originsFp,
     },
-    remove: done ? const ['analysis_started', 'last_error', 'from_cloud'] : const [],
+    remove: [
+      if (done) ...const ['analysis_started', 'last_error', 'from_cloud'],
+      // a re-run with the switch off must not keep the old setting
+      if (!(p.excludeMotorways && !p.isPedestrian)) 'exclude_motorways',
+    ],
   );
 }
 
@@ -954,6 +966,7 @@ class StudyRun extends ChangeNotifier {
         'lon': params.lon,
         'study_m': params.studyM,
         'include_private': params.includePrivate,
+        if (params.excludeMotorways && !params.isPedestrian) 'exclude_motorways': true,
         'graph_variant': params.graphVariant,
         'exclude_shadow_footways': params.excludeShadowFootways,
         'radii': params.radii,
@@ -973,7 +986,10 @@ class StudyRun extends ChangeNotifier {
         if (analysing) 'analysis_started': true,
         if (meta == null) 'updated': now.toUtc().toIso8601String(),
       },
-      remove: const ['last_error'],
+      remove: [
+        'last_error',
+        if (!(params.excludeMotorways && !params.isPedestrian)) 'exclude_motorways',
+      ],
     );
   }
 

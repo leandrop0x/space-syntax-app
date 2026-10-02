@@ -118,6 +118,9 @@ StudyParams _paramsFromMeta(
       studyM: studyM ?? (meta['study_m'] as num?)?.toDouble() ?? 2000.0,
       radii: radii,
       includePrivate: meta['include_private'] == true,
+      // P33: a vehicular re-run keeps the switch; a walkable one has none
+      excludeMotorways:
+          graphVariant != 'pedestrian' && meta['exclude_motorways'] == true,
       docs: docs,
       graphVariant: graphVariant,
       excludeShadowFootways: (meta['exclude_shadow_footways'] as bool?) ?? true,

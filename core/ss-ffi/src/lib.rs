@@ -122,6 +122,12 @@ fn parse_cfg(cfg_v: &serde_json::Value) -> Result<StudyConfig, String> {
     if let Some(b) = cfg_v["include_private_roads"].as_bool() {
         params.include_private_roads = b;
     }
+    // P33: vehicular only; a walkable study already leaves motorways out
+    if variant == GraphVariant::Vehicular {
+        if let Some(b) = cfg_v["exclude_motorways"].as_bool() {
+            params.exclude_motorways = b;
+        }
+    }
     // Step 3 (app): F1g's own on/off switch, pedestrian only in effect —
     // Params::for_variant already set the variant-correct default (true)
     // above, so this only ever narrows it when the app's switch is off.
@@ -2186,6 +2192,15 @@ mod tests {
 
     #[test]
     fn error_paths_are_json() {
+        // P30 / round 42: this clears the process-wide session, so it must
+        // take its turn like every other test that touches the session.
+        // Without the guard it could empty the session in the middle of
+        // another test — between that test's open_session and its next
+        // stage — which is exactly how
+        // `a_finished_analysis_survives_until_its_results_are_written` failed
+        // once on the Intel slice under load (its chunk found no session)
+        // and passed alone.
+        let _guard = PIPELINE.lock().unwrap_or_else(|e| e.into_inner());
         *SESSION.lock().unwrap() = None;
         let out = guarded(stage_clean);
         assert!(out.contains("error"), "{out}");

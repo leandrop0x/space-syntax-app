@@ -357,6 +357,29 @@ pub fn register_kerb_stop_orphans(
     if rings.is_empty() {
         return 0;
     }
+    // P30: a dead end can only be inside a ring, or within 2 m of it, if it
+    // lies within the ring's bounding box grown by 2 m — so each dead end
+    // tests only the rings whose (padded) box covers its grid cell, instead
+    // of every ring in the region. The exact test below is unchanged, and
+    // the answer is a yes/no over the same rings: the result is identical.
+    // (Paris region walkable: this loop alone was most of the 12 minutes.)
+    const PAD: f64 = 2.0 + 1.0; // the 2 m rule, plus a metre of slack
+    const CELL: f64 = 200.0;
+    let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (ri, ring) in rings.iter().enumerate() {
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for q in ring {
+            x0 = x0.min(q.x);
+            y0 = y0.min(q.y);
+            x1 = x1.max(q.x);
+            y1 = y1.max(q.y);
+        }
+        for cx in ((x0 - PAD) / CELL).floor() as i64..=((x1 + PAD) / CELL).floor() as i64 {
+            for cy in ((y0 - PAD) / CELL).floor() as i64..=((y1 + PAD) / CELL).floor() as i64 {
+                grid.entry((cx, cy)).or_default().push(ri);
+            }
+        }
+    }
     let mut added = 0;
     for (vi, adj) in net.adj.iter().enumerate() {
         if orphan_verts.contains(&vi) {
@@ -367,8 +390,13 @@ pub fn register_kerb_stop_orphans(
             continue; // a real dead end only
         }
         let p = net.verts[vi];
-        let near_a_square =
-            rings.iter().any(|ring| point_in_polygon(p, ring) || dist_to_ring(p, ring) <= 2.0);
+        let cell = ((p.x / CELL).floor() as i64, (p.y / CELL).floor() as i64);
+        let near_a_square = grid.get(&cell).is_some_and(|cand| {
+            cand.iter().any(|&ri| {
+                let ring = &rings[ri];
+                point_in_polygon(p, ring) || dist_to_ring(p, ring) <= 2.0
+            })
+        });
         if near_a_square {
             orphan_verts.insert(vi);
             added += 1;
@@ -425,7 +453,12 @@ pub fn process_squares(
 
     result.squares_sharing_an_edge = count_shared_edges(&squares.iter().map(|s| s.ring_pts.clone()).collect::<Vec<_>>());
 
+    // P30: one spatial index of the edges, kept in step as spokes are added
+    // (edges are only ever appended here, never changed), so each square
+    // looks only at the edges near it instead of every edge in the region.
+    let mut grid = EdgeGrid::new();
     for sq in &squares {
+        grid.sync(net);
         // Entries: ring node ids that are ALSO a graph vertex touched by
         // some kept edge. An Area way never calls `vid()` for its own
         // nodes (§ Pass 2), so a ring node only ever enters `vert_of` via a
@@ -443,7 +476,7 @@ pub fn process_squares(
                 Some(Entry { ring_idx: idx, vert: vi, pt: sq.ring_pts[idx] })
             })
             .collect();
-        let interior_verts = interior_line_vertices(net, &sq.ring_pts, sq.bbox);
+        let interior_verts = interior_line_vertices(net, &grid, &sq.ring_pts, sq.bbox);
         let area = shoelace_area(&sq.ring_pts);
         let outcome = |category: SquareCategory| SquareOutcome {
             id: sq.id,
@@ -470,7 +503,7 @@ pub fn process_squares(
                 result.outcomes.push(outcome(SquareCategory::TooSmall));
                 continue;
             }
-            let kept = kept_edges_near(net, sq.bbox, 200.0);
+            let kept = kept_edges_near(net, &grid, sq.bbox, 200.0);
             match open_void_square(net, &sq.ring_pts, sq.id, &kept, orphan_verts) {
                 Some(open) => {
                     match open.mode {
@@ -638,10 +671,69 @@ struct KeptEdge {
     way_id: i64,
 }
 
-fn kept_edges_near(net: &Net, bbox: (f64, f64, f64, f64), pad: f64) -> Vec<KeptEdge> {
+/// P30: edges by grid cell of their bounding box. `candidates` returns, in
+/// ascending edge order, every edge whose box overlaps the query box — a
+/// superset of what any box test can accept — so a caller that applies its
+/// own exact test to the candidates selects exactly what a scan of all
+/// edges would have, in the same order.
+pub(crate) struct EdgeGrid {
+    cells: HashMap<(i64, i64), Vec<usize>>,
+    done: usize,
+}
+
+impl EdgeGrid {
+    const CELL: f64 = 100.0;
+
+    pub(crate) fn new() -> Self {
+        EdgeGrid { cells: HashMap::new(), done: 0 }
+    }
+
+    fn cell(v: f64) -> i64 {
+        (v / Self::CELL).floor() as i64
+    }
+
+    /// Index every edge added since the last call.
+    pub(crate) fn sync(&mut self, net: &Net) {
+        for i in self.done..net.edges.len() {
+            let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for p in &net.edges[i].poly {
+                x0 = x0.min(p.x);
+                y0 = y0.min(p.y);
+                x1 = x1.max(p.x);
+                y1 = y1.max(p.y);
+            }
+            if x0 > x1 || y0 > y1 {
+                continue; // no geometry: no box test can accept it
+            }
+            for cx in Self::cell(x0)..=Self::cell(x1) {
+                for cy in Self::cell(y0)..=Self::cell(y1) {
+                    self.cells.entry((cx, cy)).or_default().push(i);
+                }
+            }
+        }
+        self.done = net.edges.len();
+    }
+
+    pub(crate) fn candidates(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<usize> {
+        let mut out = Vec::new();
+        for cx in Self::cell(x0)..=Self::cell(x1) {
+            for cy in Self::cell(y0)..=Self::cell(y1) {
+                if let Some(v) = self.cells.get(&(cx, cy)) {
+                    out.extend_from_slice(v);
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+}
+
+fn kept_edges_near(net: &Net, grid: &EdgeGrid, bbox: (f64, f64, f64, f64), pad: f64) -> Vec<KeptEdge> {
     let (bx0, by0, bx1, by1) = bbox;
-    net.edges
-        .iter()
+    grid.candidates(bx0 - pad, by0 - pad, bx1 + pad, by1 + pad)
+        .into_iter()
+        .map(|i| &net.edges[i])
         .filter(|e| e.alive && e.way_ids.first().copied().unwrap_or(-1) >= 0)
         .filter(|e| {
             let (mut ex0, mut ey0, mut ex1, mut ey1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
@@ -994,11 +1086,37 @@ pub fn census(
     // spoke (always a single negative way id at this stage — merge_degree2,
     // the only thing that ever combines several way ids onto one edge,
     // hasn't run yet on the `Net` this is meant to be called with).
-    let kept_edges: Vec<&crate::graph::Edge> = net
-        .edges
-        .iter()
-        .filter(|e| e.alive && e.way_ids.first().copied().unwrap_or(-1) >= 0)
-        .collect();
+    // P30: spatial indexes, so each ring tests only the rings and kept edges
+    // near it rather than all of them; every test applied to the candidates
+    // is the original one, and the answers (an any, a min) do not depend on
+    // the order they are taken in, so each row is exactly what it was.
+    let mut grid = EdgeGrid::new();
+    grid.sync(net);
+    const SHARE_PAD: f64 = 0.2 + 1.0;
+    const RCELL: f64 = 200.0;
+    let mut ring_cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (i, r) in rings.iter().enumerate() {
+        let (x0, y0, x1, y1) = r.bbox;
+        for cx in ((x0 - SHARE_PAD) / RCELL).floor() as i64..=((x1 + SHARE_PAD) / RCELL).floor() as i64 {
+            for cy in ((y0 - SHARE_PAD) / RCELL).floor() as i64..=((y1 + SHARE_PAD) / RCELL).floor() as i64 {
+                ring_cells.entry((cx, cy)).or_default().push(i);
+            }
+        }
+    }
+    let rings_near = |r: &R| -> Vec<usize> {
+        let (x0, y0, x1, y1) = r.bbox;
+        let mut out = Vec::new();
+        for cx in ((x0 - SHARE_PAD) / RCELL).floor() as i64..=((x1 + SHARE_PAD) / RCELL).floor() as i64 {
+            for cy in ((y0 - SHARE_PAD) / RCELL).floor() as i64..=((y1 + SHARE_PAD) / RCELL).floor() as i64 {
+                if let Some(v) = ring_cells.get(&(cx, cy)) {
+                    out.extend_from_slice(v);
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    };
 
     rings
         .iter()
@@ -1020,13 +1138,17 @@ pub fn census(
                         .map(|&vi| net.adj.get(vi).map(|a| !a.is_empty()).unwrap_or(false))
                         .unwrap_or(false)
                 });
-            let shares_an_edge =
-                rings.iter().any(|o| o.id != r.id && rings_share_an_edge(&r.pts, &o.pts));
+            let shares_an_edge = rings_near(r).into_iter().any(|oi| {
+                let o = &rings[oi];
+                o.id != r.id && rings_share_an_edge(&r.pts, &o.pts)
+            });
             let dist = if zero_entries {
                 let (bx0, by0, bx1, by1) = r.bbox;
                 let pad = 200.0; // generous local search radius, metres
-                kept_edges
-                    .iter()
+                grid.candidates(bx0 - pad, by0 - pad, bx1 + pad, by1 + pad)
+                    .into_iter()
+                    .map(|i| &net.edges[i])
+                    .filter(|e| e.alive && e.way_ids.first().copied().unwrap_or(-1) >= 0)
                     .filter(|e| {
                         let (mut ex0, mut ey0, mut ex1, mut ey1) =
                             (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
@@ -1075,10 +1197,16 @@ fn square_spoke_id(area_id: i64) -> i64 {
 /// Change C: vertices belonging to an edge with at least one segment
 /// midpoint strictly inside the ring (>= 0.5 m from it). A bbox pre-filter
 /// keeps this affordable on a large network with few, small squares.
-fn interior_line_vertices(net: &Net, ring: &[Pt], bbox: (f64, f64, f64, f64)) -> HashSet<usize> {
+fn interior_line_vertices(
+    net: &Net,
+    grid: &EdgeGrid,
+    ring: &[Pt],
+    bbox: (f64, f64, f64, f64),
+) -> HashSet<usize> {
     let mut out = HashSet::new();
     let (bx0, by0, bx1, by1) = bbox;
-    for e in net.edges.iter().filter(|e| e.alive) {
+    let cand = grid.candidates(bx0, by0, bx1, by1);
+    for e in cand.iter().map(|&i| &net.edges[i]).filter(|e| e.alive) {
         let (mut ex0, mut ey0, mut ex1, mut ey1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
         for p in &e.poly {
             ex0 = ex0.min(p.x);
@@ -1231,15 +1359,47 @@ fn interior_point(ring: &[Pt]) -> (Pt, &'static str) {
 /// another square — two boundaries running coincident, or a shared node
 /// sequence of at least `ENTRY_GROUP_ARC_M`.
 fn count_shared_edges(rings: &[Vec<Pt>]) -> usize {
-    let mut shared = 0usize;
-    for i in 0..rings.len() {
-        for j in (i + 1)..rings.len() {
-            if rings_share_an_edge(&rings[i], &rings[j]) {
-                shared += 1;
+    // P30: two rings can only share an edge (within 0.2 m) if their boxes,
+    // grown by 0.2 m, overlap — so only those pairs are tested, each once,
+    // instead of every pair in the region. The count is the same.
+    const PAD: f64 = 0.2 + 1.0;
+    const CELL: f64 = 200.0;
+    let boxes: Vec<(f64, f64, f64, f64)> = rings
+        .iter()
+        .map(|r| {
+            let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for p in r {
+                x0 = x0.min(p.x);
+                y0 = y0.min(p.y);
+                x1 = x1.max(p.x);
+                y1 = y1.max(p.y);
+            }
+            (x0 - PAD, y0 - PAD, x1 + PAD, y1 + PAD)
+        })
+        .collect();
+    let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (i, b) in boxes.iter().enumerate() {
+        if b.0 > b.2 || b.1 > b.3 {
+            continue; // an empty ring shares nothing
+        }
+        for cx in (b.0 / CELL).floor() as i64..=(b.2 / CELL).floor() as i64 {
+            for cy in (b.1 / CELL).floor() as i64..=(b.3 / CELL).floor() as i64 {
+                cells.entry((cx, cy)).or_default().push(i);
             }
         }
     }
-    shared
+    let mut pairs: HashSet<(usize, usize)> = HashSet::new();
+    for list in cells.values() {
+        for (k, &i) in list.iter().enumerate() {
+            for &j in &list[k + 1..] {
+                let (a, b) = (boxes[i], boxes[j]);
+                if a.0 <= b.2 && b.0 <= a.2 && a.1 <= b.3 && b.1 <= a.3 {
+                    pairs.insert((i.min(j), i.max(j)));
+                }
+            }
+        }
+    }
+    pairs.into_iter().filter(|&(i, j)| rings_share_an_edge(&rings[i], &rings[j])).count()
 }
 
 fn rings_share_an_edge(a: &[Pt], b: &[Pt]) -> bool {
@@ -1260,6 +1420,47 @@ fn rings_share_an_edge(a: &[Pt], b: &[Pt]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// P30: the indexed `count_shared_edges` counts exactly the pairs the
+    /// all-pairs scan did — on a field of squares packed edge to edge (most
+    /// neighbours share an edge), with gaps, overlaps and far-apart ones.
+    #[test]
+    fn indexed_shared_edge_count_equals_all_pairs() {
+        let sq = |x: f64, y: f64, w: f64| -> Vec<Pt> {
+            vec![
+                Pt { x, y },
+                Pt { x: x + w, y },
+                Pt { x: x + w, y: y + w },
+                Pt { x, y: y + w },
+                Pt { x, y },
+            ]
+        };
+        let mut rings = Vec::new();
+        let mut seed = 7u64;
+        let mut rnd = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 33) % 1000) as f64 / 1000.0
+        };
+        for i in 0..20 {
+            for j in 0..20 {
+                // edge to edge, a hair apart (within 0.2 m), or clear gaps
+                let jitter = if rnd() < 0.3 { 0.15 } else if rnd() < 0.3 { 3.0 } else { 0.0 };
+                rings.push(sq(i as f64 * 50.0 + jitter, j as f64 * 50.0, 50.0));
+            }
+        }
+        rings.push(sq(10_000.0, 10_000.0, 30.0));
+        rings.push(sq(-5_000.0, 300.0, 400.0)); // large, overlapping nothing
+        let mut naive = 0;
+        for i in 0..rings.len() {
+            for j in (i + 1)..rings.len() {
+                if rings_share_an_edge(&rings[i], &rings[j]) {
+                    naive += 1;
+                }
+            }
+        }
+        assert!(naive > 100, "the test field must have many shared edges: {naive}");
+        assert_eq!(count_shared_edges(&rings), naive);
+    }
     use crate::model::RelMember;
 
     fn member(type_: &str, ref_: i64, role: &str) -> RelMember {
