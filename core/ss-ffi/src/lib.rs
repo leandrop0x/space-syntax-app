@@ -2192,6 +2192,15 @@ mod tests {
 
     #[test]
     fn error_paths_are_json() {
+        // P30 / round 42: this clears the process-wide session, so it must
+        // take its turn like every other test that touches the session.
+        // Without the guard it could empty the session in the middle of
+        // another test — between that test's open_session and its next
+        // stage — which is exactly how
+        // `a_finished_analysis_survives_until_its_results_are_written` failed
+        // once on the Intel slice under load (its chunk found no session)
+        // and passed alone.
+        let _guard = PIPELINE.lock().unwrap_or_else(|e| e.into_inner());
         *SESSION.lock().unwrap() = None;
         let out = guarded(stage_clean);
         assert!(out.contains("error"), "{out}");

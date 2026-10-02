@@ -261,11 +261,42 @@ fn run_study_on(
     // run. `square_opened` is only ever logged here, confirmed; a square
     // that stays void logs `square_open_failed` with Pass 3's own reason
     // for what it tried (or why it never tried at all).
+    // P30: each segment's midpoint once, indexed by grid cell; a midpoint can
+    // only be inside a ring if it lies in the ring's bounding box, so each
+    // square tests only the midpoints there instead of every segment. The
+    // test and the yes/no answer are the original ones.
+    let mids: Vec<geo::Pt> = if build.square_outcomes.iter().any(|o| o.area_m2 >= 200.0) {
+        g.segs.iter().map(|s| geo::point_along(&s.poly, s.len / 2.0)).collect()
+    } else {
+        Vec::new()
+    };
+    const MCELL: f64 = 100.0;
+    let mut mid_cells: std::collections::HashMap<(i64, i64), Vec<usize>> =
+        std::collections::HashMap::new();
+    for (i, m) in mids.iter().enumerate() {
+        mid_cells.entry(((m.x / MCELL).floor() as i64, (m.y / MCELL).floor() as i64)).or_default().push(i);
+    }
     for outcome in build.square_outcomes.iter().filter(|o| o.area_m2 >= 200.0) {
-        let through = g.segs.iter().any(|s| {
-            let mid = geo::point_along(&s.poly, s.len / 2.0);
-            geo::point_in_polygon(mid, &outcome.ring)
-        });
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for q in &outcome.ring {
+            x0 = x0.min(q.x);
+            y0 = y0.min(q.y);
+            x1 = x1.max(q.x);
+            y1 = y1.max(q.y);
+        }
+        let mut through = false;
+        if x0 <= x1 && y0 <= y1 {
+            'cells: for cx in (x0 / MCELL).floor() as i64..=(x1 / MCELL).floor() as i64 {
+                for cy in (y0 / MCELL).floor() as i64..=(y1 / MCELL).floor() as i64 {
+                    for &i in mid_cells.get(&(cx, cy)).map(|v| v.as_slice()).unwrap_or(&[]) {
+                        if geo::point_in_polygon(mids[i], &outcome.ring) {
+                            through = true;
+                            break 'cells;
+                        }
+                    }
+                }
+            }
+        }
         let centroid = geo::polygon_centroid(&outcome.ring);
         if through {
             summary.squares_through += 1;
