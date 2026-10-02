@@ -57,3 +57,39 @@ summary and the owner's approval.
 (gate: `flutter analyze` clean, the app suite three times, `cargo test`
 native and on the Intel slice — all at background priority). Commit, push
 `round43`, stop.
+
+## Step 2 — the atlas's foreground follows the slider, and a "Foreground only" atlas
+
+**Owner, 2 Oct:** *"can we be able to adjust what counts as foreground? i
+notice its nailed to 1.35 nach - since we can manipulate the values considered
+as foreground - can we just select the setting from the slider"*, and *"to
+also reduce the atlas compilation"*.
+
+**Audited:** the results screen's *Foreground network* filter (issue #13;
+`results_screen.dart` `threshold`, `persistent`, `_thresholdMask`) lets the
+analyst pick the measure and the value, and by default requires the street to
+clear it at every radius. The printed atlas ignores it: its foreground pages
+use a fixed `foregroundNachThreshold = 1.35` on NACH (`atlas_pdf.dart`; the
+owner's request of 28 Aug, the middle of the literature's 1.3–1.4 band).
+
+**Do:**
+1. **The atlas uses the slider's setting when the filter is on** — the same
+   measure, the same value, the same "at every radius" choice (the same mask
+   as `_thresholdMask`, so screen and print cannot disagree). With the filter
+   off, the atlas keeps NACH ≥ 1.35. The atlas sheet (`atlas_options.dart`)
+   says which it will print, e.g. *"Foreground: NACH ≥ 1.42 at every radius —
+   from your slider"* or *"… NACH ≥ 1.35 (default)"*; page titles, the
+   legend text and `REPRODUCE.txt` name the measure, the value and the rule.
+2. **"Foreground only"** in the atlas sheet: cover, legend and the foreground
+   pages only, without the measure-by-radius map pages. `atlasPageCount` and
+   `atlasEstimatedBytes` cover it so the sheet's page and size estimate stay
+   honest.
+
+**Tests:** the atlas's foreground set equals `_thresholdMask` for the same
+setting (measure, value, every radius on and off); the default is NACH 1.35
+when the filter is off; *Foreground only* gives the page count the formula
+says; an atlas made with the filter off and *Foreground only* off is unchanged
+from build 43 (same page list, same foreground set).
+
+App only (`app/lib`, `app/test`); no engine change. Report in
+`docs/round43-step2.md`, commit, push `round43`, stop.
