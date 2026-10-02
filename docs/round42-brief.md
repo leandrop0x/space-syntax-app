@@ -230,3 +230,14 @@ them, so the same items are chosen in the same order. `analyze.rs` 0 lines;
 no app change. The time was never in `heal_endpoints`: it was four
 all-against-all loops in the walkable squares code and a full adjacency
 rebuild after every weld in `induce_junctions`.
+
+## OWNER'S APPROVAL, 2 Oct — build 43, and the Mac publication
+
+*"Approve and publish"* — on `docs/build-43-change-summary.md` (round42
+`8f96d08`) **with the architect's one correction**: the whole-region dialog's
+note that cleaning takes "about 11 minutes on a Mac" is now wrong by an order
+of magnitude (P30) and is updated in the same build. Covered: that fix, merge
+`round42` into `main`, 1.0.0+42 → 1.0.0+43, the engine rebuilt, iOS and Mac
+builds (background priority, from the `~/Dropbox/…` path), the architect's
+check of the exact files and announced Mac launch, the TestFlight upload, and
+**publishing `mac-43` with `mac-latest.json` → 43**. P27 stays queued.
