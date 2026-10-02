@@ -13,6 +13,11 @@ published. Never drive the app GUI; never read the owner's app folder in a
 test or a gate. Work in the worktree and branch named in your paste, never on
 `main`. When instructions conflict, stop and ask.
 
+**Owner, 2 Oct — never compete with PlaceWright:** every heavy command — `ss-cli`, `cargo test`/`build`,
+`flutter test`, the proof scripts, `build-ios.sh`, `notarize-macos.sh` — runs prefixed with `taskpolicy -b`
+(background priority: on this Mac it stays on the 4 efficiency cores and leaves the 10 performance cores free;
+child processes inherit it). Slower, by design. Measured: a Paris Rn run fell from about 11 cores to about 2.
+
 ---
 
 ## Step 0 — a walkable copy at the walkable scale (P32)
@@ -169,3 +174,27 @@ determinism. `analyze.rs` untouched.
 
 **Then:** the build-43 change summary for the owner's approval. P27 (the
 natural boundary) stays in this brief's queue after build 43.
+
+## Review — step 1 (architect, 2 Oct, `round42` at `11cd5f5`) — ACCEPTED
+
+The rule, read in the engine: with the switch on, a vehicular study leaves out
+`motorway`/`motorway_link`, a `trunk`/`trunk_link` closed to both walkers and
+cyclists (`foot=no` and `bicycle=no` — the owner's ruling of 1 Oct, after the
+plain `foot=no` version took 15.2 km of EDSA), and anything tagged
+`motorroad`, `expressway` or `toll`; walkable studies untouched; `analyze.rs`
+0 lines. Gated here at background priority: engine 85 + 13 native and Intel
+(one ss-ffi test, `a_finished_analysis_survives_until_its_results_are_written`,
+failed once on the Intel slice inside the full run under load and passes
+alone — to be made robust in step 2), app suite **285 passed / 7 skipped**
+with time limits lifted (a Tokyo legend test had hit its 5-minute limit on the
+efficiency cores). The coder's byte-identity proof with the switch off (four
+studies, sorted logs) stands.
+
+**The before-and-after, computed here from the coder's two runs** (Châtelet
+region map, vehicular, private roads in, 10 km study, NAIN Rn, in-study top
+1%): switch off — 59% of the top 1% are motorway/trunk classes (54% by the
+rule) against 1% of the network, the Périphérique alone 160 of 720; switch on
+— **0%**, the top 1% led by Boulevard Ney and the other Boulevards des
+Maréchaux, the Seine quays and Clichy. Mean NAIN Rn of the top 1% 1.97 → 1.15.
+With the motorways out, Rn's highest streets are the next ring in, not the
+historic core: how Rn reads a ring-and-radial city over 10 km.

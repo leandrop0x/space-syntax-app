@@ -1,4 +1,7 @@
 #!/bin/zsh
+# Always at background priority (owner, 2 Oct): on Apple silicon this keeps the run on the efficiency
+# cores, so it never competes with PlaceWright. Children inherit it.
+[ -z "$SS_BG" ] && exec env SS_BG=1 taskpolicy -b zsh "$0" "$@"
 # tools/architect/vehicular_proof.sh [TREE]   — the numbers-are-untouchable proof, run by the REVIEWER, not the coder.
 # Builds nothing on main. REFERENCE: by default the aarch64-apple-darwin ss-cli in the Dropbox tree, which is the
 # PRE-WALKABLE build of 18 Sep 2026 — the strictest vehicular reference there is (main's engine was proven identical to
