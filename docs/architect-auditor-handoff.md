@@ -1,3 +1,34 @@
+> **READ THIS BOX FIRST — FOURTH HANDOFF STATE, 2 October 2026. It supersedes every box below it.**
+>
+> **Shipped:** build 41 (24–25 Sep) and **build 42 (1 Oct: P32, a walkable copy at the walkable scale)** — TestFlight
+> VALID and Mac `mac-42` published, `mac-latest.json` → 42, all verified from outside. **Now: round 42 → build 43**,
+> brief `docs/round42-brief.md` (steps, rulings and every review at its end). Branch `round42`, worktree
+> `~/dev/ssa-round42`. **Step 0 (P32) shipped in 42; step 1 (P33, "Leave out motorways, expressways, tollways") ACCEPTED
+> at `11cd5f5`** — rule: motorway/motorway_link, trunk closed to BOTH walkers and cyclists (foot=no AND bicycle=no — the
+> owner's ruling; plain foot=no took 15 km of EDSA), motorroad/expressway/toll=yes; Paris Rn top 1% motorway/trunk 59% →
+> 0%. **Step 2 (P30, faster cleaning, byte-identical) IN PROGRESS** on Opus in the coder window; early claim: Paris
+> region pre-analysis ~14 s instead of minutes — unproven until the byte-identity proof. **Then:** build-43 change
+> summary → owner's approval → merge, build (from the `~/Dropbox/…` path — Xcode fails on the external drive's
+> spaced path), architect verifies the exact files and launch-checks the Mac app (announced), upload, publish (the owner
+> approved Mac publication for 42; ask again for 43). **P27 (natural boundary) stays queued after build 43.**
+>
+> **OWNER'S STANDING RULE (2 Oct): never compete with PlaceWright** (another project on this Mac). Every heavy command
+> runs under `taskpolicy -b` (efficiency cores; children inherit it; ~5–40× slower — use `flutter test
+> --ignore-timeouts`). `gate_wt.sh` and `vehicular_proof.sh` self-wrap. Pause a runaway job with `kill -STOP`, resume
+> with `kill -CONT`, move one to background with `taskpolicy -b -p PID`. Offer cheap fixes like this first.
+>
+> **Paths changed 30 Sep:** Dropbox moved to the external drive; `~/Dropbox` is a symlink to `/Volumes/LRP 48GB M4Pro
+> Dock/Dropbox`. Sessions now live under `~/.claude/projects/-Volumes-LRP-48GB-M4Pro-Dock-Dropbox-LRP48GBMiniWorking/`
+> (memory copied there). The coder window is **"SS Coder (fork)"**, transcript `68739765-48e1-4fce-be3d-3d6e26da0f67.jsonl`.
+> Watches: `PROJ_DIR=<that dir> CODER_TRANSCRIPT=… WORKTREE=~/dev/ssa-round42 BRANCH=round42 python3
+> tools/architect/watch_step.py BASE MUST_TOUCH HOURS none STALL` (`none`: `analyze.rs` must equal `main`);
+> `watch_ship.py` for build stages (`ALLOW_ALTOOL=1` for the approved upload). A coder turn that ends while it waits on
+> a background job looks like a stop — read its last message before acting.
+>
+> **Open with the owner:** whole-region vehicular mode (radii to ~5 km, no Rn) as a round-43 candidate; splicing tiles
+> only for metropolis scale; the privacy policy's home; the licence letter; Android; G2 Developer ID before 1 Feb 2027.
+> The owner works on efficiency: short answers, the coder does the work, Sonnet for small steps, Opus for engine work.
+>
 > **READ THIS BOX FIRST — THIRD HANDOFF, 24 September 2026 ~18:15. It supersedes every box below it.**
 >
 > **Round 41 (target build 41)** — brief `docs/review-round-2026-09-24.md` (the owner's nine testing notes, P23–P31,
