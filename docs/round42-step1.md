@@ -107,15 +107,18 @@ Singapore and Barcelona vehicular and Venice and Barcelona walkable. **Gate:**
 `cargo test --release` 85 + 13; `flutter analyze` clean; **app suite three
 times: 285 passed, 7 skipped.**
 
-## Heavy work that remains (paused again)
-1. **The Paris Rn "on" run** under the final rule: pid 623, `runs/paris_rn_on`,
-   paused by the architect (SIGSTOP), about 63 CPU-minutes in; not killed. The
-   "off" run finished (`runs/paris_rn_off`, 12,669 CPU-seconds, 23 min wall) and
-   is kept. When "on" finishes: `top1.py paris_region.json runs/paris_rn_off
-   runs/paris_rn_on` gives the top-1% composition before and after (class, how
-   much is motorway-like by the rule, how much is any trunk). That is the one
-   number missing from this report.
-2. Nothing else: the proof, `cargo test` and the app suite are done (above).
+## The Châtelet NAIN Rn top 1%, before and after (architect's computation, 2 Oct)
+
+From the two finished runs (Châtelet region map, vehicular, private roads in,
+10 km study, NAIN Rn, in-study top 1%): **switch off — 59% of the top 1% are
+motorway/trunk classes** (54% by the rule) against 1% of the network, the
+Périphérique alone 160 of 720; **switch on — 0%**, the top 1% led by Boulevard
+Ney and the other Boulevards des Maréchaux, the Seine quays and Clichy. Mean
+NAIN Rn of the top 1%: 1.97 → 1.15. With the motorways out, Rn's highest
+streets are the next ring in, not the historic core.
+
+## Heavy work (now done)
+The Paris Rn "on" run finished; its numbers are above. Nothing remains.
 
 Known limits: the pin screen's size estimate does not know about the switch (a
 slight over-estimate); the cleaning report does not name the left-out
