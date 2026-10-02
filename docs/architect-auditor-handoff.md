@@ -27,6 +27,10 @@
 > `watch_ship.py` for build stages (`ALLOW_ALTOOL=1` for the approved upload). A coder turn that ends while it waits on
 > a background job looks like a stop — read its last message before acting.
 >
+> **Round 43 (from 2 Oct):** brief `docs/round43-brief.md`; step 1 = four small fixes (deterministic cleanup marks,
+> the estimate knows the switch, the cleanup report names left-out roads, grey for no-value NAIN), in a FRESH coder
+> window (the old one hit 81%). Branch `round43`, worktree `~/dev/ssa-round43`.
+>
 > **Open with the owner:** whole-region vehicular mode (radii to ~5 km, no Rn) as a round-43 candidate; splicing tiles
 > only for metropolis scale; the privacy policy's home; the licence letter; Android; G2 Developer ID before 1 Feb 2027.
 > The owner works on efficiency: short answers, the coder does the work, Sonnet for small steps, Opus for engine work.
