@@ -18,6 +18,6 @@ echo "### flutter analyze  $(date +%H:%M:%S)"
 ~/dev/flutter/bin/flutter analyze 2>&1 | tail -1
 for i in 1 2 3; do
   echo "### flutter test run $i  $(date +%H:%M:%S)"
-  ~/dev/flutter/bin/flutter test 2>&1 | tail -1
+  ~/dev/flutter/bin/flutter test --ignore-timeouts 2>&1 | tail -1   # background priority runs ~40x slower; time limits would fail healthy tests
 done
 echo "### done $(date +%H:%M:%S)"
