@@ -254,3 +254,10 @@ build 43, notarized and stapled (DMG and app), engine `x86_64 arm64` with 9
 exports each, the wording present; **launched from the read-only mount for
 20 s, announced, quit cleanly, no crash report.** Approved: upload and
 publish.
+
+**BUILD 43 SHIPPED, 2 Oct — verified from outside by the architect:**
+TestFlight 43 VALID (uploaded 16:24, the verified IPA as is); `mac-43`
+published, the public DMG byte-identical to the verified and launch-checked
+file; `mac-latest.json` → build 43 with its sha256 and note; `mac-42`,
+`mac-41` and older releases unchanged. Round 42's queue now holds P27 (the
+natural boundary) and the owner's open items.

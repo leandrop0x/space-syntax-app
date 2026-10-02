@@ -1,6 +1,8 @@
 > **READ THIS BOX FIRST — FOURTH HANDOFF STATE, 2 October 2026. It supersedes every box below it.**
 >
-> **Shipped:** build 41 (24–25 Sep) and **build 42 (1 Oct: P32, a walkable copy at the walkable scale)** — TestFlight
+> **Shipped:** build 41 (24–25 Sep), build 42 (1 Oct: P32) and **BUILD 43 (2 Oct: P33 motorway switch + P30 faster
+> whole-region studies, 47.6 → 4.1 min on Paris walkable, byte-identical) — TestFlight 43 VALID, `mac-43` published.**
+> Build 42 (1 Oct: P32, a walkable copy at the walkable scale) — TestFlight
 > VALID and Mac `mac-42` published, `mac-latest.json` → 42, all verified from outside. **Now: round 42 → build 43**,
 > brief `docs/round42-brief.md` (steps, rulings and every review at its end). Branch `round42`, worktree
 > `~/dev/ssa-round42`. **Step 0 (P32) shipped in 42; step 1 (P33, "Leave out motorways, expressways, tollways") ACCEPTED
