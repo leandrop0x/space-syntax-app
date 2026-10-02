@@ -148,19 +148,18 @@ class _RegionStudyDialogState extends State<RegionStudyDialog> {
               style: const TextStyle(color: _text, fontSize: 12.5, height: 1.4),
             ),
             const SizedBox(height: 10),
-            // Step 3b: the estimate above is the analysis. Before it, a whole
-            // region's network is cleaned on one core, and on a large region
-            // that is most of the run — measured on the owner's Paris region
-            // (about 220,000 streets): about 11 minutes of cleaning on the
-            // Mac mini, then about a minute of analysis. One large region is
-            // too little to fit a formula to (cleaning grows much faster
-            // than the street count), so this says so plainly instead.
+            // Step 3b, updated for P30 (build 43): the estimate above is the
+            // analysis. Preparing a whole region's network used to be most of
+            // a large run (about 11 minutes on the owner's Paris region); P30
+            // made it seconds. What was measured: the Paris region (about
+            // 220,000 streets, walkable) took about 4 minutes for the whole
+            // run on a Mac mini at background priority. A phone has not been
+            // measured, so this says so rather than guessing.
             const Text(
-              'Before the analysis, the whole region\'s network is cleaned, and '
-              'that is not in the estimate above. On a large region it is most '
-              'of the run: the Paris region (about 220,000 streets) took about '
-              '11 minutes to clean on a Mac, then about a minute to analyse. '
-              'A phone takes longer.',
+              'Preparing the network now takes seconds, even on a large region. '
+              'The Paris region (about 220,000 streets, walkable) took about '
+              '4 minutes for the whole run on a Mac. A phone is slower, and has '
+              'not been measured.',
               key: ValueKey('region-cleaning-note'),
               style: TextStyle(color: Color(0xFFE8A28A), fontSize: 12.5, height: 1.4),
             ),

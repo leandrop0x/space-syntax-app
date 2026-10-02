@@ -84,10 +84,11 @@ network's connections after every single repaired junction. **What changed:**
 each now looks only at what is nearby. The same tests run, on the same items,
 in the same order.
 
-**What this means for you.** The earlier warning that a whole-region study
-"takes about 12 minutes" no longer holds on the Mac; the app's own time
-estimate for a region study was written for the old speed and is not changed
-in this build (a phone has not been measured).
+**What this means for you.** The whole-region dialog used to warn that a
+large region takes about 11 minutes to clean. That note is **updated in this
+build**: it now says that preparing the network takes seconds, that the Paris
+region (about 220,000 streets, walkable) took about 4 minutes for the whole run
+on a Mac, and that a phone is slower and has not been measured.
 
 ## 3. Everything else is unchanged — and proved
 
