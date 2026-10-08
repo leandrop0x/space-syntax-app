@@ -229,6 +229,7 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
     summary.private_excluded_share =
         if total > 0.0 { build.private_excluded_len_m / total } else { 0.0 };
     summary.motorways_excluded_len_m = build.motorway_excluded_len_m;
+    summary.motorways_excluded_unnamed_len_m = build.motorway_excluded_unnamed_len_m;
     summary.motorways_excluded_top = build
         .motorway_excluded_top
         .iter()
@@ -294,6 +295,7 @@ fn stage_clean() -> Result<String, String> {
     summary.private_excluded_share = s.summary.private_excluded_share;
     summary.motorways_excluded_len_m = s.summary.motorways_excluded_len_m;
     summary.motorways_excluded_top = s.summary.motorways_excluded_top.clone();
+    summary.motorways_excluded_unnamed_len_m = s.summary.motorways_excluded_unnamed_len_m;
     s.log = log;
     // analyst corrections, then gates, then close the topology - a manual
     // link must be able to rescue a fragment before components are dropped

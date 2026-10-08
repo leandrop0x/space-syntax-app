@@ -3970,14 +3970,16 @@ class _NetworkPainter extends CustomPainter {
 
 /// P33 report rows for the cleanup sheet: the km the motorway switch left out
 /// and the largest roads by name (the engine sends at most ten, longest
-/// first). Empty when the switch was off, or left nothing out.
+/// first), then the km on ways with no name or ref. Empty when the switch was off, or left nothing out.
 List<(String, String)> motorwayLeftOutRows(Map<String, dynamic> cleaning) {
   final len = ((cleaning['motorways_excluded_len_m'] ?? 0) as num).toDouble();
   if (len <= 0) return const [];
   String km(num m) => '${(m / 1000).toStringAsFixed(1)} km';
+  final unnamed = ((cleaning['motorways_excluded_unnamed_len_m'] ?? 0) as num);
   return [
     ('Motorways, expressways, tollways left out', km(len)),
     for (final r in ((cleaning['motorways_excluded_top'] as List?) ?? const []))
       ('   ${(r as Map)['name']}', km((r['len_m'] ?? 0) as num)),
+    if (unnamed > 0) ('   ways with no name or ref', km(unnamed)),
   ];
 }

@@ -486,6 +486,10 @@ pub struct CleaningSummary {
     pub motorways_excluded_len_m: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub motorways_excluded_top: Vec<MotorwayLeftOut>,
+    /// Of that, the km on ways with no name or ref (reported as one line, not
+    /// ranked among the named roads).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub motorways_excluded_unnamed_len_m: f64,
     /// Fix 6b subset of `junctions_induced`: a dead end left on a node that
     /// belonged to an excluded sidewalk/crossing (fix 1) or shadow footway
     /// (F1g), welded at 15 m instead of the mode's normal induce radius —

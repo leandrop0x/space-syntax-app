@@ -63,6 +63,8 @@ pub struct BuildStats {
     /// the switch is off.
     pub motorway_excluded_len_m: f64,
     pub motorway_excluded_top: Vec<(String, f64)>,
+    /// ...and the km of left-out ways that carry no name or ref at all.
+    pub motorway_excluded_unnamed_len_m: f64,
     pub epsg: u32,
     /// S1-S3/R-AREA (pedestrian only) — see `squares::SquaresResult` and
     /// `CleaningSummary`'s own copies of these same numbers, which
@@ -474,6 +476,7 @@ impl Net {
         let mut sidewalk_orphan_nodes: std::collections::HashSet<i64> = std::collections::HashSet::new();
         let mut shadow_excluded_way_ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
         let mut motorway_len = 0.0;
+        let mut motorway_unnamed_len = 0.0;
         let mut motorway_by_name: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
         // S1-S3/R-AREA (pedestrian only): squares collected here, processed
         // in Pass 3 below once the base network (verts+edges) exists — a
@@ -532,7 +535,10 @@ impl Net {
                             w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
                         let len = polyline_len(&pts);
                         motorway_len += len;
-                        *motorway_by_name.entry(osm::road_label(&w.tags)).or_insert(0.0) += len;
+                        match osm::road_label(&w.tags) {
+                            Some(name) => *motorway_by_name.entry(name).or_insert(0.0) += len,
+                            None => motorway_unnamed_len += len,
+                        }
                     }
                 }
                 Selection::Area => {
@@ -681,6 +687,7 @@ impl Net {
             shadow_footways_excluded_ways: shadow_excluded_ways,
             motorway_excluded_len_m: motorway_len,
             motorway_excluded_top: motorway_top,
+            motorway_excluded_unnamed_len_m: motorway_unnamed_len,
             epsg: zone.epsg(),
             squares_found: sq.squares_found,
             squares_zero_entries: sq.squares_zero_entries,

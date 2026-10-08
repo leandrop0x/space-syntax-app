@@ -90,12 +90,10 @@ pub fn left_out_by_motorway_switch(way: &RawWay, params: &Params) -> bool {
         && classify_inner(way, params, false) == Selection::Include
 }
 
-/// What the cleanup report calls a left-out road: its name, else its ref.
-pub fn road_label(tags: &Tags) -> String {
-    tags.name
-        .clone()
-        .or_else(|| tags.ref_.clone())
-        .unwrap_or_else(|| "unnamed road".to_string())
+/// What the cleanup report calls a left-out road: its name, else its ref;
+/// None for a way that has neither (counted together, never named).
+pub fn road_label(tags: &Tags) -> Option<String> {
+    tags.name.clone().or_else(|| tags.ref_.clone())
 }
 
 fn classify_inner(way: &RawWay, params: &Params, honour_motorway_switch: bool) -> Selection {

@@ -236,6 +236,7 @@ fn run_study_on(
     summary.shadow_footways_excluded_len_m = build.shadow_footways_excluded_len_m;
     summary.shadow_footways_excluded_ways = build.shadow_footways_excluded_ways;
     summary.motorways_excluded_len_m = build.motorway_excluded_len_m;
+    summary.motorways_excluded_unnamed_len_m = build.motorway_excluded_unnamed_len_m;
     summary.motorways_excluded_top = build
         .motorway_excluded_top
         .iter()
@@ -2950,13 +2951,15 @@ mod tests {
         let on = run_study(&ex, &mk(true));
         assert!((on.summary.motorways_excluded_len_m - (600.0 + 300.0)).abs() < 25.0,
             "km left out: {}", on.summary.motorways_excluded_len_m);
+        assert_eq!(on.summary.motorways_excluded_top.len(), 1, "only the named road is ranked");
         assert_eq!(on.summary.motorways_excluded_top[0].name, "Test Expressway");
-        assert_eq!(on.summary.motorways_excluded_top[1].name, "unnamed road");
+        assert!(on.summary.motorways_excluded_unnamed_len_m > 100.0, "the unnamed link is its own total");
         let off = run_study(&ex, &mk(false));
         assert_eq!(off.summary.motorways_excluded_len_m, 0.0);
         assert!(off.summary.motorways_excluded_top.is_empty());
         let json = serde_json::to_string(&off.summary).unwrap();
         assert!(!json.contains("motorways_excluded"), "off must write nothing new: {json}");
+        assert_eq!(off.summary.motorways_excluded_unnamed_len_m, 0.0);
         let json_on = serde_json::to_string(&on.summary).unwrap();
         assert!(json_on.contains("motorways_excluded_top"));
     }

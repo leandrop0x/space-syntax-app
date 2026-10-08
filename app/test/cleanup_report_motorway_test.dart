@@ -14,13 +14,15 @@ void main() {
       'motorways_excluded_len_m': 444200.0,
       'motorways_excluded_top': [
         {'name': 'Skyway', 'len_m': 71000.0},
-        {'name': 'unnamed road', 'len_m': 1234.0},
+        {'name': 'A 86', 'len_m': 1234.0},
       ],
+      'motorways_excluded_unnamed_len_m': 5600.0,
     });
-    expect(rows.length, 3);
+    expect(rows.length, 4);
     expect(rows[0], ('Motorways, expressways, tollways left out', '444.2 km'));
     expect(rows[1].$1.trim(), 'Skyway');
     expect(rows[1].$2, '71.0 km');
-    expect(rows[2], ('   unnamed road', '1.2 km'));
+    expect(rows[2], ('   A 86', '1.2 km'));
+    expect(rows[3], ('   ways with no name or ref', '5.6 km'));
   });
 }

@@ -314,6 +314,7 @@ fn main() {
                         .map(|r| format!("{} ({:.1} km)", r.name, r.len_m / 1000.0))
                         .collect::<Vec<_>>()
                         .join(", ")
+                        + &format!("; unnamed ways {:.1} km", res.summary.motorways_excluded_unnamed_len_m / 1000.0)
                 );
             }
 
