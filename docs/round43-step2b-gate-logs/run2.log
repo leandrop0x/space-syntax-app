@@ -1,0 +1,436 @@
+Resolving dependencies...
+Downloading packages...
+  archive 3.6.1 (4.3.0 available)
+  clock 1.1.2 (1.1.3 available)
+  code_assets 1.2.1 (2.1.0 available)
+  cross_file 0.3.5+4 (0.4.0 available)
+  cupertino_icons 1.0.9 (2.0.0 available)
+  dbus 0.7.15 (0.8.0 available)
+  file_selector_android 0.5.2+9 (0.5.2+11 available)
+  file_selector_ios 0.5.3+5 (0.5.3+6 available)
+  file_selector_linux 0.9.4 (0.9.4+1 available)
+  file_selector_macos 0.9.5 (0.9.5+1 available)
+  file_selector_windows 0.9.3+5 (0.9.3+6 available)
+  geolocator 13.0.4 (14.1.1 available)
+  geolocator_android 4.6.2 (5.1.1+1 available)
+  geolocator_platform_interface 4.3.0 (4.4.0 available)
+  hooks 2.0.2 (2.2.0 available)
+  image 4.3.0 (4.10.1 available)
+  jni 1.0.3 (1.1.0 available)
+  jni_flutter 1.0.2 (1.0.4+1 available)
+  material_color_utilities 0.13.0 (0.13.1 available)
+  meta 1.18.3 (1.19.0 available)
+  mime 2.0.0 (2.1.0 available)
+  objective_c 9.5.0 (9.6.2 available)
+  package_info_plus 9.0.1 (10.2.2 available)
+  package_info_plus_platform_interface 3.2.1 (4.1.0 available)
+  pdf 3.12.0 (3.13.1 available)
+  petitparser 7.0.2 (7.1.0 available)
+  platform 3.1.6 (3.2.0 available)
+  pub_semver 2.2.0 (2.2.1 available)
+  qr 3.0.2 (4.0.0 available)
+  record_use 0.6.0 (1.1.1 available)
+  share_plus 10.1.4 (13.3.1 available)
+  share_plus_platform_interface 5.0.2 (7.2.0 available)
+  stack_trace 1.12.1 (1.12.2 available)
+  test_api 0.7.12 (0.7.14 available)
+  url_launcher_linux 3.2.2 (3.2.3 available)
+  url_launcher_windows 3.1.5 (3.1.6 available)
+  vector_math 2.4.0 (2.4.3 available)
+  wakelock_plus 1.5.2 (1.8.1 available)
+  wakelock_plus_platform_interface 1.6.0 (1.7.0 available)
+  win32 5.15.0 (6.4.0 available)
+  xml 6.6.1 (7.1.0 available)
+  yaml 3.1.3 (3.1.4 available)
+Got dependencies!
+42 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+00:00 +0: loading /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart
+00:00 +0: /Users/lrplocalai/dev/ssa-round43/app/test/thumb_test.dart: thumbnail sketch builds and renders
+  no fixture in /tmp/ssatlas/big — run tools/make-atlas-fixture.sh
+00:00 +0 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: page arithmetic filter on: the counts are step 2's
+00:00 +1 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: page arithmetic filter off: no foreground pages, and Foreground only is ignored
+00:00 +2 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: page arithmetic Foreground only (filter on): no measure pages
+00:00 +3 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: page arithmetic "at every radius" foreground: one page per radius, no extra page
+00:00 +4 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: page arithmetic the size estimate follows the page count
+00:00 +5 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: the setting words
+00:00 +6 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: the setting the atlas PDF says >=, the screen keeps ≥
+00:00 +7 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: the setting values print as a slider holds them
+00:00 +8 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: the sheet filter off: no foreground pages, Foreground only greyed, with the line
+00:01 +9 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: the sheet filter off: no foreground pages, Foreground only greyed, with the line
+00:01 +10 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: the sheet filter off: no foreground pages, Foreground only greyed, with the line
+00:01 +11 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: the sheet filter off: no foreground pages, Foreground only greyed, with the line
+00:01 +12 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: the sheet filter off: no foreground pages, Foreground only greyed, with the line
+00:01 +13 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: the sheet filter off: no foreground pages, Foreground only greyed, with the line
+00:01 +14 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: the sheet filter off: no foreground pages, Foreground only greyed, with the line
+00:01 +15 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: the sheet filter off: no foreground pages, Foreground only greyed, with the line
+00:02 +16 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: the sheet filter off: no foreground pages, Foreground only greyed, with the line
+00:02 +17 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_foreground_test.dart: the sheet filter off: no foreground pages, Foreground only greyed, with the line
+00:02 +18 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:02 +19 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:03 +20 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:04 +21 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:04 +22 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:04 +23 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:04 +24 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:05 +25 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:05 +26 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:05 +27 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+Shell: Helvetica has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+00:06 +28 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:06 +29 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:06 +30 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:06 +31 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+Shell: Helvetica-Bold has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+00:07 +32 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+Shell: Helvetica has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+Shell: Helvetica-Bold has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+00:08 +33 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:08 +34 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:08 +35 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:09 +36 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:10 +37 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:10 +38 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:11 +39 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:11 +40 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:12 +41 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+Shell: Helvetica has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+Shell: Helvetica-Bold has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+00:13 +42 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:13 +43 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:14 +44 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+Shell: Helvetica has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+Shell: Helvetica-Bold has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+00:15 +45 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+Shell: Helvetica has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+Shell: Helvetica-Bold has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+Shell: Helvetica has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+Shell: Helvetica-Bold has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+Shell: Helvetica has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+Shell: Helvetica-Bold has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+00:15 +46 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+Shell: Helvetica has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+Shell: Helvetica-Bold has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+00:16 +47 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+Shell: Helvetica has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+Shell: Helvetica-Bold has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+00:16 +48 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:16 +49 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:16 +50 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:17 +51 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:18 +52 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:18 +53 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:19 +54 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:19 +55 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:19 +56 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:19 +57 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:19 +58 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:19 +59 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:19 +60 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:19 +61 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:19 +62 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:19 +63 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:20 +64 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:20 +65 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:20 +66 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:20 +67 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:21 +68 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:23 +69 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:23 +70 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:25 +71 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:25 +71 ~1: /Users/lrplocalai/dev/ssa-round43/app/test/results_bin_test.dart: results.bin matches engine_out.json field for field
+  no cached extract
+00:25 +71 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:26 +71 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/nain_update_test.dart: fixture: NAIN recomputed from stored NC and TD equals a fresh run
+fixture: 60 segments x 4 radii - 240 NAIN values, 0 with no value; differing from the fresh run: 0 (bit for bit); without the TD snap the worst relative difference would be 0.000e+0
+00:26 +72 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:27 +73 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:28 +74 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:29 +75 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+Shell: Helvetica has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+Shell: Helvetica-Bold has no Unicode support see https://github.com/DavBfr/dart_pdf/wiki/Fonts-Management
+00:30 +76 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:31 +77 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:31 +78 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:31 +79 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:31 +80 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:31 +81 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:31 +82 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:31 +83 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:31 +84 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:31 +85 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:31 +86 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:33 +87 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:35 +88 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:37 +89 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:39 +90 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:40 +91 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:41 +92 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:41 +92 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_test.dart: atlas builds from a real study payload
+  no fixture at /tmp/ssatlas/engine_out.json — run tools/make-atlas-fixture.sh
+00:41 +93 ~2: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:41 +93 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:41 +94 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:41 +95 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:41 +96 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:41 +97 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:41 +98 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:42 +99 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:43 +100 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:44 +101 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:44 +102 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:45 +103 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:45 +104 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:46 +105 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:46 +106 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:47 +107 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:47 +108 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:47 +109 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:47 +110 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:48 +111 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:48 +112 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:49 +113 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:50 +114 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:50 +115 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:50 +116 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:50 +117 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:50 +118 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:50 +119 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:50 +120 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:50 +121 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:50 +122 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:50 +123 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:50 +124 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:50 +125 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:51 +126 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:51 +127 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:51 +128 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:51 +129 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:51 +130 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:51 +131 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:51 +132 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:51 +133 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:51 +134 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:51 +135 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:51 +136 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:51 +137 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:51 +138 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:56 +139 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:56 +140 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:57 +141 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:57 +142 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:57 +143 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:57 +144 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:57 +145 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:57 +146 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:57 +147 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:57 +148 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:58 +149 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+00:58 +150 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:00 +151 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:00 +152 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:02 +153 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:02 +154 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:03 +155 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:03 +155 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/nain_update_test.dart: barcelona walkable: NAIN recomputed from stored NC and TD equals a fresh run
+barcelona walkable: 11027 segments x 4 radii - 44106 NAIN values, 2 with no value; differing from the fresh run: 0 (bit for bit); without the TD snap the worst relative difference would be 4.354e-7
+01:04 +155 ~3: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_la_test.dart: the big-city atlas builds within budget
+  set ATLAS_STUDY to a saved study directory
+01:04 +155 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:04 +156 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:04 +157 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:04 +158 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:05 +159 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:05 +160 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:06 +161 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:06 +162 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:06 +163 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:06 +164 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:06 +165 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:07 +166 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:07 +167 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:07 +168 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:07 +169 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:08 +170 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:08 +171 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:08 +172 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:08 +173 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:08 +174 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:08 +175 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:09 +176 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:09 +177 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:11 +178 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:13 +178 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/nain_update_test.dart: venice walkable: NAIN recomputed from stored NC and TD equals a fresh run
+venice walkable: 7009 segments x 2 radii - 14016 NAIN values, 2 with no value; differing from the fresh run: 0 (bit for bit); without the TD snap the worst relative difference would be 1.262e-7
+01:13 +179 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:13 +179 ~4: /Users/lrplocalai/dev/ssa-round43/app/test/engine_test.dart: engine runs Alabang extract through FFI
+  no cached extract
+01:13 +179 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:14 +180 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:15 +181 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:15 +181 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/nain_update_test.dart: barcelona vehicular: NAIN recomputed from stored NC and TD equals a fresh run
+barcelona vehicular: 4398 segments x 2 radii - 8779 NAIN values, 17 with no value; differing from the fresh run: 0 (bit for bit); without the TD snap the worst relative difference would be 7.111e-6
+01:15 +182 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:16 +183 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:16 +184 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:16 +185 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on barcelona walkable (this machine only)
+01:17 +186 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:17 +187 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:17 +188 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:17 +189 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:17 +190 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:17 +191 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:17 +192 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:17 +193 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:17 +194 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:17 +195 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:17 +196 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:17 +197 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:17 +198 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:18 +199 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:18 +200 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:20 +201 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:20 +202 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:21 +203 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:21 +204 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:22 +205 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:24 +206 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:25 +207 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:25 +208 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:25 +209 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:25 +210 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:26 +211 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:26 +212 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:26 +213 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:26 +214 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:26 +215 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:27 +216 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:29 +216 ~5: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_mem_test.dart: build the sidecar from the payload (save-time cost)
+  no fixture in /tmp/ssatlas/big — run tools/make-atlas-fixture.sh
+01:29 +216 ~6: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:29 +216 ~6: /Users/lrplocalai/dev/ssa-round43/app/test/atlas_mem_test.dart: load via the sidecar (export-time cost)
+  no fixture — run tools/make-atlas-fixture.sh
+01:29 +216 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:29 +217 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/region_study_test.dart: the estimator the owner's Paris region against the engine (this machine only)
+01:31 +218 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:32 +219 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:32 +220 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:33 +221 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:35 +222 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:36 +223 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:36 +224 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:36 +225 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:36 +226 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:36 +227 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:36 +228 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:37 +229 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:37 +230 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:37 +231 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:38 +232 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:40 +233 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:40 +234 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:40 +235 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:40 +236 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:40 +237 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:40 +238 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:40 +239 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:40 +240 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:40 +241 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:40 +242 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:41 +243 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:42 +244 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:42 +245 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:42 +246 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:43 +247 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:43 +248 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:43 +249 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:43 +250 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:43 +251 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:44 +252 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:45 +253 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on venice walkable (this machine only)
+01:45 +254 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:45 +255 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:46 +256 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:46 +257 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:47 +258 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:47 +259 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:48 +260 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:48 +261 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:48 +262 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:48 +263 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:51 +264 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +265 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +266 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +267 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +268 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +269 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +270 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +271 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +272 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +273 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +274 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +275 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +276 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +277 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +278 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +279 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +280 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +281 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +282 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +283 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +284 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +285 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +286 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +287 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:52 +288 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:53 +289 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_run_as_variant_test.dart: "Run as walkable network…" opens a sibling screen whose Move pin and route tracing are its own
+01:54 +290 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+01:56 +291 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+01:58 +292 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+01:59 +293 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:00 +294 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:00 +295 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:00 +296 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:01 +297 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:01 +298 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:01 +299 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:01 +300 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:01 +301 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:02 +302 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:03 +303 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:03 +304 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:03 +305 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:03 +306 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:05 +307 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:06 +308 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:07 +309 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:08 +310 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:08 +311 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/walkable_estimator_test.dart: keptWayStats against the run matrix (this machine only) Singapore: real counting is much closer than the old constant, though still high
+02:15 +312 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:16 +313 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:19 +314 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:21 +315 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:23 +316 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:25 +317 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:26 +318 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:26 +319 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:28 +320 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:30 +321 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:31 +322 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:32 +323 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:33 +324 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:33 +325 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:34 +326 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:36 +327 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:36 +328 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:38 +329 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:39 +330 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+02:40 +331 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: the screen's ranges equal AtlasData's on tokyo walkable (this machine only)
+04:11 +332 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: on screen phone (390 px): every measure and radius shows AtlasData's legend
+04:14 +333 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: on screen phone (390 px): the cleanup report has its own control
+04:14 +334 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: on screen tablet (1024 px): every measure and radius shows AtlasData's legend
+04:16 +335 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: on screen tablet (1024 px): the cleanup report has its own control
+04:16 +336 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: on screen desktop (1600 px): every measure and radius shows AtlasData's legend
+04:17 +337 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: on screen desktop (1600 px): the cleanup report has its own control
+04:17 +338 ~7: /Users/lrplocalai/dev/ssa-round43/app/test/legend_test.dart: (tearDownAll)
+04:17 +338 ~7: All tests passed!
