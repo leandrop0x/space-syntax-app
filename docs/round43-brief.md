@@ -245,3 +245,37 @@ policy; the rotation, which he runs himself; the emulator checks at a quiet time
   needs a 12-tester, 14-day closed test before production; internal testing
   works at once).
 - Still open: when the emulator checks may run (a quiet Mac).
+
+## Review — step 1 (architect, 8 Oct, `round43` at `67486e6`) — ACCEPTED
+
+Re-run in a separate checkout of `67486e6` at background priority, against a
+fresh build of `main`'s engine (`git archive main core`).
+
+- **Proofs (architect's own), switch off, study 1200 m, radii 400/800:**
+  Singapore and Barcelona vehicular, Venice and Barcelona walkable — every
+  output file except the marks and the log byte-identical to `main` (7 files
+  each, none added); `cleaning_marks.json` **byte-identical between two branch
+  runs** and equal to `main`'s as a set (order-free canonical hash); sorted
+  cleaning logs equal. **Switch on** (Singapore vehicular): only `manifest.json`
+  differs, by exactly three added keys (`motorways_excluded_len_m`, `_top`,
+  `_unnamed_len_m`), no value changed. 719.5 km left out, Pan-Island Expressway
+  first (87.2 km), unnamed 211.1 km — the whole-island extract: the figure
+  counts the downloaded map, as "Private network excluded" beside it does.
+- **Code:** `left_out_by_motorway_switch` counts only ways the switch alone
+  removed (classified twice, with and without it), so the network is
+  untouched; ties broken by name; the Dart `isMotorwayLike` is the engine's
+  rule line for line, and one shared list of 20 tag cases runs through both.
+- **Gate:** `cargo test` 88 + 13 native and x86_64; `flutter analyze` clean;
+  app suite runs 2 and 3: 318 passed, 7 skipped. **Run 1 ended without a
+  verdict**, its last line in `study_run_test.dart` ("stop, list as interrupted,
+  continue regrouped"). A first run in fresh checkouts then passed on both
+  sides (`main` 285, branch 318).
+- **Open — an intermittent app-suite failure:** 2 of 11 full runs (the coder's
+  first, the architect's first), each in a different test that starts the real
+  engine, both under load; not reproduced since; not shown to come from this
+  step. Step 2's gate keeps full logs (`-r expanded`) so a repeat names its
+  message.
+- **Not seen by eye:** the grey no-value streets on a device and in a printed
+  atlas (tests only) — part of the emulator pass and the owner's device check.
+- Two idle Gradle/Kotlin daemons at normal priority since 09:00, claimed by no
+  window, were stopped by the architect (10:25).
