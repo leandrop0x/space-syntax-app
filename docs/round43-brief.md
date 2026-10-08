@@ -306,3 +306,20 @@ fresh build of `main`'s engine (`git archive main core`).
   foreground pages (architect's recommendation) or the slider's starting point
   (75% of the measure's range). **Owner: "yes correct" — with the filter off
   the atlas prints no foreground pages; 1.35 is gone.** → step 2b.
+
+## Review — step 2b (architect, 8 Oct, `round43` at `14be0e8`) — ACCEPTED
+
+Fresh checkout of `14be0e8`, background priority: `flutter analyze` clean; app
+suite 338 passed, 7 skipped, three of three (full logs kept). No 1.35 left in
+`app/lib` (only unrelated line heights); `foregroundNachThreshold` gone. With
+the filter off the atlas has no foreground pages and "Foreground only" is
+greyed with the owner's line; with it on, step 2's pages and sets unchanged.
+The PDF writes ">=" (`ForegroundSetting.pdfRule`); "≥" remains only in the
+on-screen `rule` and comments. The font-warning guard builds every page kind,
+fails on any "Unable to find a font" line, and proves itself with a companion
+test that draws "≥" and must see the warning.
+
+**Round 43's code is complete** (steps A, A2, 1, 2, 2b). Owed before build 44:
+the emulator checks and new Play screenshots (waiting for a quiet Mac — the
+PlaceWright architect window, session 86, was asked to say when), then the
+build-44 change summary and the owner's approval.

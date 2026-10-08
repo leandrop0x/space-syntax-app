@@ -6,7 +6,9 @@
 > `docs/handover-prompts.md`.
 >
 > **Round 43** (brief `docs/round43-brief.md`, reviews at its end). Branch `round43`, worktree `~/dev/ssa-round43`.
-> Coder window: transcript `b82ffc4e-a913-443e-972c-53f2e03ed5c2.jsonl` (Sonnet; 17% on 8 Oct 09:00).
+> Coder window: **"SS Builder"** (session `local_812b71dd-8b39-4b53-b864-1994de79214a`, transcript
+> `b82ffc4e-a913-443e-972c-53f2e03ed5c2.jsonl`, Sonnet). **The architect sends it every instruction directly
+> (`send_message`) — the owner's wish, 8 Oct; he answers decisions only.**
 > **Step A (Android catch-up) PARTLY ACCEPTED at `dbce7e3`, A2 ACCEPTED at `b6c0c89`:** APK gated (9/9 in the
 > packaged .so — count with `llvm-nm -D`), key script owner-typed and password-first, Play materials and privacy
 > policy true to the code. **Owed before the Play bundle:** the emulator checks (tutorial with a set location, region

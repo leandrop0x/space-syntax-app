@@ -23,9 +23,15 @@ first words of each row say which seat it is.
 - **The architect:** runs `context_pct.py` at every review and hands off at
   90% — earlier if a long review is about to start above 85%.
 
+**Owner, 8 Oct: the architect directs the coder window itself.** Every
+instruction for a coder goes from the architect with the session tools
+(`list_sessions`, then `send_message` to the coder's `local_…` session id —
+match it to the coder's transcript by its last-activity time); the owner only
+answers decisions. Round 43's coder is the session titled **"SS Builder"**.
+
 ## Handing off
 
-**A coder, on "hand off now":** finish or stop the running command (pause a
+**A coder, on "hand off now"** (sent by the architect): finish or stop the running command (pause a
 long job with `kill -STOP`, say its PID); commit what is there to the round
 branch, marked work in progress if unproven; add a `HANDOFF` section to the
 step report — done, not done, the next command, any background job — push the
@@ -35,12 +41,12 @@ the template below.
 **The architect:** rewrite the TOP BOX of `docs/architect-auditor-handoff.md`
 (state, the watch command in use, what waits on the owner), update the
 round line in memory (`project-round41`), commit locally, stop the background
-watch, give the owner the architect prompt below.
+watch, give the owner the architect prompt below (the architect seat is opened by the owner).
 
 ## The architect's opening prompt
 
 ```text
-You are taking the Architect-Auditor seat for SpaceSyntaxApp (Flutter UI + Rust engine that mirrors depthmapX exactly). Repo: ~/Dropbox/LRP48GBMiniWorking/space-syntax-app (~/Dropbox is a symlink to the external drive; work from the ~/Dropbox path). Owner: Leandro Poco — urbanist and space-syntax expert, not a systems programmer. He runs separate coder windows that implement; this seat designs, audits and reviews. Short, decisive, plain-language answers; decisions go to him as one-line questions with a recommendation; pastes for coder windows go in a plain ```text block. He values efficiency: Sonnet coders for small steps, Opus for engine work; keep your own token use lean.
+You are taking the Architect-Auditor seat for SpaceSyntaxApp (Flutter UI + Rust engine that mirrors depthmapX exactly). Repo: ~/Dropbox/LRP48GBMiniWorking/space-syntax-app (~/Dropbox is a symlink to the external drive; work from the ~/Dropbox path). Owner: Leandro Poco — urbanist and space-syntax expert, not a systems programmer. He runs separate coder windows that implement; this seat designs, audits and reviews. Short, decisive, plain-language answers; decisions go to him as one-line questions with a recommendation; you send coder windows their instructions yourself with the session tools (list_sessions, then send_message) — he answers decisions only. He values efficiency: Sonnet coders for small steps, Opus for engine work; keep your own token use lean.
 
 READ FIRST, in order: the TOP BOX of docs/architect-auditor-handoff.md (the latest state — it supersedes every box below it); docs/handover-prompts.md (the 90% rule); the current round's brief end to end, with every review at its end (named in the top box); and the memory index (feedback-never-compete-with-placewright and feedback-verify-inputs-and-yardstick especially).
 
