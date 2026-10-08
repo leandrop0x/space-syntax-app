@@ -6,6 +6,8 @@ October (TestFlight 43 VALID; Mac `mac-43` published). Round 42's record:
 summary and the owner's approval.
 
 **Rules that do not bend:**
+- **Hand off at 90% of the context window** (owner, 8 Oct) — every window,
+  architect and coders; procedure in `docs/handover-prompts.md`.
 - **Never compete with PlaceWright** (owner, 2 Oct). Every heavy command
   (`ss-cli`, `cargo test`/`build`, `flutter test`, the proof scripts, builds)
   runs prefixed with `taskpolicy -b`, which keeps it on the efficiency cores;
