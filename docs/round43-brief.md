@@ -142,3 +142,75 @@ Play upload: it must be retired, never used. The 29 Aug bundle in
    key), anything in Play Console, any upload or publication.
 
 Report in `docs/round43-stepA.md`, commit, push `round43`, stop.
+
+---
+
+## OWNER, 8 Oct — the step-A test APK may carry the old key
+
+The brief's "falls back to debug signing" was wrong: `~/keys/spacesyntaxapp/key.properties`
+still names the old keystore and it resolves on this Mac, so every release build
+signs with the exposed key until the rotation. The owner's ruling: **yes, the test
+APK may be signed with it — emulator only, never copied off this Mac.**
+
+## Review — step A (architect, 8 Oct, `round43` at `dbce7e3`) — PARTLY ACCEPTED
+
+Checked on the exact files, not from the report.
+
+**Accepted:**
+- **The Android build 43.** Re-checked on the APK the coder built (app/ and core/
+  at `dbce7e3` are identical to `main`): the *packaged* `libss_ffi.so` exports
+  9/9 entry points (Gradle strips the packaged copy, so count with `llvm-nm -D`;
+  without `-D` it reads "no symbols" — a yardstick trap, not a fault);
+  permissions INTERNET, fine and coarse location only; versionCode 43,
+  targetSdk 36; signer = the old key, certificate SHA-256 `000af073…6b3e`, as
+  the coder reported.
+- **`tools/make-android-key.sh`.** The owner types the password (hidden, twice,
+  zsh `read -s`); it reaches keytool through the environment
+  (`-storepass:env`), never the command line; nothing prints it; `--rotate`
+  moves the old keystore and its properties file to `~/keys/retired-<date>`
+  (a second retirement the same day gets its own folder), never deleted.
+  One small fix: it retires the old key *before* asking for the password, so a
+  mistyped pair leaves no key until a re-run — ask first, then retire.
+- **Play listing, release notes, Data-safety and App-content answers.**
+  Location declared collected (approximate and precise), not shared, app
+  functionality, processed ephemerally, not linked to identity — the cautious
+  and true declaration; every endpoint in the code is HTTPS.
+- **The privacy policy** — true to the code for every platform: GitHub extracts,
+  Esri imagery (`server.arcgisonline.com`), Apple search only on Apple platforms
+  (`apple_search.dart:32`), iCloud only on Apple platforms (`cloud_sync.dart:157`),
+  the update check only on the Mac (`mac_update.dart:169`); no analytics, fonts
+  or crash-reporting packages. The `ss-extracts` clone holds the same text plus
+  a one-line README link, uncommitted, nothing pushed.
+
+**To fix (step A2, docs and one script):**
+1. The policy omits the app's **first** Overpass server, `overpass-api.de`
+   (`overpass.dart:11`); name all four (also in the clone).
+2. `listing.md`'s "Note on hosting the privacy policy" still lists options — the
+   owner chose `ss-extracts`; say so.
+3. The key script: ask for the password before retiring the old key.
+
+**Not done — owed before the Play bundle:**
+- **The emulator checks** stopped at the samples (launch, location-refused
+  fallback, Intramuros installs and draws). Not run: the tutorial with a set
+  location, a region study, the motorway switch. Android reported "not
+  responding" for System UI and the app at load 37 — a starved emulator most
+  likely, unproven. Re-run when the Mac is quiet, still at background priority.
+- **Screenshots:** sizes right (1350 × 2400, padded, not cropped), but two show
+  bugs — the Library card reads "0 km" and the location-refused screen gives the
+  iPhone settings path. Retake after step 1, and add one coloured results map.
+
+**Added to step 1 (found in step A; app code, so not in step A):**
+- 5. A study under 1 km reads "0 km" on its card on **every platform**
+  (`studies_screen.dart:1129`, integer kilometres) — use `areaWords`.
+- 6. `device_budget.dart:260` tells an Android phone "iOS will probably stop the
+  run"; `location.dart:20` gives the iPhone settings path on Android.
+- 7. Add `app/android/.kotlin/` (the Kotlin compiler's session folder, left by
+  every Android build) to `.gitignore`.
+
+**Process notes:** the coder's Gradle and Kotlin daemons were still alive after
+the report said they were stopped (idle, background priority, 1.4 GB) — the
+architect stopped them. Every later Android build runs with
+`GRADLE_OPTS="-Dorg.gradle.daemon=false"` and checks for daemons afterwards.
+The architect's watch flags `build-android.sh` (the relaxed flag added in
+`33e667b` was refused by the session's safety check and is unused); three alarms
+this step were false (a Kotlin session folder, and the word in two documents).
