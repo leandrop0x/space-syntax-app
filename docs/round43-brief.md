@@ -304,4 +304,5 @@ fresh build of `main`'s engine (`git archive main core`).
 - **"1.35 is not a standard foreground value"** — the slider's value is what
   prints. With the filter off: asked whether the atlas then prints no
   foreground pages (architect's recommendation) or the slider's starting point
-  (75% of the measure's range). Answer pending → step 2b.
+  (75% of the measure's range). **Owner: "yes correct" — with the filter off
+  the atlas prints no foreground pages; 1.35 is gone.** → step 2b.
