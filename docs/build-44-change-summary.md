@@ -147,9 +147,13 @@ everything built since:
   page lists are drawn and counted in tests, but no printed page or phone screen
   has been looked at.
 - **Phone timing** of whole-region studies (all speed figures are the Mac mini's).
-- One intermittent failure: in one of six full test runs in step 1 an end-to-end
-  motorway test failed once and could not be reproduced (five clean runs after it,
-  and the architect's three). Cause unknown.
+- One intermittent test failure, cause unknown: 2 of 11 full app-suite runs in
+  step 1 ended badly — the coder's first run (an end-to-end motorway test) and the
+  architect's first run (study_run_test, 'stop, list as interrupted, continue
+  regrouped'), each a test that starts the real engine, both while the Mac was
+  busy. Neither repeated: the next 21 full runs passed (step 1: 5 + 2, then a
+  fresh first run on main and on the branch; steps 2 and 2b: 3 + 3 each, coder and
+  architect).
 
 ## 7. What build 44 will need
 
