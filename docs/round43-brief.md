@@ -279,3 +279,29 @@ fresh build of `main`'s engine (`git archive main core`).
   atlas (tests only) — part of the emulator pass and the owner's device check.
 - Two idle Gradle/Kotlin daemons at normal priority since 09:00, claimed by no
   window, were stopped by the architect (10:25).
+
+## Review — step 2 (architect, 8 Oct, `round43` at `318c62f`) — ACCEPTED, step 2b to follow
+
+- **Gate re-run** in a fresh checkout of `318c62f`, background priority:
+  `flutter analyze` clean; app suite 333 passed, 7 skipped, **three of three**
+  (the first in the fresh checkout included; full logs kept) — no repeat of
+  step 1's intermittent failure. `core/`, `app/android|ios|macos` unchanged
+  since `67486e6` (the watch's frozen paths).
+- **Code:** the screen filter's rule moved verbatim into `foregroundClears`
+  (`atlas_pdf.dart:292`) and both the screen and the atlas call it — screen
+  and print cannot disagree. Filter on: the atlas prints the slider's measure,
+  value and rule; sheet, cover, titles and footer say so.
+- **`REPRODUCE.txt` left unchanged — accepted:** it travels in the study
+  bundle (`export_share.dart:255`), not with the atlas; the atlas states its
+  own rule.
+- **Confirmed, pre-existing since 28 Aug: the atlas cannot print "≥".** It
+  uses the PDF's built-in Helvetica, which lacks the glyph; a one-line PDF in
+  that font renders "NACH ☐ 1.35" (checked by eye), ">=" renders.
+
+## OWNER, 8 Oct — the atlas's foreground
+
+- **"≥" becomes ">=" in the atlas** (the screen keeps "≥").
+- **"1.35 is not a standard foreground value"** — the slider's value is what
+  prints. With the filter off: asked whether the atlas then prints no
+  foreground pages (architect's recommendation) or the slider's starting point
+  (75% of the measure's range). Answer pending → step 2b.
