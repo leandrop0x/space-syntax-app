@@ -91,7 +91,7 @@ code (`analyze.rs`) is untouched.
   off, one page per radius for the streets that clear it *at that radius*, plus a
   final "at EVERY radius" page. Page titles, the cover, the on-page box and the
   footer name the measure, the value and the rule. The atlas sheet says so before
-  you build: *"Foreground: NACH >= 1.42 at every radius - from your slider"*.
+  you build: *"Foreground: NACH ≥ 1.42 at every radius - from your slider"* (the sheet is on screen, so it keeps "≥"; the printed pages say ">=").
 - **Filter off:** no foreground pages. The atlas sheet says: *"Switch on the
   Foreground filter on the results screen to add foreground pages."*
 - **A new "Foreground only" switch** (available only with the filter on): the
