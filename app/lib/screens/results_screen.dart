@@ -232,12 +232,12 @@ class _ResultsScreenState extends State<ResultsScreen>
   }
 
   /// What the atlas should use as foreground: the slider's setting when the
-  /// filter is on, otherwise null (the atlas's own default).
+  /// filter is on, otherwise null (no foreground pages in the atlas).
   ForegroundSetting? get _foregroundSetting {
     final t = threshold;
     return t == null
         ? null
-        : ForegroundSetting(measure, t, everyRadius: persistent, fromSlider: true);
+        : ForegroundSetting(measure, t, everyRadius: persistent);
   }
 
   /// Range of the current measure across in-study segments, so the slider

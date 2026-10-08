@@ -1,10 +1,12 @@
 // Round 43, step 2: the printed atlas's foreground follows the results
 // screen's slider, and "Foreground only" prints just the foreground pages.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:foreground/atlas_data.dart';
 import 'package:foreground/atlas_options.dart';
 import 'package:foreground/atlas_pdf.dart';
@@ -25,16 +27,18 @@ int _pages(String path) =>
 
 void main() {
   group('page arithmetic', () {
-    test('build 43\'s counts are unchanged', () {
+    test('filter on: the counts are step 2\'s', () {
       expect(atlasPageCount(2, 3, true), 3 + 6 + 4);
-      expect(atlasPageCount(2, 3, false), 3 + 6);
       expect(atlasPageCount(5, 11, true), 3 + 55 + 12);
     });
-    test('Foreground only: no measure pages', () {
+    test('filter off: no foreground pages, and Foreground only is ignored', () {
+      expect(atlasPageCount(2, 3, false), 3 + 6);
+      expect(atlasPageCount(5, 11, false), 3 + 55);
+      expect(atlasPageCount(2, 3, false, foregroundOnly: true), 3 + 6);
+    });
+    test('Foreground only (filter on): no measure pages', () {
       expect(atlasPageCount(2, 3, true, foregroundOnly: true), 3 + 4);
       expect(atlasPageCount(5, 11, true, foregroundOnly: true), 3 + 12);
-      // implies the foreground even if the box is unticked
-      expect(atlasPageCount(2, 3, false, foregroundOnly: true), 3 + 4);
     });
     test('"at every radius" foreground: one page per radius, no extra page', () {
       expect(atlasPageCount(2, 3, true, everyRadius: true), 3 + 6 + 3);
@@ -50,26 +54,26 @@ void main() {
 
   group('the setting', () {
     test('words', () {
-      expect(ForegroundSetting.standard.sheetWords, 'Foreground: NACH ≥ 1.35 (default)');
       expect(
-        const ForegroundSetting('NACH', 1.42, everyRadius: true, fromSlider: true).sheetWords,
+        const ForegroundSetting('NACH', 1.42, everyRadius: true).sheetWords,
         'Foreground: NACH ≥ 1.42 at every radius - from your slider',
       );
       expect(
-        const ForegroundSetting('NAIN', 1.2, fromSlider: true).sheetWords,
+        const ForegroundSetting('NAIN', 1.2).sheetWords,
         contains("each page's radius"),
       );
+    });
+    test('the atlas PDF says >=, the screen keeps ≥', () {
+      const s = ForegroundSetting('NACH', 1.42, everyRadius: true);
+      expect(s.rule, 'NACH ≥ 1.42 at every radius');
+      expect(s.pdfRule, 'NACH >= 1.42 at every radius');
+      expect(s.pdfRule, isNot(contains('≥')));
     });
     test('values print as a slider holds them', () {
       expect(foregroundValueText(1.35), '1.35');
       expect(foregroundValueText(1.4), '1.4');
       expect(foregroundValueText(2), '2');
       expect(foregroundValueText(0.4237), '0.424');
-    });
-    test('the default is NACH 1.35, the 28 Aug request', () {
-      expect(ForegroundSetting.standard.measure, 'NACH');
-      expect(ForegroundSetting.standard.value, foregroundNachThreshold);
-      expect(ForegroundSetting.standard.everyRadius, isFalse);
     });
   });
 
@@ -90,32 +94,70 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    testWidgets('filter off: says the default, and Foreground only changes the pages',
+    testWidgets('filter off: no foreground pages, Foreground only greyed, with the line',
         (t) async {
       await open(t);
+      expect(find.text(atlasForegroundOffWords), findsOneWidget);
+      expect(atlasForegroundOffWords,
+          'Switch on the Foreground filter on the results screen to add foreground pages.');
+      final only = t.widget<SwitchListTile>(find.byKey(const ValueKey('atlas-foreground-only')));
+      expect(only.onChanged, isNull, reason: 'greyed: it cannot be switched on');
+      expect(only.value, isFalse);
+      expect(find.text('Foreground network'), findsNothing);
+      expect(find.textContaining('(default)'), findsNothing);
+      expect(find.textContaining('1.35'), findsNothing);
+      expect(find.textContaining('18 pages'), findsOneWidget); // 3 + 5*3, no foreground
+    });
+
+    testWidgets('filter off: Build carries no foreground', (t) async {
+      AtlasChoice? got;
+      await t.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (c) => TextButton(
+            onPressed: () async =>
+                got = await chooseAtlas(c, radii: const ['100'], segments: 10),
+            child: const Text('open'),
+          ),
+        ),
+      ));
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Build'));
+      await t.pumpAndSettle();
+      expect(got!.foreground, isFalse);
+      expect(got!.foregroundOnly, isFalse);
+    });
+
+    testWidgets('filter on (per radius): words, and Foreground only changes the pages',
+        (t) async {
+      await open(t, setting: const ForegroundSetting('NAIN', 1.2));
       expect(find.byKey(const ValueKey('atlas-foreground-words')), findsOneWidget);
-      expect(find.text('Foreground: NACH ≥ 1.35 (default)'), findsOneWidget);
+      expect(find.textContaining("each page's radius - from your slider"), findsOneWidget);
       expect(find.textContaining('22 pages'), findsOneWidget); // 3 + 5*3 + 4
+      final only = t.widget<SwitchListTile>(find.byKey(const ValueKey('atlas-foreground-only')));
+      expect(only.onChanged, isNotNull);
       await t.tap(find.byKey(const ValueKey('atlas-foreground-only')));
       await t.pumpAndSettle();
       expect(find.textContaining('7 pages'), findsOneWidget); // 3 + 4
     });
 
-    testWidgets('slider on: names measure, value and rule', (t) async {
+    testWidgets('filter on (every radius): names measure, value and rule', (t) async {
       await open(t,
-          setting: const ForegroundSetting('NACH', 1.42, everyRadius: true, fromSlider: true));
+          setting: const ForegroundSetting('NACH', 1.42, everyRadius: true));
       expect(find.text('Foreground: NACH ≥ 1.42 at every radius - from your slider'),
           findsOneWidget);
       expect(find.textContaining('21 pages'), findsOneWidget); // 3 + 15 + 3
     });
 
-    testWidgets('the choice carries Foreground only', (t) async {
+    testWidgets('filter on: the choice carries Foreground only', (t) async {
       AtlasChoice? got;
       await t.pumpWidget(MaterialApp(
         home: Builder(
           builder: (c) => TextButton(
             onPressed: () async => got = await chooseAtlas(c,
-                radii: const ['100'], segments: 10),
+                radii: const ['100'],
+                segments: 10,
+                foregroundSetting: const ForegroundSetting('NACH', 1.4)),
             child: const Text('open'),
           ),
         ),
@@ -205,24 +247,8 @@ void main() {
       expect(checked, 4 * 6 * 2 * data.radii.length);
     });
 
-    test('with the filter off the foreground is build 43\'s: NACH >= 1.35 per radius', () {
-      if (!File(_fixture).existsSync()) return;
-      for (final r in data.radii) {
-        final k = data.keys.indexOf('NACH_R$r');
-        final old = [
-          for (var i = 0; i < data.segmentCount; i++)
-            data.inStudy[i] == 1 &&
-                !data.values[i * data.keys.length + k].isNaN &&
-                data.values[i * data.keys.length + k] >= foregroundNachThreshold
-                ? 1
-                : 0,
-        ];
-        expect(atlasForegroundSurvivors(data, ForegroundSetting.standard, r), old);
-      }
-    });
-
     Future<String> build(String name,
-        {ForegroundSetting? fg, bool only = false, bool section = true}) async {
+        {ForegroundSetting? fg, bool only = false}) async {
       final out = '${dir.path}/$name.pdf';
       await buildAtlasPdf(
         enginePayloadPath: '${dir.path}/engine_out.json',
@@ -234,7 +260,7 @@ void main() {
         studyM: 400,
         measures: const ['NACH', 'NAIN'],
         radii: const ['100', '250', '400'],
-        foregroundSection: section,
+        foregroundSection: fg != null,
         foreground: fg,
         foregroundOnly: only,
         compress: false,
@@ -242,41 +268,124 @@ void main() {
       return out;
     }
 
-    test('page lists: build 43 unchanged, Foreground only, every-radius', () async {
+    test('filter off: no foreground pages, page count = the formula', () async {
       if (!File(_fixture).existsSync()) return;
-      // the temp study has no raw_network.json, so one page fewer than the formula
-      final def = await build('def');
-      expect(_pages(def), atlasPageCount(2, 3, true) - 1);
-      final defText = _strings(def);
-      expect(defText, contains('(1.35)'));
-      expect(defText.where((s) => s == '(EVERY)').length, 1, reason: 'one at-every-radius page');
+      // the temp study has no raw-network page, so one page fewer than the formula
+      final off = await build('off');
+      expect(_pages(off), atlasPageCount(2, 3, false) - 1);
+      final t = _strings(off);
+      expect(t.where((s) => s == '(Foreground)'), isEmpty);
+      expect(t.where((s) => s == '(EVERY)'), isEmpty);
+      expect(t, isNot(contains('(1.35)')));
+      // "Foreground only" with no filter has nothing to print: ignored
+      final offOnly = await build('offonly', only: true);
+      expect(_pages(offOnly), atlasPageCount(2, 3, false) - 1);
+    }, timeout: const Timeout(Duration(minutes: 5)));
 
-      final only = await build('only', only: true);
-      expect(_pages(only), atlasPageCount(2, 3, true, foregroundOnly: true) - 1);
-
-      const every = ForegroundSetting('NAIN', 1.2, everyRadius: true, fromSlider: true);
-      final ev = await build('every', fg: every);
-      expect(_pages(ev), atlasPageCount(2, 3, true, everyRadius: true) - 1);
-      final evText = _strings(ev);
-      expect(evText, contains('(NAIN)'));
-      expect(evText, contains('(1.2)'));
-
-      final evOnly = await build('everyonly', fg: every, only: true);
-      expect(_pages(evOnly), atlasPageCount(2, 3, true, foregroundOnly: true, everyRadius: true) - 1);
-
-      const perRadius = ForegroundSetting('NAIN', 1.2, fromSlider: true);
+    test('filter on: the same page list as step 2', () async {
+      if (!File(_fixture).existsSync()) return;
+      const perRadius = ForegroundSetting('NAIN', 1.2);
       final pr = await build('perradius', fg: perRadius);
       expect(_pages(pr), atlasPageCount(2, 3, true) - 1);
-      expect(_strings(pr).where((s) => s == '(EVERY)').length, 1);
+      final prText = _strings(pr);
+      expect(prText.where((s) => s == '(EVERY)').length, 1);
+      expect(prText, contains('(NAIN)'));
+      expect(prText, contains('(1.2)'));
+      expect(prText, contains('(>=)'));
+
+      final only = await build('only', fg: perRadius, only: true);
+      expect(_pages(only), atlasPageCount(2, 3, true, foregroundOnly: true) - 1);
+
+      const every = ForegroundSetting('NAIN', 1.2, everyRadius: true);
+      final ev = await build('every', fg: every);
+      expect(_pages(ev), atlasPageCount(2, 3, true, everyRadius: true) - 1);
+
+      final evOnly = await build('everyonly', fg: every, only: true);
+      expect(_pages(evOnly),
+          atlasPageCount(2, 3, true, foregroundOnly: true, everyRadius: true) - 1);
     }, timeout: const Timeout(Duration(minutes: 5)));
 
-    test('Foreground only drops the measure pages\' titles', () async {
+    test('the atlas PDF never prints "≥"', () async {
       if (!File(_fixture).existsSync()) return;
-      final only = _strings(await build('only2', only: true));
-      final full = _strings(await build('full2'));
-      // a measure page is titled with the measure's full name; the foreground-only atlas has none
-      expect(full.length, greaterThan(only.length));
-      expect(only, contains('(Foreground)'));
+      final text = latin1.decode(File(await build('ge',
+              fg: const ForegroundSetting('NACH', 1.4, everyRadius: true)))
+          .readAsBytesSync());
+      expect(text.contains('\u2265'), isFalse);
     }, timeout: const Timeout(Duration(minutes: 5)));
+
+    test('the detector sees a missing character (so a clean run means something)', () async {
+      final captured = <String>[];
+      final oldDebugPrint = debugPrint;
+      debugPrint = (String? m, {int? wrapWidth}) {
+        if (m != null) captured.add(m);
+      };
+      try {
+        await runZoned(() async {
+          final doc = pw.Document(compress: false);
+          doc.addPage(pw.Page(build: (c) => pw.Text('NACH \u2265 1.4')));
+          await doc.save();
+        }, zoneSpecification: ZoneSpecification(print: (a, b, c, line) => captured.add(line)));
+      } finally {
+        debugPrint = oldDebugPrint;
+      }
+      expect(captured.where((l) => l.contains('Unable to find a font')), isNotEmpty);
+    });
+
+    test('a full atlas, every page kind, prints no font warning', () async {
+      if (!File(_fixture).existsSync()) return;
+      // a raw-network page needs the file the app keeps beside the study
+      File('${dir.path}/raw_network.json').writeAsStringSync(jsonEncode({
+        'lines': [
+          [[0.0, 0.0], [50.0, 50.0]],
+          [[50.0, 50.0], [90.0, 10.0]],
+        ],
+      }));
+      final captured = <String>[];
+      final oldDebugPrint = debugPrint;
+      debugPrint = (String? m, {int? wrapWidth}) {
+        if (m != null) captured.add(m);
+      };
+      try {
+        Future<void> one(String name, {double? band, bool motorways = false, bool every = false}) =>
+            runZoned(
+              () => buildAtlasPdf(
+                enginePayloadPath: '${dir.path}/engine_out.json',
+                lat: _lat,
+                lon: _lon,
+                place: '$_lat, $_lon',
+                outPath: '${dir.path}/$name.pdf',
+                studyName: 'Irregular',
+                epsg: 32651,
+                studyM: band == null ? 400 : null,
+                regionBandM: band,
+                motorwaysOut: motorways,
+                // every measure and radius, the foreground pages, the lot
+                foreground: ForegroundSetting('NACH', 0.5, everyRadius: every),
+                compress: false,
+                inProcess: true,
+              ),
+              zoneSpecification: ZoneSpecification(
+                print: (self, parent, zone, line) => captured.add(line),
+              ),
+            );
+        await one('full_pin');
+        await one('full_pin_every', every: true);
+        await one('full_region', band: 400, motorways: true);
+      } finally {
+        debugPrint = oldDebugPrint;
+      }
+      // "Unable to find a font to draw X" is the library saying a character is
+      // missing from the font — the only warning that matters here. (The
+      // "Helvetica has no Unicode support" line is a notice printed whenever
+      // the built-in font is created, whatever the text; it is expected.)
+      final missing = captured.where((l) => l.contains('Unable to find a font')).toList();
+      expect(missing, isEmpty, reason: missing.take(5).join('\n'));
+      final other = captured
+          .where((l) => !l.contains('Unable to find a font') && !l.contains('has no Unicode support'))
+          .toList();
+      expect(other, isEmpty, reason: 'unexpected PDF library output: ${other.take(5)}');
+      // the atlases were really built, each with a raw-network page
+      expect(File('${dir.path}/full_pin.pdf').lengthSync(), greaterThan(20000));
+    }, timeout: const Timeout(Duration(minutes: 10)));
   });
 }
