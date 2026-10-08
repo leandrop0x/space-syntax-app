@@ -23,9 +23,15 @@ first words of each row say which seat it is.
 - **The architect:** runs `context_pct.py` at every review and hands off at
   90% — earlier if a long review is about to start above 85%.
 
+**Owner, 8 Oct: the architect directs the coder window itself.** Every
+instruction for a coder goes from the architect with the session tools
+(`list_sessions`, then `send_message` to the coder's `local_…` session id —
+match it to the coder's transcript by its last-activity time); the owner only
+answers decisions. Round 43's coder is the session titled **"SS Builder"**.
+
 ## Handing off
 
-**A coder, on "hand off now":** finish or stop the running command (pause a
+**A coder, on "hand off now"** (sent by the architect): finish or stop the running command (pause a
 long job with `kill -STOP`, say its PID); commit what is there to the round
 branch, marked work in progress if unproven; add a `HANDOFF` section to the
 step report — done, not done, the next command, any background job — push the
@@ -35,7 +41,7 @@ the template below.
 **The architect:** rewrite the TOP BOX of `docs/architect-auditor-handoff.md`
 (state, the watch command in use, what waits on the owner), update the
 round line in memory (`project-round41`), commit locally, stop the background
-watch, give the owner the architect prompt below.
+watch, give the owner the architect prompt below (the architect seat is opened by the owner).
 
 ## The architect's opening prompt
 
