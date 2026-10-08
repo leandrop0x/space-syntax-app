@@ -226,3 +226,22 @@ hosting decision. The key script asks for the password (twice, matched, length)
 before it retires anything — a mistyped pair now changes nothing; `zsh -n`
 clean. `main` pushed at `13f98c2`. Waiting on the owner: his yes to publish the
 policy; the rotation, which he runs himself; the emulator checks at a quiet time.
+
+## OWNER, 8 Oct — the key, the policy, and build 44 on every platform
+
+- **The key rotation is done** (09:46, by the owner in his own terminal): the old
+  keystore and its properties file are in `~/keys/retired-20261008`, kept; the
+  new keystore and `key.properties` are in place and point at each other.
+  The owner backs up both new files off this Mac.
+- **The privacy policy is published** on his yes: `ss-extracts` `3dcb02a`
+  (policy + one README line); the live file at
+  `https://github.com/leandrop0x/ss-extracts/blob/main/privacy-policy.md`
+  matches the reviewed text byte for byte (checked from outside).
+- **Android ships as build 44, with iPhone and Mac** — the first Play bundle
+  carries round 43 (step 1's Android words and the "0 km" fix), signed with the
+  new key. The architect tells the owner when the bundle is verified and ready,
+  then walks him through Play Console registration (check first: personal or
+  organization developer account — a personal account made after Nov 2023
+  needs a 12-tester, 14-day closed test before production; internal testing
+  works at once).
+- Still open: when the emulator checks may run (a quiet Mac).
