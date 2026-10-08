@@ -164,9 +164,11 @@ is exposed and is being replaced: `tools/make-android-key.sh --rotate`.) Losing 
 key is recoverable through Play support; losing it is still a bad day, so back
 it up.
 
-## Note on hosting the privacy policy
+## Where the privacy policy lives
 
-Play requires the policy at a public URL. The app's own repository is private,
-so the options are: publish it in the public `ss-extracts` repository and use
-its GitHub URL; put it in a public GitHub Gist; or host it on any site you
-own. It has to stay reachable for as long as the app is listed.
+Decided (owner, 8 October 2026): the policy lives in the public `ss-extracts`
+repository, at
+`https://github.com/leandrop0x/ss-extracts/blob/main/privacy-policy.md`, and
+that is the URL to give Play. It is published there only after the owner's
+explicit yes; until then the file exists only as a local, uncommitted copy. It
+has to stay reachable for as long as the app is listed.

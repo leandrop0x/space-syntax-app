@@ -24,6 +24,24 @@ PROPS=$KEYS/spacesyntaxapp/key.properties
 JAVA_HOME=${JAVA_HOME:-$(ls -d ~/dev/jdk-17*/Contents/Home 2>/dev/null | head -1)}
 KEYTOOL=$JAVA_HOME/bin/keytool
 
+if [ -f "$STORE" ] && [ "$1" != "--rotate" ]; then
+  echo "$STORE already exists — refusing to overwrite it. Use --rotate to retire it first."
+  exit 1
+fi
+
+# The owner types the password; this script never invents, prints or stores it
+# anywhere but the chmod-600 key.properties Gradle needs. It is passed to
+# keytool through the environment (not the command line, so `ps` cannot see it).
+[ -t 0 ] || { echo "run this in a Terminal window: it asks you to type the new password"; exit 1; }
+echo "Type the new upload-key password (6+ characters; nothing shows as you type)."
+read -rs "PW?New password: "; echo
+read -rs "PW2?Again: "; echo
+[ "$PW" = "$PW2" ] || { echo "the two did not match; nothing created, nothing retired"; exit 1; }
+[ ${#PW} -ge 6 ] || { echo "too short for keytool; nothing created, nothing retired"; exit 1; }
+export SSA_KEY_PW="$PW"
+
+# (Asked for BEFORE the old key is retired, so a mistyped pair changes nothing.)
+
 if [ -f "$STORE" ]; then
   if [ "$1" = "--rotate" ]; then
     # Move the old key + its password file aside, whole, never opening
@@ -42,17 +60,6 @@ if [ -f "$STORE" ]; then
   fi
 fi
 mkdir -p "$(dirname "$PROPS")"
-
-# The owner types the password; this script never invents, prints or stores it
-# anywhere but the chmod-600 key.properties Gradle needs. It is passed to
-# keytool through the environment (not the command line, so `ps` cannot see it).
-[ -t 0 ] || { echo "run this in a Terminal window: it asks you to type the new password"; exit 1; }
-echo "Type the new upload-key password (6+ characters; nothing shows as you type)."
-read -rs "PW?New password: "; echo
-read -rs "PW2?Again: "; echo
-[ "$PW" = "$PW2" ] || { echo "the two did not match; nothing created"; exit 1; }
-[ ${#PW} -ge 6 ] || { echo "too short for keytool; nothing created"; exit 1; }
-export SSA_KEY_PW="$PW"
 
 "$KEYTOOL" -genkeypair -v \
   -keystore "$STORE" -alias upload \

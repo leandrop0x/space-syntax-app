@@ -35,9 +35,9 @@ service concerned:
 
 - **OpenStreetMap road-centre-line data**, from pre-built extracts hosted on
   GitHub and, where no extract exists, from public Overpass API servers
-  (currently several public instances, among them
-  overpass.private.coffee, overpass.kumi.systems and maps.mail.ru; the app
-  tries them in turn and the list may change). The request names the area
+  (currently four public instances: overpass-api.de, overpass.kumi.systems,
+  maps.mail.ru and overpass.private.coffee; the app tries them in turn and the
+  list may change). The request names the area
   being studied.
 - **Satellite imagery tiles**, from Esri's World Imagery service.
 - **Apple's map search, only if you type in the search field** (iPhone, iPad
