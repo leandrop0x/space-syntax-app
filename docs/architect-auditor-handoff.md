@@ -1,4 +1,30 @@
-> **READ THIS BOX FIRST — FOURTH HANDOFF STATE, 2 October 2026. It supersedes every box below it.**
+> **READ THIS BOX FIRST — FIFTH HANDOFF STATE, 8 October 2026 ~09:10. It supersedes every box below it.**
+>
+> **OWNER'S RULE (8 Oct): every window — architect and coders — hands off at 90% of its context.** Each window has
+> ~1,000,000 tokens; `python3 tools/architect/context_pct.py` shows every window's percentage from its transcript;
+> `watch_step.py` stops with `HANDOFF_DUE` when the watched coder reaches 90%. Procedure and both opening prompts:
+> `docs/handover-prompts.md`.
+>
+> **Round 43** (brief `docs/round43-brief.md`, reviews at its end). Branch `round43`, worktree `~/dev/ssa-round43`.
+> Coder window: transcript `b82ffc4e-a913-443e-972c-53f2e03ed5c2.jsonl` (Sonnet; 17% on 8 Oct 09:00).
+> **Step A (Android catch-up) PARTLY ACCEPTED at `dbce7e3`, A2 ACCEPTED at `b6c0c89`:** APK gated (9/9 in the
+> packaged .so — count with `llvm-nm -D`), key script owner-typed and password-first, Play materials and privacy
+> policy true to the code. **Owed before the Play bundle:** the emulator checks (tutorial with a set location, region
+> study, motorway switch — stopped at load 37), screenshots retaken after step 1 with a coloured results map.
+> **Waiting on the owner:** his yes to publish the privacy policy on `ss-extracts` (the coder pushes it); the key
+> rotation, which he runs himself (`cd ~/dev/ssa-round43 && tools/make-android-key.sh --rotate`, then back up both
+> files); when the emulator checks may run. **Now: step 1** (items 1–4 of the brief + 5–7 from the step-A review),
+> pasted 8 Oct ~09:00. Then step 2. The test APK is signed with the old key (owner's yes: emulator only).
+>
+> **Watch in use (step 1):** `PROJ_DIR=~/.claude/projects/-Volumes-LRP-48GB-M4Pro-Dock-Dropbox-LRP48GBMiniWorking
+> CODER_TRANSCRIPT=b82ffc4e-….jsonl MAIN_CODER_TRANSCRIPT=<same> WORKTREE=~/dev/ssa-round43 BRANCH=round43
+> APP_ALLOWED='^app/((lib|test)/[A-Za-z0-9_./-]+|android/\.kotlin/|android/\.gitignore)$' python3
+> tools/architect/watch_step.py b6c0c89 docs/round43-step1.md 10 none 60` (Bash, `run_in_background`). False alarms
+> seen: the words `keys/` and `build-android.sh` inside documents the coder writes; `app/android/.kotlin/` (a build
+> by-product). The relaxed `ALLOW_ANDROID=1` flag (`33e667b`) was refused by the session's safety check — unused.
+> Android builds run with `GRADLE_OPTS="-Dorg.gradle.daemon=false"` (Gradle's daemon escaped `taskpolicy -b`).
+>
+> **FOURTH HANDOFF STATE, 2 October 2026** (superseded by the box above).
 >
 > **Shipped:** build 41 (24–25 Sep), build 42 (1 Oct: P32) and **BUILD 43 (2 Oct: P33 motorway switch + P30 faster
 > whole-region studies, 47.6 → 4.1 min on Paris walkable, byte-identical) — TestFlight 43 VALID, `mac-43` published.**

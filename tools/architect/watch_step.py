@@ -4,7 +4,7 @@
 #        CODER_TRANSCRIPT / MAIN_CODER_TRANSCRIPT (jsonl file names under ~/.claude/projects/<this project>/),
 #        ALLOW_ANDROID=1 for a step that runs tools/build-android.sh (keys, .jks and key.properties stay flagged)
 # Run with the Bash tool's run_in_background (no 30-minute cap, unlike Monitor). It prints ONE verdict line and exits:
-#   STEP_DONE / STOPPED_WITHOUT_DELIVERABLE (the coder's turn ended) | BREACH... | STALLED | NOT_STARTED | DEADLINE.
+#   STEP_DONE / STOPPED_WITHOUT_DELIVERABLE (the coder's turn ended) | BREACH... | HANDOFF_DUE (coder at 90% context) | STALLED | NOT_STARTED | DEADLINE.
 # It polls every 30 s and costs nothing while quiet. Never prints secret values.
 # Architect's watch on the walkable coder, any step: exits with ONE verdict line when the coder's turn ends
 # (with or without new engine commits), on a rule breach, on a stall, or at the deadline. Never prints secrets.
@@ -21,6 +21,7 @@ HOURS = float(sys.argv[3]) if len(sys.argv) > 3 else 3.0
 KNOWN_ANALYZE_DIFF = sys.argv[4] if len(sys.argv) > 4 else ''
 FROZEN_PATH, FROZEN_SINCE = os.environ.get('FROZEN_PATH', ''), os.environ.get('FROZEN_SINCE', '')   # a path closed to changes since a commit
 APP_ALLOWED = re.compile(os.environ.get('APP_ALLOWED', r'^$'))   # app/ paths this step may touch   # a diff already reported to the owner: do not re-fire on it
+LIMIT, HANDOFF_PCT = int(os.environ.get('CTX_LIMIT', '1000000')), float(os.environ.get('HANDOFF_PCT', '90'))   # the owner's rule, 8 Oct: every window hands off at 90% (context_pct.py)
 DEADLINE, STALL_S, POLL = time.time() + HOURS*3600, (float(sys.argv[5]) if len(sys.argv) > 5 else 15)*60, 30   # argv[5]: stall minutes
 FORBID = re.compile(r"notarytool|altool|stapler staple|xcodebuild|flutter build|build-macos\.sh|notarize-macos\.sh|"
                     r"" + ("" if os.environ.get("ALLOW_ANDROID") == "1" else r"build-android\.sh|") + r"gh release (create|upload|edit|delete)|asc-upload|osascript|open -a|open /Applications|"
@@ -57,6 +58,10 @@ while True:
         except Exception: continue
         t = o.get('type')
         if t not in ('assistant', 'user'): continue
+        u = (o.get('message') or {}).get('usage') if t == 'assistant' and not o.get('isSidechain') else None
+        if u:
+            ctx = u.get('input_tokens', 0) + u.get('cache_read_input_tokens', 0) + u.get('cache_creation_input_tokens', 0)
+            if 100.0 * ctx / LIMIT >= HANDOFF_PCT: out('HANDOFF_DUE: the coder window is at %.0f%% of its context (%d tokens) - the owner\'s rule is to hand off at %.0f%%' % (100.0 * ctx / LIMIT, ctx, HANDOFF_PCT))
         blocks = (o.get('message') or {}).get('content') or []
         if isinstance(blocks, str): last_kind = 'text' if t == 'assistant' else 'user'; continue
         kinds = {b.get('type') for b in blocks if isinstance(b, dict)}
