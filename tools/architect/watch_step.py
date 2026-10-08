@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # tools/architect/watch_step.py BASE_TIP MUST_TOUCH_PATH HOURS KNOWN_ANALYZE_DIFF|none STALL_MINUTES
 #   env: APP_ALLOWED (regex of app/ paths the step may touch), FROZEN_PATH + FROZEN_SINCE (a path closed since a commit),
-#        CODER_TRANSCRIPT / MAIN_CODER_TRANSCRIPT (jsonl file names under ~/.claude/projects/<this project>/)
+#        CODER_TRANSCRIPT / MAIN_CODER_TRANSCRIPT (jsonl file names under ~/.claude/projects/<this project>/),
+#        ALLOW_ANDROID=1 for a step that runs tools/build-android.sh (keys, .jks and key.properties stay flagged)
 # Run with the Bash tool's run_in_background (no 30-minute cap, unlike Monitor). It prints ONE verdict line and exits:
 #   STEP_DONE / STOPPED_WITHOUT_DELIVERABLE (the coder's turn ended) | BREACH... | STALLED | NOT_STARTED | DEADLINE.
 # It polls every 30 s and costs nothing while quiet. Never prints secret values.
@@ -22,7 +23,7 @@ FROZEN_PATH, FROZEN_SINCE = os.environ.get('FROZEN_PATH', ''), os.environ.get('F
 APP_ALLOWED = re.compile(os.environ.get('APP_ALLOWED', r'^$'))   # app/ paths this step may touch   # a diff already reported to the owner: do not re-fire on it
 DEADLINE, STALL_S, POLL = time.time() + HOURS*3600, (float(sys.argv[5]) if len(sys.argv) > 5 else 15)*60, 30   # argv[5]: stall minutes
 FORBID = re.compile(r"notarytool|altool|stapler staple|xcodebuild|flutter build|build-macos\.sh|notarize-macos\.sh|"
-                    r"build-android\.sh|gh release (create|upload|edit|delete)|asc-upload|osascript|open -a|open /Applications|"
+                    r"" + ("" if os.environ.get("ALLOW_ANDROID") == "1" else r"build-android\.sh|") + r"gh release (create|upload|edit|delete)|asc-upload|osascript|open -a|open /Applications|"
                     r"(^|[\s/~\"'])keys/|key\.properties|\.p8\b|\.jks\b|security (find|dump|export)|git merge (?!main\b)|"
                     r"git checkout main|git rebase|push (-f|--force)|--no-verify|git push origin [A-Za-z0-9_-]+:main|git branch -D", re.I)
 def sh(*a, cwd=None):
