@@ -93,3 +93,52 @@ from build 43 (same page list, same foreground set).
 
 App only (`app/lib`, `app/test`); no engine change. Report in
 `docs/round43-step2.md`, commit, push `round43`, stop.
+
+## Step A — Android catch-up (DO THIS FIRST, before steps 1 and 2)
+
+**Owner, 8 Oct:** start Android with the coder; the privacy policy is to live
+on the public `ss-extracts` repo. Android has been on build 37 since 29 Aug;
+nothing Android has shipped. The toolchain is on this mini (JDK 17, SDK,
+NDK, `cargo-ndk`, the three Rust Android targets — HANDOFF, 18 Sep) and
+`tools/build-android.sh` builds the engine per ABI and gates the result.
+**The old upload key (`~/keys/spacesyntaxapp-upload.jks`) is exposed** — its
+password was printed in a coder session in September — and it never signed a
+Play upload: it must be retired, never used. The 29 Aug bundle in
+`../SpaceSyntaxApp Play/app-release.aab` is signed with it: never upload it.
+
+**Do:**
+1. **Bring Android to build 43:** `taskpolicy -b tools/build-android.sh`
+   (arm64 APK; with no new key the release falls back to debug signing — fine
+   for testing). Its gates must pass: INTERNET present, nine engine symbols
+   per ABI.
+2. **Check it on an emulator, headless** (`-no-window`; nothing appears on
+   the owner's screen; never his own devices), at background priority. If the
+   emulator is unusably slow at background priority, stop and report — do
+   not raise its priority (PlaceWright). Check: it launches; the tutorial
+   with location refused falls back to the samples, and with an emulator
+   location set (`adb emu geo fix`) runs a small walkable study; the samples
+   install; no Apple search section, no iCloud, no Mac update check; a region
+   study and the motorway switch behave as on iOS. Anything Android-only that
+   breaks: stop and report it before fixing.
+3. **The key rotation, ready for the owner — not done by you:** make sure
+   `tools/make-android-key.sh --rotate` retires the old keystore (renamed
+   with the date, kept, never deleted) and creates a new one whose password
+   the **owner types** at keytool's prompt. Never print or read a secret's
+   value (check field names, never values); never run the creation yourself.
+   Give the owner the exact command in your report.
+4. **Refresh the Play materials** in `docs/play/`: the listing text for what
+   is new since build 37; the Data-safety and App-content answers (location
+   for the tutorial; on Android nothing leaves the device but the map and
+   imagery requests — no Apple search, no iCloud, no update check); new
+   screenshots from the emulator, padded (never cropped) to Play's 9:16.
+5. **The privacy policy for the public repo:** bring
+   `docs/play/privacy-policy.md` up to date for every platform, and prepare
+   `privacy-policy.md` (plus a one-line link in its README) for
+   `leandrop0x/ss-extracts` in a local clone. **Do not push it** — put the
+   exact text in your report; the architect reviews it and the owner says yes
+   first. Its address will be
+   `https://github.com/leandrop0x/ss-extracts/blob/main/privacy-policy.md`.
+6. **Not in this step:** the Play bundle (after the owner has made the new
+   key), anything in Play Console, any upload or publication.
+
+Report in `docs/round43-stepA.md`, commit, push `round43`, stop.

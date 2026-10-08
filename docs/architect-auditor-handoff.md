@@ -27,6 +27,15 @@
 > `watch_ship.py` for build stages (`ALLOW_ALTOOL=1` for the approved upload). A coder turn that ends while it waits on
 > a background job looks like a stop — read its last message before acting.
 >
+> **8 Oct — both seats handed over** (architect at 78%, coder at 81%). **Round 43 has not started**: no fresh coder window
+> was opened. Order now: **step A, the Android catch-up FIRST** (owner, 8 Oct; privacy policy to live on the public
+> `ss-extracts` repo — prepared, pushed only on his yes), then step 1, then step 2 (atlas foreground follows the
+> slider; 'Foreground only'). Open with the owner: vehicular region mode up to 2 km (his spec: gated streets and
+> expressways in) and bridge testing (Link edits on region studies + a before/after difference map) for pedestrian
+> bridges across the Pasig — briefing `docs/region-mode-vehicular-briefing-2026-10.md`; the walkable Metro Manila
+> region already works on build 43. Android key: the old upload key is EXPOSED — retire, never use; the owner types
+> the new key's password himself.
+>
 > **Round 43 (from 2 Oct):** brief `docs/round43-brief.md`; step 1 = four small fixes (deterministic cleanup marks,
 > the estimate knows the switch, the cleanup report names left-out roads, grey for no-value NAIN), in a FRESH coder
 > window (the old one hit 81%). Branch `round43`, worktree `~/dev/ssa-round43`.
