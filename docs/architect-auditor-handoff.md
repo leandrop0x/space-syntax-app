@@ -15,7 +15,8 @@
 > file (Android signer = the NEW key, not `000af073…`), launch-checks the Mac app (announced); uploads are separate yeses.
 > Then tell him the Android bundle is ready and walk him through Play Console (personal vs organization account first).
 > **Emulator checks** (tutorial with a set location, region study, motorway switch) + new Play screenshots with a
-> coloured results map: run when PlaceWright is quiet — the owner said ok; **PlaceWright architect session 86**
+> coloured results map: **ON HOLD with build 44 until the weekend (owner, 8 Oct evening)**; then run when PlaceWright
+> is quiet; **PlaceWright architect session 86**
 > (`local_a051f2c9-…`) was asked to message this seat when its windows are done or waiting on him; confirm with
 > `uptime` and `list_sessions` before starting; pause with `kill -STOP` if PlaceWright resumes. Check no other Android
 > emulator is running (an "Android screenshot annotation" project exists on this Mac). Open: one intermittent app-suite

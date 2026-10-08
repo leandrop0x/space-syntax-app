@@ -328,4 +328,5 @@ build-44 change summary and the owner's approval.
 
 The build-44 change summary (`a721dde`, reviewed, one correction) went to the
 owner; he holds the build until Sunday 11 October. Nothing is merged or built
-before his yes. The emulator checks may still run when PlaceWright is quiet.
+before his yes. **The emulator checks are on hold too** (owner, same evening) —
+nothing Android runs before the weekend.
