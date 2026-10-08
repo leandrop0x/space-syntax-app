@@ -214,3 +214,13 @@ architect stopped them. Every later Android build runs with
 The architect's watch flags `build-android.sh` (the relaxed flag added in
 `33e667b` was refused by the session's safety check and is unused); three alarms
 this step were false (a Kotlin session folder, and the word in two documents).
+
+## Review — step A2 (architect, 8 Oct, `round43` at `b6c0c89`) — ACCEPTED
+
+All three fixes as asked. The policy names the four Overpass servers in the
+app's order (`overpass.dart:11-14`); the `ss-extracts` clone holds the identical
+file plus the README line, uncommitted, nothing pushed. `listing.md` states the
+hosting decision. The key script asks for the password (twice, matched, length)
+before it retires anything — a mistyped pair now changes nothing; `zsh -n`
+clean. `main` pushed at `13f98c2`. Waiting on the owner: his yes to publish the
+policy; the rotation, which he runs himself; the emulator checks at a quiet time.
