@@ -216,17 +216,28 @@ class _ResultsScreenState extends State<ResultsScreen>
   List<bool>? _thresholdMask() {
     final t = threshold;
     if (t == null) return null;
-    final keys = persistent
-        ? [for (final r in res.radii) '${measure}_R$r']
-        : <String>[key];
+    // the same rule the printed foreground pages use (foregroundClears)
     return [
       for (final s in res.segments)
         s.inStudy &&
-            keys.every((k) {
-              final v = s.values[k];
-              return v != null && v >= t;
-            }),
+            foregroundClears(
+              (k) => s.values[k],
+              measure: measure,
+              value: t,
+              everyRadius: persistent,
+              radii: res.radii,
+              currentKey: key,
+            ),
     ];
+  }
+
+  /// What the atlas should use as foreground: the slider's setting when the
+  /// filter is on, otherwise null (the atlas's own default).
+  ForegroundSetting? get _foregroundSetting {
+    final t = threshold;
+    return t == null
+        ? null
+        : ForegroundSetting(measure, t, everyRadius: persistent, fromSlider: true);
   }
 
   /// Range of the current measure across in-study segments, so the slider
@@ -2526,6 +2537,7 @@ class _ResultsScreenState extends State<ResultsScreen>
       context,
       radii: res.radii,
       segments: res.segments.length,
+      foregroundSetting: _foregroundSetting,
     );
     if (choice == null || !mounted) return;
     setState(() => _sharing = true);
@@ -2602,6 +2614,8 @@ class _ResultsScreenState extends State<ResultsScreen>
         measures: choice.measures,
         radii: choice.radii,
         foregroundSection: choice.foreground,
+        foreground: _foregroundSetting,
+        foregroundOnly: choice.foregroundOnly,
         tilesDir: '$docs/tiles',
         // What is on screen is what prints. The slider is the preview: only the
         // eye can judge whether violet and indigo still separate from a
@@ -3126,8 +3140,12 @@ class _ResultsScreenState extends State<ResultsScreen>
               ),
             ],
             const SizedBox(height: 8),
-            const Text(
-              'Bundle exported to Files > SpaceSyntaxApp > export_latest on every run.',
+            Text(
+              exportLocationWords(
+                isAndroid: Platform.isAndroid,
+                isMacOS: Platform.isMacOS,
+                docsPath: appDocs,
+              ),
               style: TextStyle(fontSize: 11.5, color: _dim),
             ),
           ],
