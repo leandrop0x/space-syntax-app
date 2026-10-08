@@ -58,6 +58,11 @@ pub struct BuildStats {
     /// excluded because it shadows a kept motor street.
     pub shadow_footways_excluded_len_m: f64,
     pub shadow_footways_excluded_ways: usize,
+    /// P33 report (vehicular, switch on): km the motorway switch left out, and
+    /// the largest roads by name (longest first, at most 10). Empty / 0 when
+    /// the switch is off.
+    pub motorway_excluded_len_m: f64,
+    pub motorway_excluded_top: Vec<(String, f64)>,
     pub epsg: u32,
     /// S1-S3/R-AREA (pedestrian only) — see `squares::SquaresResult` and
     /// `CleaningSummary`'s own copies of these same numbers, which
@@ -468,6 +473,8 @@ impl Net {
         // the wider 15 m orphan search.
         let mut sidewalk_orphan_nodes: std::collections::HashSet<i64> = std::collections::HashSet::new();
         let mut shadow_excluded_way_ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
+        let mut motorway_len = 0.0;
+        let mut motorway_by_name: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
         // S1-S3/R-AREA (pedestrian only): squares collected here, processed
         // in Pass 3 below once the base network (verts+edges) exists — a
         // square's entries and interior lines need real edge geometry,
@@ -518,7 +525,16 @@ impl Net {
                     sidewalk_orphan_nodes.extend(w.nodes.iter().copied());
                     other_excluded += 1;
                 }
-                Selection::ExcludedOther => other_excluded += 1,
+                Selection::ExcludedOther => {
+                    other_excluded += 1;
+                    if osm::left_out_by_motorway_switch(w, params) {
+                        let pts: Vec<Pt> =
+                            w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+                        let len = polyline_len(&pts);
+                        motorway_len += len;
+                        *motorway_by_name.entry(osm::road_label(&w.tags)).or_insert(0.0) += len;
+                    }
+                }
                 Selection::Area => {
                     // A ring node counts as a candidate "entry" the moment
                     // ANY kept line touches it (S2's own definition) — even
@@ -650,6 +666,10 @@ impl Net {
         // Smaller components are NOT dropped here: endpoint healing (R6.4c)
         // must get its chance to weld digitisation gaps first. clean() ends
         // with finalize_topology, so analysis sees the pieces the variant keeps.
+        let mut motorway_top: Vec<(String, f64)> = motorway_by_name.into_iter().collect();
+        // longest first; the name breaks ties so the order never varies
+        motorway_top.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        motorway_top.truncate(10);
         let stats = BuildStats {
             included_len_m: included_len,
             private_excluded_len_m: private_len,
@@ -659,6 +679,8 @@ impl Net {
             sidewalk_orphan_verts: orphan_verts,
             shadow_footways_excluded_len_m: shadow_excluded_len,
             shadow_footways_excluded_ways: shadow_excluded_ways,
+            motorway_excluded_len_m: motorway_len,
+            motorway_excluded_top: motorway_top,
             epsg: zone.epsg(),
             squares_found: sq.squares_found,
             squares_zero_entries: sq.squares_zero_entries,

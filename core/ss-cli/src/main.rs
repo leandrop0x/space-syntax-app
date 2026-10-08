@@ -304,6 +304,18 @@ fn main() {
                 res.summary.junction_clusters_consolidated,
                 res.summary.private_excluded_share * 100.0
             );
+            if res.summary.motorways_excluded_len_m > 0.0 {
+                println!(
+                    "  motorway switch: {:.1} km left out; largest: {}",
+                    res.summary.motorways_excluded_len_m / 1000.0,
+                    res.summary
+                        .motorways_excluded_top
+                        .iter()
+                        .map(|r| format!("{} ({:.1} km)", r.name, r.len_m / 1000.0))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
 
             let variant_str = variant.as_str();
             export::write_csv(&outdir.join(format!("results_{variant_str}.csv")), &res.segs, &res.analysis, &res.in_study, variant_str).unwrap();
@@ -340,6 +352,8 @@ fn main() {
                         })
                     })
                     .collect();
+                let mut marks = marks;
+                export::sort_marks(&mut marks);
                 std::fs::write(
                     outdir.join("cleaning_marks.json"),
                     serde_json::to_string(&serde_json::json!({

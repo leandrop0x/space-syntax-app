@@ -235,6 +235,12 @@ fn run_study_on(
     summary.sidewalks_excluded_len_m = build.sidewalks_excluded_len_m;
     summary.shadow_footways_excluded_len_m = build.shadow_footways_excluded_len_m;
     summary.shadow_footways_excluded_ways = build.shadow_footways_excluded_ways;
+    summary.motorways_excluded_len_m = build.motorway_excluded_len_m;
+    summary.motorways_excluded_top = build
+        .motorway_excluded_top
+        .iter()
+        .map(|(name, len_m)| model::MotorwayLeftOut { name: name.clone(), len_m: *len_m })
+        .collect();
     summary.squares_found = build.squares_found;
     summary.squares_zero_entries = build.squares_zero_entries;
     summary.squares_sharing_an_edge = build.squares_sharing_an_edge;
@@ -2899,5 +2905,59 @@ mod tests {
         let res = run_study(&ex, &cfg);
         assert_eq!(res.summary.components_kept, 2, "main and the band piece: {:?}", res.summary);
         assert_eq!(res.summary.components_outside_study, 1, "the piece beyond the box");
+    }
+
+    /// P33 report: with the switch on the summary says how many km it left out
+    /// and names the biggest roads; with it off nothing about it is written.
+    #[test]
+    fn motorway_switch_is_reported_by_name() {
+        let (lat0, lon0) = (0.0, 101.0);
+        let ll = |x: f64, y: f64| (lat0 + y / 111_320.0, lon0 + x / 111_320.0);
+        let mut nodes = Vec::new();
+        let id = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            let n = nodes.len() as i64 + 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: n, lat, lon });
+            n
+        };
+        let g: Vec<Vec<i64>> = (0..4)
+            .map(|r| (0..4).map(|c| id(c as f64 * 100.0 - 150.0, r as f64 * 100.0 - 150.0, &mut nodes)).collect())
+            .collect();
+        let mut ways = Vec::new();
+        let mut wid = 0i64;
+        for r in 0..4 {
+            wid += 1;
+            ways.push(RawWay { id: wid, nodes: g[r].clone(), tags: tags(&[("highway", "residential"), ("name", "Row")]) });
+            wid += 1;
+            ways.push(RawWay { id: wid, nodes: (0..4).map(|k| g[k][r]).collect(), tags: tags(&[("highway", "residential"), ("name", "Col")]) });
+        }
+        let a = id(-300.0, 500.0, &mut nodes);
+        let b = id(300.0, 500.0, &mut nodes);
+        wid += 1;
+        ways.push(RawWay { id: wid, nodes: vec![a, b], tags: tags(&[("highway", "motorway"), ("name", "Test Expressway")]) });
+        let c = id(0.0, 520.0, &mut nodes);
+        wid += 1;
+        ways.push(RawWay { id: wid, nodes: vec![b, c], tags: tags(&[("highway", "motorway_link")]) });
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(), pin_lat: lat0, pin_lon: lon0,
+            fetch_radius_m: 800.0, nodes, ways, relations: vec![],
+        };
+        let mk = |on: bool| StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 300.0, study_box: None,
+            radii: vec![400.0], include_rn: false, gates: vec![], edits: vec![],
+            params: Params { exclude_motorways: on, ..Params::default() },
+        };
+        let on = run_study(&ex, &mk(true));
+        assert!((on.summary.motorways_excluded_len_m - (600.0 + 300.0)).abs() < 25.0,
+            "km left out: {}", on.summary.motorways_excluded_len_m);
+        assert_eq!(on.summary.motorways_excluded_top[0].name, "Test Expressway");
+        assert_eq!(on.summary.motorways_excluded_top[1].name, "unnamed road");
+        let off = run_study(&ex, &mk(false));
+        assert_eq!(off.summary.motorways_excluded_len_m, 0.0);
+        assert!(off.summary.motorways_excluded_top.is_empty());
+        let json = serde_json::to_string(&off.summary).unwrap();
+        assert!(!json.contains("motorways_excluded"), "off must write nothing new: {json}");
+        let json_on = serde_json::to_string(&on.summary).unwrap();
+        assert!(json_on.contains("motorways_excluded_top"));
     }
 }

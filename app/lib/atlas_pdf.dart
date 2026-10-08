@@ -125,8 +125,12 @@ String atlasLegendValue(double v) => v.abs() >= 100
 
 /// The legend's rows, highest class first — the order the eye looks for the
 /// foreground network — and only the classes something landed in.
+///
+/// [noValue] is how many in-study streets have no value for the measure (NAIN
+/// only): when there are any, one last row — a grey swatch, "no value" and
+/// its count — follows the lowest class. Its klass is [noValueClass].
 List<({int klass, String range, int count})> atlasLegendRows(
-        List<({double lo, double hi, int count})> ranges) =>
+        List<({double lo, double hi, int count})> ranges, {int noValue = 0}) =>
     [
       for (var c = ranges.length - 1; c >= 0; c--)
         if (ranges[c].count > 0)
@@ -135,7 +139,11 @@ List<({int klass, String range, int count})> atlasLegendRows(
             range: '${atlasLegendValue(ranges[c].lo)} - ${atlasLegendValue(ranges[c].hi)}',
             count: ranges[c].count,
           ),
+      if (noValue > 0) (klass: noValueClass, range: 'no value', count: noValue),
     ];
+
+/// A legend swatch's colour: the ramp's, or the grey of "no value".
+int atlasLegendHex(int klass) => klass == noValueClass ? noValueHex : atlasRampHex[klass];
 
 const atlasLegendTitle = 'Quantiles - equal count per class';
 
@@ -495,7 +503,7 @@ Future<String> _buildSync({
                       ),
                     ),
                     // bottom left, clear of the scale bar beneath it
-                    pw.Positioned(left: 14, bottom: 34, child: _legend(ranges)),
+                    pw.Positioned(left: 14, bottom: 34, child: _legend(ranges, noValue: res.noValueCount(key))),
                   ]),
                 ),
               ),
@@ -656,8 +664,8 @@ pw.Widget _footer(String text, int page, int total) => pw.Row(
 ///
 /// Ranges matter. "low to high" tells a reader nothing about whether the red
 /// streets are marginally ahead or in a different league; the numbers do.
-pw.Widget _legend(List<({double lo, double hi, int count})> ranges) {
-  final shown = atlasLegendRows(ranges);
+pw.Widget _legend(List<({double lo, double hi, int count})> ranges, {int noValue = 0}) {
+  final shown = atlasLegendRows(ranges, noValue: noValue);
   if (shown.isEmpty) {
     return pw.Row(children: [
       pw.Text('low ', style: const pw.TextStyle(fontSize: 7.5)),
@@ -686,7 +694,7 @@ pw.Widget _legend(List<({double lo, double hi, int count})> ranges) {
           pw.Padding(
             padding: const pw.EdgeInsets.only(bottom: 1),
             child: pw.Row(children: [
-              pw.Container(width: 16, height: 7, color: _c(_rampHex[r.klass])),
+              pw.Container(width: 16, height: 7, color: _c(atlasLegendHex(r.klass))),
               pw.SizedBox(width: 4),
               pw.Text(r.range,
                   style: const pw.TextStyle(
@@ -1223,6 +1231,24 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
         _poly(g, res, i, px, py);
         g.strokePath();
       }
+    }
+    // streets with no value: neutral grey, under the spectrum (they carry no
+    // information to put on top)
+    g.setStrokeColor(_c(_dimmedHex(noValueHex)));
+    g.setLineWidth(0.3);
+    for (var i = 0; i < res.segmentCount; i++) {
+      if (res.inStudy[i] == 1 || classes[i] != noValueClass) continue;
+      if (!_onPage(res, i, px, py, size)) continue;
+      _poly(g, res, i, px, py);
+      g.strokePath();
+    }
+    g.setStrokeColor(_c(noValueHex));
+    g.setLineWidth(0.45);
+    for (var i = 0; i < res.segmentCount; i++) {
+      if (res.inStudy[i] == 0 || classes[i] != noValueClass) continue;
+      if (!_onPage(res, i, px, py, size)) continue;
+      _poly(g, res, i, px, py);
+      g.strokePath();
     }
     for (var klass = 0; klass < _rampHex.length; klass++) {
       g.setStrokeColor(_c(_rampHex[klass]));

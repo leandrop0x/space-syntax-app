@@ -34,14 +34,15 @@ Future<String?> _suggestFromCells(List<String> paths, double lat, double lon) =>
 /// tries to send the State's own Timer field along with it (unsendable) —
 /// a real failure, caught by navigation_test.dart's fake-async harness.
 Future<PreLoadEstimate> _estimateFromDisk(String docs, double lat, double lon, double fetchR,
-        bool isPedestrian, bool includePrivate) =>
+        bool isPedestrian, bool includePrivate, bool excludeMotorways) =>
     Isolate.run(() => estimateSegmentsForStudy(
         docs: docs,
         lat: lat,
         lon: lon,
         fetchR: fetchR,
         isPedestrian: isPedestrian,
-        includePrivate: includePrivate));
+        includePrivate: includePrivate,
+        excludeMotorways: excludeMotorways));
 
 const _bg = Color(0xFF10141A);
 const _surface = Color(0xFF161B22);
@@ -124,7 +125,7 @@ class _PinScreenState extends State<PinScreen> {
   String? _estimateCaveat;
   Timer? _estimateDebounce;
   int _estimateSeq = 0;
-  (double, double, String, bool)? _lastEstimateKey;
+  (double, double, String, bool, bool)? _lastEstimateKey;
 
   @override
   void initState() {
@@ -184,7 +185,7 @@ class _PinScreenState extends State<PinScreen> {
   /// changed since the last one — so this is safe to call unconditionally
   /// from build() without re-reading a region's cells every frame.
   void _maybeScheduleEstimateRefresh() {
-    final key = (_pin.value.$1, _pin.value.$2, graphVariant, includePrivate);
+    final key = (_pin.value.$1, _pin.value.$2, graphVariant, includePrivate, excludeMotorways);
     if (key == _lastEstimateKey) return;
     _lastEstimateKey = key;
     _scheduleEstimateRefresh();
@@ -201,8 +202,9 @@ class _PinScreenState extends State<PinScreen> {
       final fr = fetchR;
       final ped = isPedestrian;
       final priv = includePrivate;
+      final noMotorways = excludeMotorways && !ped;
       final seq = ++_estimateSeq;
-      final est = await _estimateFromDisk(appDocs, lat, lon, fr, ped, priv);
+      final est = await _estimateFromDisk(appDocs, lat, lon, fr, ped, priv, noMotorways);
       if (!mounted || seq != _estimateSeq) return;
       setState(() {
         _diskSegments = est.fromMap ? est.segments : null;

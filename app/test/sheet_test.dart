@@ -82,7 +82,8 @@ void main() {
         // same words, from the same function
         expect(sp.title, atlasMapTitle(m, r));
         final rows = sheetLegendRows(sp, data);
-        expect(rows, atlasLegendRows(data.classRanges(sp.key)));
+        expect(rows,
+            atlasLegendRows(data.classRanges(sp.key), noValue: data.noValueCount(sp.key)));
         // and they really are on the atlas's pages: every number the
         // picture's legend prints is a word the PDF drew
         for (final row in rows) {

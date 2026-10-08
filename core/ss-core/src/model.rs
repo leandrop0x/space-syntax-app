@@ -423,6 +423,17 @@ pub struct LogRow {
     pub at: Option<(f64, f64)>,
 }
 
+fn is_zero_f64(v: &f64) -> bool {
+    *v == 0.0
+}
+
+/// One road the motorway switch left out, with its length in metres.
+#[derive(Clone, Debug, Serialize)]
+pub struct MotorwayLeftOut {
+    pub name: String,
+    pub len_m: f64,
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CleaningSummary {
     pub roundabouts_collapsed: usize,
@@ -468,6 +479,13 @@ pub struct CleaningSummary {
     pub shadow_footways_excluded_len_m: f64,
     #[serde(default)]
     pub shadow_footways_excluded_ways: usize,
+    /// P33 report (vehicular, "Leave out motorways" on): km the switch left
+    /// out, and the largest roads by name. Not written at all when the
+    /// switch is off, so the summary is byte-for-byte what it was.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub motorways_excluded_len_m: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub motorways_excluded_top: Vec<MotorwayLeftOut>,
     /// Fix 6b subset of `junctions_induced`: a dead end left on a node that
     /// belonged to an excluded sidewalk/crossing (fix 1) or shadow footway
     /// (F1g), welded at 15 m instead of the mode's normal induce radius —

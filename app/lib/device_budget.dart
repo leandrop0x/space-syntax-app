@@ -257,7 +257,7 @@ SizeEstimate assessStudy({
       headline: 'High crash risk on this device',
       detail:
           '$size $needs, so '
-          '${Platform.isMacOS ? 'the system will be under heavy memory pressure and may stop the run' : 'iOS will probably stop the run'} '
+          '${memoryStopWords(isMacOS: Platform.isMacOS, isIOS: Platform.isIOS, isAndroid: Platform.isAndroid)} '
           'before it finishes — likely more than once. Progress is saved as '
           'it goes and you can resume, so you may still get there; each '
           'attempt takes roughly ${minutes.round()} minutes — a planning '
@@ -385,12 +385,47 @@ bool _isPrivatePedestrian(Map<String, dynamic> tags) {
   return tags['access'] == 'private' || tags['access'] == 'no';
 }
 
+/// What the "High crash risk" note says will stop a run that is too big for the
+/// device — the operating system's own name, never another platform's.
+String memoryStopWords({
+  required bool isMacOS,
+  required bool isIOS,
+  required bool isAndroid,
+}) {
+  if (isMacOS) {
+    return 'the system will be under heavy memory pressure and may stop the run';
+  }
+  if (isIOS) return 'iOS will probably stop the run';
+  if (isAndroid) return 'Android will probably stop the run';
+  return 'the system will probably stop the run';
+}
+
+/// P33: mirrors ss-core's `is_motorway_like` (osm.rs) tag for tag — a
+/// motorway or motorway_link; a trunk or trunk_link closed to BOTH walkers and
+/// cyclists (foot=no and bicycle=no); anything tagged motorroad, expressway or
+/// toll = yes. The shared case list in
+/// `tools/fixtures/motorway_tag_cases.json` is run through both, so the two
+/// cannot drift apart unnoticed.
+bool isMotorwayLike(Map<String, dynamic> tags) {
+  final hw = tags['highway'];
+  return hw == 'motorway' ||
+      hw == 'motorway_link' ||
+      ((hw == 'trunk' || hw == 'trunk_link') &&
+          tags['foot'] == 'no' &&
+          tags['bicycle'] == 'no') ||
+      tags['motorroad'] == 'yes' ||
+      tags['expressway'] == 'yes' ||
+      tags['toll'] == 'yes';
+}
+
 /// Would ss-core's classify() keep this way? See the file header for what
-/// is deliberately left out.
+/// is deliberately left out. [excludeMotorways] is the pin screen's "Leave out
+/// motorways, expressways, tollways" switch (vehicular only, like the engine).
 bool _keptWay(
   Map<String, dynamic> tags, {
   required bool pedestrian,
   required bool includePrivate,
+  bool excludeMotorways = false,
 }) {
   final hw = tags['highway'] as String?;
   if (hw == null) return false;
@@ -415,6 +450,7 @@ bool _keptWay(
     includedClass = _includeVehicular.contains(hw);
   }
   if (!includedClass) return false;
+  if (!pedestrian && excludeMotorways && isMotorwayLike(tags)) return false;
   if (pedestrian && (tags['foot'] == 'no' || tags['foot'] == 'private')) {
     return false;
   }
@@ -452,11 +488,13 @@ double keptWayLengthMeters(
   List<dynamic> ways, {
   required bool pedestrian,
   required bool includePrivate,
+  bool excludeMotorways = false,
 }) => keptWayStats(
   nodePos,
   ways,
   pedestrian: pedestrian,
   includePrivate: includePrivate,
+  excludeMotorways: excludeMotorways,
 ).lengthM;
 
 /// Kept-way length and the junction-to-junction segment count the engine's
@@ -510,6 +548,7 @@ KeptWayStats keptWayStats(
   List<dynamic> ways, {
   required bool pedestrian,
   required bool includePrivate,
+  bool excludeMotorways = false,
 }) {
   final degree = <int, int>{};
   var totalLen = 0.0;
@@ -522,6 +561,7 @@ KeptWayStats keptWayStats(
       tags,
       pedestrian: pedestrian,
       includePrivate: includePrivate,
+      excludeMotorways: excludeMotorways,
     )) {
       continue;
     }
@@ -616,6 +656,7 @@ PreLoadEstimate estimateSegmentsForStudy({
   required double fetchR,
   required bool isPedestrian,
   required bool includePrivate,
+  bool excludeMotorways = false,
 }) {
   Map<int, List<double>>? nodePos;
   List<dynamic>? ways;
@@ -655,6 +696,7 @@ PreLoadEstimate estimateSegmentsForStudy({
       ways,
       pedestrian: isPedestrian,
       includePrivate: includePrivate,
+      excludeMotorways: excludeMotorways,
     );
     return PreLoadEstimate(
       stats.segments,

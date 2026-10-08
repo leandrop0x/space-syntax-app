@@ -1126,7 +1126,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
     final stale = e.status == StudyStatus.complete && studyNeedsRerun(e.meta, e.dir);
     final unfinished =
         e.status == StudyStatus.interrupted || e.status == StudyStatus.running;
-    final km = e.studyM ~/ 1000;
+    // areaWords, not integer km: a 500 m study read "0 km"
+    final km = areaWords(e.studyM);
     return InkWell(
       onTap: () => _open(e),
       onLongPress: () => _studyMenu(e),
@@ -1207,10 +1208,10 @@ class _StudiesScreenState extends State<StudiesScreen> {
                   unfinished
                       ? _stateLine(e)
                       : e.status == StudyStatus.fromCloud
-                          ? '$km km - tap to run'
+                          ? '$km - tap to run'
                           : stale
-                              ? '$km km - re-run needed'
-                              : '$km km - $saved',
+                              ? '$km - re-run needed'
+                              : '$km - $saved',
                   maxLines: unfinished ? 2 : 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1272,7 +1273,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
                   e.isRegion
                       ? '${e.regionName ?? 'Whole region'} - walkable, up to '
                           '${e.radii.isEmpty ? 2 : (e.radii.reduce(math.max) / 1000).toStringAsFixed(1)} km - $saved'
-                      : '${e.studyM ~/ 1000} km - ${e.meta['gates'] ?? 0} gates - '
+                      : '${areaWords(e.studyM)} - ${e.meta['gates'] ?? 0} gates - '
                           '${named ? '${e.coords} - ' : ''}$saved'
                           '${e.includePrivate ? ' - private roads in' : ''}'
                           '${e.excludeMotorways ? ' - motorways out' : ''}',
