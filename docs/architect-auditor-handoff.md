@@ -5,20 +5,23 @@
 > `watch_step.py` stops with `HANDOFF_DUE` when the watched coder reaches 90%. Procedure and both opening prompts:
 > `docs/handover-prompts.md`.
 >
-> **Round 43** (brief `docs/round43-brief.md`, reviews at its end). Branch `round43`, worktree `~/dev/ssa-round43`.
-> Coder window: **"SS Builder"** (session `local_812b71dd-8b39-4b53-b864-1994de79214a`, transcript
-> `b82ffc4e-a913-443e-972c-53f2e03ed5c2.jsonl`, Sonnet). **The architect sends it every instruction directly
-> (`send_message`) — the owner's wish, 8 Oct; he answers decisions only.**
-> **Step A (Android catch-up) PARTLY ACCEPTED at `dbce7e3`, A2 ACCEPTED at `b6c0c89`:** APK gated (9/9 in the
-> packaged .so — count with `llvm-nm -D`), key script owner-typed and password-first, Play materials and privacy
-> policy true to the code. **Owed before the Play bundle:** the emulator checks (tutorial with a set location, region
-> study, motorway switch — stopped at load 37), screenshots retaken after step 1 with a coloured results map.
-> **Waiting on the owner:** his yes to publish the privacy policy on `ss-extracts` (the coder pushes it); the key
-> rotation, which he runs himself (`cd ~/dev/ssa-round43 && tools/make-android-key.sh --rotate`, then back up both
-> files); when the emulator checks may run. **Now: step 1** (items 1–4 of the brief + 5–7 from the step-A review),
-> pasted 8 Oct ~09:00. Then step 2. The test APK is signed with the old key (owner's yes: emulator only).
+> **Round 43** (brief `docs/round43-brief.md`, every review at its end). Branch `round43` at `a721dde`, worktree
+> `~/dev/ssa-round43`. **All of round 43's code is ACCEPTED** (A, A2, 1, 2, 2b). Done with the owner on 8 Oct: key
+> rotated (he ran it), privacy policy published on `ss-extracts` (`3dcb02a`, verified live), Android ships as **44 with
+> iPhone/Mac**, the atlas prints no foreground without the slider and ">=" for "≥". **Build-44 change summary**
+> (`docs/build-44-change-summary.md` on `round43`, reviewed and corrected) **sent to the owner — he HOLDS build 44
+> until the weekend (Sunday 11 Oct); ask him then.** On his yes: coder merges, bumps to `1.0.0+44`, builds iOS, Mac and
+> Android (`build-android.sh play` + a test APK, Gradle daemon off) at background priority; architect verifies every
+> file (Android signer = the NEW key, not `000af073…`), launch-checks the Mac app (announced); uploads are separate yeses.
+> Then tell him the Android bundle is ready and walk him through Play Console (personal vs organization account first).
+> **Emulator checks** (tutorial with a set location, region study, motorway switch) + new Play screenshots with a
+> coloured results map: run when PlaceWright is quiet — the owner said ok; **PlaceWright architect session 86**
+> (`local_a051f2c9-…`) was asked to message this seat when its windows are done or waiting on him; confirm with
+> `uptime` and `list_sessions` before starting; pause with `kill -STOP` if PlaceWright resumes. Check no other Android
+> emulator is running (an "Android screenshot annotation" project exists on this Mac). Open: one intermittent app-suite
+> failure (2 of 23 runs, step 1 only, cause unknown).
 >
-> **Watch in use (step 1):** `PROJ_DIR=~/.claude/projects/-Volumes-LRP-48GB-M4Pro-Dock-Dropbox-LRP48GBMiniWorking
+> **Watch command (last used for the change summary; adapt BASE/MUST_TOUCH):** `PROJ_DIR=~/.claude/projects/-Volumes-LRP-48GB-M4Pro-Dock-Dropbox-LRP48GBMiniWorking
 > CODER_TRANSCRIPT=b82ffc4e-….jsonl MAIN_CODER_TRANSCRIPT=<same> WORKTREE=~/dev/ssa-round43 BRANCH=round43
 > APP_ALLOWED='^app/((lib|test)/[A-Za-z0-9_./-]+|android/\.kotlin/|android/\.gitignore)$' python3
 > tools/architect/watch_step.py b6c0c89 docs/round43-step1.md 10 none 60` (Bash, `run_in_background`). False alarms

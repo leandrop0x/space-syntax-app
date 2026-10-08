@@ -323,3 +323,9 @@ test that draws "≥" and must see the warning.
 the emulator checks and new Play screenshots (waiting for a quiet Mac — the
 PlaceWright architect window, session 86, was asked to say when), then the
 build-44 change summary and the owner's approval.
+
+## OWNER, 8 Oct evening — build 44 on hold until the weekend
+
+The build-44 change summary (`a721dde`, reviewed, one correction) went to the
+owner; he holds the build until Sunday 11 October. Nothing is merged or built
+before his yes. The emulator checks may still run when PlaceWright is quiet.
