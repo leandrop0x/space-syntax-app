@@ -1,3 +1,34 @@
+> **READ THIS BOX FIRST — SEVENTH HANDOFF STATE, 15 October 2026 (evening). It supersedes every box below it.**
+>
+> **BUILD 44 IS SHIPPED AND THE ROUND IS CLOSED.** `main` `ad9c67d`+ (merge `b341e65`, 1.0.0+44 at `d916a1d`).
+> Every artifact verified by this seat (`docs/round43-brief.md`, "Build 44 — verified" and the ship notes after it).
+> **Mac:** `mac-44` published, Latest, public DMG byte-identical to the launch-checked file; `mac-latest.json` → 44.
+> **TestFlight:** 44 VALID (invite https://testflight.apple.com/join/PHDjM1YS). **Play:** app created in the personal
+> account "PlaceWright" (8694082833866576215, app 4976474066540588958, package `dev.leandrop0x.foreground`); internal
+> testing live; **closed test APPROVED 15 Oct**, 178 countries, lists "Consilio + Core" (16) and "external testers" (22,
+> shared with PlaceWright); **3 testers opted in** at handoff — needs 12 for 14 consecutive days before production.
+> Opt-in: https://play.google.com/apps/testing/dev.leandrop0x.foreground. Store listing, all 10 App content
+> declarations, content rating (Everyone / PEGI 3) done.
+>
+> **How uploads work now (owner, 15 Oct: "you are the architect- i should be coordinating with you"):** the owner
+> approves uploads/publishes in THIS window and the architect runs them itself after verifying the exact files —
+> Mac: `gh release create mac-NN` + `mac-latest.json` (`--clobber`), fetch both back, compare sha256; TestFlight:
+> `xcrun altool --upload-app` on the verified IPA (key ids read as `tools/upload-ios.sh` lines 12–13 do, never printed;
+> NEVER run upload-ios.sh, it re-exports); Play: Claude in Chrome (signed in; the in-app browser cannot upload files,
+> Chrome's upload tool caps at 10 MB, so a 68 MB bundle needs the owner's one drag). Coders build only. Never send
+> the owner to a coder window to re-approve. Public contact email is **bydesign@consilio.ltd**, never his Gmail
+> (listing and live privacy policy switched 15 Oct, ss-extracts `d57b088`).
+>
+> **No coder window is open.** "SS Builder 44" (`local_48e9f638…`, transcript `858fdaf7…`) is finished — archive it.
+> **Next, in order (full list: memory `project-launch-roadmap`):** (1) watch the opt-in count; (2) the
+> **depthmapX/UCL clearance BEFORE any production application** — open `core/` under GPLv3 (binaries already ship
+> from a private repo with no LICENSE), reword the listing's "independent implementation" line (it is a port), send
+> the Varoudis letter (`docs/letter-to-varoudis-draft.md`; swap its Gmail for bydesign) — owner said "not now, keep it
+> on the list" on 15 Oct, raise it again at production time; (3) App Store submission (never submitted) — can run in
+> parallel; (4) build 45: **P34** Android pin sync via Google Drive, **P35** nearby Wi-Fi study transfer (punchlist);
+> (5) Windows port, waiting on his signing choice (Store vs Trusted Signing); (6) a better public app name.
+> Owner's device check of 44 still open (grey NAIN streets, atlas foreground pages, Android→Android study transfer).
+>
 > **READ THIS BOX FIRST — SIXTH HANDOFF STATE, 15 October 2026. It supersedes every box below it.**
 >
 > **Handoff rule (owner, 15 Oct):** every window hands off at the END OF EACH ROUND OR BUILD, BEFORE ANY PAUSE LONGER
