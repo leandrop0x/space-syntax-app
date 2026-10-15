@@ -379,3 +379,14 @@ just before) uploaded by the owner's drag (browser tools can't upload 68 MB); Pl
 "SpaceSyntaxApp owner" (1). Join link: https://play.google.com/apps/internaltest/4701161408859456911.
 Personal account: production needs a 12-tester, 14-day closed test first. Still to do: store
 listing, App content, Data safety (answers in `docs/play/listing.md`), then the closed test.
+
+**Play listing and App content, 15 Oct** (owner: "fill in … from docs/play/listing.md").
+Default store listing saved: name, short and full description (listing.md, unwrapped),
+512 icon, feature graphic, the four android-*.png screenshots. Store settings: Maps &
+Navigation; contact email published. App content, 9 of 10 done: privacy policy (ss-extracts
+URL, live 200), no ads, no sign-in needed, advertising ID no, government no, financial none,
+health none, audience 18+, Data safety = approximate + precise location, collected, not
+shared, ephemeral, optional, App functionality; encrypted in transit; no accounts; deletion
+"no, data deleted automatically" (it is never retained). OPEN for the owner: content rating
+(needs his yes to IARC's Terms of Use), the AI-asset label question, sending the changes
+for review.
