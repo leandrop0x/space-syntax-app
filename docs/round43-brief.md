@@ -394,3 +394,9 @@ Content rating done on the owner's yes to IARC's terms (all "no", All Other App 
 ESRB Everyone, PEGI 3, USK all ages, ClassInd all ages, Google Play 3+. App content: all
 caught up. Dashboard setup complete; next is the closed test (countries, testers, release,
 send to Google for review) — owner decisions.
+**Closed test submitted, 15 Oct** (owner: all countries, lists "Consilio + Core" (16) and
+"external testers" (20), build 44, send for review). Closed testing - Alpha: 177 countries +
+rest of world, release 44 (1.0.0) with the same notes; 14 changes sent to Google for review
+("typically within 7 days"). Internal link https://play.google.com/apps/internaltest/4701161408859456911;
+closed opt-in link (live after approval) https://play.google.com/apps/testing/dev.leandrop0x.foreground.
+Next: on approval, testers opt in; 14 days after 12 opt-ins, apply for production.
