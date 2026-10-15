@@ -369,3 +369,13 @@ published and marked Latest; the public DMG fetched back is byte-identical to th
 launch-checked file (`f2e20681…6c5d`, 30,362,166 bytes); `mac-latest.json` → 44 with that
 hash; `mac-43` and older untouched. TestFlight: altool "UPLOAD SUCCEEDED" for the verified
 IPA as is (`275a40d9…2eee`, unchanged after). Play: nothing yet — awaits the owner.
+
+**Build 44 on Play internal testing, 15 Oct** (owner's yes in this window). App created in the
+personal account ("PlaceWright", 8694082833866576215): SpaceSyntaxApp, package
+`dev.leandrop0x.foreground`, App, Free, both declarations accepted; Play App Signing on
+by default, "automatic protection" left on. The verified AAB (`661050ec…`, hash re-checked
+just before) uploaded by the owner's drag (browser tools can't upload 68 MB); Play read it as
+44 (1.0.0), target SDK 36, 3 ABIs, 15 MB install. Internal track ACTIVE; tester list
+"SpaceSyntaxApp owner" (1). Join link: https://play.google.com/apps/internaltest/4701161408859456911.
+Personal account: production needs a 12-tester, 14-day closed test first. Still to do: store
+listing, App content, Data safety (answers in `docs/play/listing.md`), then the closed test.
