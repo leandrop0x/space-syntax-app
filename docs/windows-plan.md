@@ -75,3 +75,21 @@ approved by the owner, as now.
 
 **Size:** about one round (steps 1–2), plus Store review.
 **Order:** after round 45 ships. Step 0 can start now.
+
+## Owner's option (15 Oct): a coder window on the Windows machine itself
+
+The owner can run Claude Code on the Windows machine, open on a briefing file
+the architect writes. **Architect's view: better than GitHub Actions for the
+building.** It builds natively, gives a fast turnaround, can open the app and
+look at it, and doesn't compete with PlaceWright. What changes:
+- That window clones the repo from GitHub (the owner signs in to `gh` there),
+  works on its own branch, and pushes. The architect follows it by watching
+  the branch on GitHub, not its transcript, which isn't on this Mac.
+- The owner tells this seat when it stops (or it writes its report and pushes,
+  and the architect's watch sees the commit).
+- **Independence is kept:** the architect re-runs the byte-identity proof
+  separately, on a GitHub Actions Windows runner or over SSH on the same
+  machine in a separate checkout. The coder's own result is never taken as
+  the proof.
+- Same rules as every coder window: no uploads, no Store submission, no
+  secrets, hand-off rules, and the owner's yes before anything ships.
