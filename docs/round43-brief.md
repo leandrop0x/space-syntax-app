@@ -361,3 +361,11 @@ and stayed up). **AAB** 68,006,729 bytes `661050ec…fc0b` and **test APK**
 fine/coarse location (plus androidx's app-private receiver permission and
 ProfileInstallReceiver's DUMP guard, neither user-facing), 9 exports in each
 of arm64-v8a, armeabi-v7a, x86_64. Uploads await the owner, one by one.
+
+**BUILD 44 SHIPPED (Mac + TestFlight), 15 Oct — done from the architect window on the owner's
+direct instruction** ("Do the Mac publish and TestFlight upload yourself from this window"),
+after the builder rightly declined an approval relayed from another window. `mac-44`
+published and marked Latest; the public DMG fetched back is byte-identical to the verified,
+launch-checked file (`f2e20681…6c5d`, 30,362,166 bytes); `mac-latest.json` → 44 with that
+hash; `mac-43` and older untouched. TestFlight: altool "UPLOAD SUCCEEDED" for the verified
+IPA as is (`275a40d9…2eee`, unchanged after). Play: nothing yet — awaits the owner.
