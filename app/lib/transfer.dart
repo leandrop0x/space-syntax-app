@@ -185,9 +185,13 @@ Future<ImportResult> importFile(String docs, String path) async {
     }
   }
   // otherwise try it as a study transfer zip
+  // Read the zip from the file, not from a copy of it in memory: a study
+  // bundle can be several hundred MB (P35). Entries are decompressed one at a
+  // time, straight to disk, in _unpackStudy.
+  InputFileStream? input;
   try {
-    final bytes = f.readAsBytesSync();
-    final archive = ZipDecoder().decodeBytes(bytes);
+    input = InputFileStream(path);
+    final archive = ZipDecoder().decodeBuffer(input);
     final regionEntry = archive.files
         .where((e) => e.name.split('/').last == regionStudyManifest)
         .firstOrNull;
@@ -223,6 +227,8 @@ Future<ImportResult> importFile(String docs, String path) async {
     return ImportResult(ImportKind.study, 'Imported "$label"', studyId: id);
   } catch (e) {
     return ImportResult(ImportKind.unknown, 'Could not read that file: $e');
+  } finally {
+    input?.closeSync();
   }
 }
 
@@ -233,8 +239,23 @@ void _unpackStudy(Archive archive, Directory dest) {
     if (!e.isFile) continue;
     final name = e.name.split('/').last;
     if (name == 'transfer.json' || name.isEmpty) continue;
-    File('${dest.path}/${name == regionStudyManifest ? 'meta.json' : name}')
-        .writeAsBytesSync(e.content as List<int>);
+    // one entry at a time, decompressed to disk without holding it whole
+    final out = OutputFileStream(
+        '${dest.path}/${name == regionStudyManifest ? 'meta.json' : name}');
+    try {
+      // `writeContent` would first read the whole entry into memory; the raw
+      // stream is inflated straight into the output file instead.
+      final raw = e.rawContent;
+      if (raw != null && e.compressionType == ArchiveFile.DEFLATE) {
+        Inflate.stream(raw, out);
+      } else if (raw != null && e.compressionType == ArchiveFile.STORE) {
+        out.writeInputStream(raw);
+      } else {
+        e.writeContent(out);
+      }
+    } finally {
+      out.closeSync();
+    }
   }
 }
 

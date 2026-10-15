@@ -180,6 +180,34 @@ void main() {
       await server.close(force: true);
     });
 
+    test('a redirect is refused and never followed', () async {
+      var hitsB = 0;
+      final b = await HttpServer.bind('127.0.0.1', 0);
+      b.listen((req) {
+        hitsB++;
+        req.response.close();
+      });
+      for (final code in [HttpStatus.found, HttpStatus.movedPermanently, HttpStatus.temporaryRedirect]) {
+        final a = await HttpServer.bind('127.0.0.1', 0);
+        a.listen((req) {
+          req.response.statusCode = code;
+          req.response.headers.set('location', 'http://127.0.0.1:${b.port}/elsewhere');
+          req.response.close();
+        });
+        final offer = NearbyOffer(host: '127.0.0.1', port: a.port, token: newToken());
+        await expectLater(
+            receiveNearby(offer, '${tmp.path}/r.zip', allowLoopbackForTest: true),
+            throwsA(isA<NearbyException>().having(
+                (e) => e.message, 'message', contains('somewhere else'))),
+            reason: '$code');
+        await a.close(force: true);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(hitsB, 0, reason: 'the redirect target saw no connection');
+      expect(File('${tmp.path}/r.zip').existsSync(), isFalse);
+      await b.close(force: true);
+    });
+
     test('a non-private host in a code is refused before any connection', () async {
       // a listener that would record any connection attempt
       var connected = false;

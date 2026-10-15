@@ -352,7 +352,11 @@ Future<File> receiveNearby(
   }
   final out = File(destPath);
   if (out.existsSync()) out.deleteSync();
-  final client = HttpClient()..connectionTimeout = connectTimeout;
+  // No proxy, and no redirects: a device answering at a private address must
+  // not be able to send us anywhere else (e.g. to an internet address).
+  final client = HttpClient()
+    ..connectionTimeout = connectTimeout
+    ..findProxy = ((_) => 'DIRECT');
   IOSink? sink;
   void wipe() {
     try {
@@ -363,7 +367,14 @@ Future<File> receiveNearby(
   try {
     final req = await client
         .getUrl(Uri(scheme: 'http', host: offer.host, port: offer.port, path: '/${offer.token}'));
+    req.followRedirects = false;
+    req.maxRedirects = 0;
     final res = await req.close();
+    if (res.isRedirect || res.statusCode >= 300 && res.statusCode < 400) {
+      await res.drain<void>();
+      throw const NearbyException(
+          'The other device tried to send this somewhere else, so it was refused.');
+    }
     if (res.statusCode != HttpStatus.ok) {
       await res.drain<void>();
       throw const NearbyException(

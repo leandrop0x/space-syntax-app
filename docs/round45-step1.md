@@ -155,3 +155,35 @@ Kit's own connectivity checks — unproven either way). I did **not** change any
   those two alone in case they are PlaceWright's.
 
 Step 2 (P34) not started — it waits for the architect.
+
+---
+
+# Step 1b (architect's review items) — done
+
+Merged `main` (docs only) into `round45` first. No `flutter build` was run.
+
+1. **Redirects and proxies** — `receiveNearby` now sets `findProxy = (_) => 'DIRECT'` on the
+   client and `followRedirects = false`, `maxRedirects = 0` on the request; any 3xx is refused
+   with *"The other device tried to send this somewhere else, so it was refused."* and nothing
+   is kept. New test: a loopback server answering 301, 302 and 307 to a second loopback server
+   that counts connections → each refused with that message, the second server saw **0**
+   connections, no file left behind.
+2. **`importFile` no longer loads the zip into memory.** `readAsBytesSync` +
+   `decodeBytes` became `InputFileStream(path)` + `ZipDecoder().decodeBuffer` (API checked in
+   archive 3.6.1's source; the stream is closed in a `finally`). Extraction (`_unpackStudy`, shared
+   with the sample import) goes entry by entry to an `OutputFileStream`.
+   **Found while checking:** archive's `writeContent` first reads the *whole entry* into
+   memory, so on its own it would not have helped a bundle that is mostly one big file. The
+   entry's raw stream is therefore inflated straight to disk (`Inflate.stream`, or
+   `writeInputStream` for stored entries); anything else falls back to `writeContent`.
+   Same checks, messages and results on every import path. **Peak memory, rough
+   measure** (one 200 MB incompressible `results.bin`, separate processes, `ProcessInfo.maxRss`,
+   background priority): **old path 1143 MB peak, new path 182 MB peak** (baseline 165 MB), output
+   size identical. Not measured on a phone.
+   Existing import tests unchanged and green; step 1's round trip (all four files byte-identical
+   after send → receive → `importFile`) still passes.
+
+**Gate:** `flutter analyze` clean. App suite three full runs at `taskpolicy -b
+--ignore-timeouts`: **355 passed, 7 skipped, 0 failed** each (355 = step 1's 354 + the redirect
+test). `git diff --stat main -- core` empty. No Android build this step, so no Gradle
+daemons were started by me. (The two older daemons noted above are still not mine.)
