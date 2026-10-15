@@ -18,7 +18,7 @@ is signed with the retired, exposed key: never upload it.
   `Space syntax analysis on your phone — NACH and NAIN over satellite imagery.`
 - **Category**: Maps & Navigation
 - **Tags**: maps, urban planning, research
-- **Contact email**: leandro.poco@gmail.com
+- **Contact email**: bydesign@consilio.ltd
 - **Privacy policy URL**: `https://github.com/leandrop0x/ss-extracts/blob/main/privacy-policy.md`
   — only once the owner has approved publishing it there (the file is
   prepared in a local clone, not pushed; see the note at the bottom)
