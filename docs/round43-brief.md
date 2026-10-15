@@ -341,3 +341,23 @@ priority, nothing uploaded — TestFlight, `mac-44` and Play each need their own
 yes. Also "yes" to the new handoff rule (end of round or build, before a long
 pause, or 90%). Fresh windows take over: "SS Architect 44" (Opus 5.5) and
 "SS Builder 44" (Sonnet 5.5); the plan is in the handoff doc's top box.
+
+## Build 44 — verified by the architect, 15 Oct
+
+`main` `4108c6e` (merge `b341e65`, version `d916a1d` 1.0.0+44; `analyze.rs` 0
+lines against build 43). Every sha256 matches `docs/build-44-record.md`.
+**IPA** 28,329,907 bytes `275a40d9…2eee`: build 44, 9 engine exports, Apple
+Distribution with the App Store profile, get-task-allow false, app code
+compiled 15 Oct 11:17; "no value" legend and motorway-switch wording present
+(the Android and Mac Settings paths are absent, which looks like compile-time
+removal of other-platform code; the iOS path is unchanged). **DMG** `SpaceSyntaxApp-44.dmg` 30,362,166 bytes
+`f2e20681…6c5d`: build 44, notarized and stapled (DMG and app), engine
+`x86_64 arm64` with 9 exports each; launched from the read-only mount 20 s,
+announced, still running at 20 s, gone after quit, no crash report (the
+first attempt's 20 s process check came back empty; the second was sampled at 2/5/10/20 s
+and stayed up). **AAB** 68,006,729 bytes `661050ec…fc0b` and **test APK**
+70,214,752 bytes `23e54b20…78c5`: versionCode 44, signer SHA-256
+`94f10111…c497` (the new 8 Oct key, not `000af073…`), permissions INTERNET +
+fine/coarse location (plus androidx's app-private receiver permission and
+ProfileInstallReceiver's DUMP guard, neither user-facing), 9 exports in each
+of arm64-v8a, armeabi-v7a, x86_64. Uploads await the owner, one by one.
