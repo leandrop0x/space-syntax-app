@@ -364,3 +364,11 @@ port: entry names are split on `/` only.
 
 **P35 code is complete.** Next: step 3 (Shorebird) once the owner has signed in and approved the install;
 step 2 (P34) once the Google account is chosen.
+
+## Step 3 — setup done (architect, 16 Oct)
+
+The owner approved the install ("Yes, install the Shorebird CLI on this Mac"). Shorebird 1.6.128 is cloned into
+`~/.shorebird` by hand: the official installer would also have added a PATH line to `~/.zshrc`, so that line
+was not added. Call it as `~/.shorebird/bin/shorebird`. It bundles **Flutter 3.47.7**; `~/dev/flutter` is 3.47.1.
+The owner signed in (`shorebird login`, 16 Oct). The credentials file under `~/Library/Application Support/shorebird/`
+is a secret: never read or print it. Step 3 is released to the coder.
