@@ -55,7 +55,7 @@ approved by the owner, as now.
 0. **Owner:** register as a Microsoft Store developer (free, ID + selfie,
    contact bydesign@consilio.ltd). **A Windows machine is available for
    checks (owner, 15 Oct).** Still to settle: how the architect reaches it
-   (SSH into the machine on the same network is the simplest; Remote
+   (it is on the same network as the Mac, normally switched off; SSH is the simplest; Remote
    Desktop for the visual check).
 1. **Engine on Windows (Opus coder, one step):** the Rust engine builds and
    passes `cargo test` on a Windows runner. Then the **byte-identity proof**:
