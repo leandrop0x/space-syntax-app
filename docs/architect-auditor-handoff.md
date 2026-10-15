@@ -1,4 +1,48 @@
-> **READ THIS BOX FIRST — FIFTH HANDOFF STATE, 8 October 2026 ~09:10. It supersedes every box below it.**
+> **READ THIS BOX FIRST — SIXTH HANDOFF STATE, 15 October 2026. It supersedes every box below it.**
+>
+> **Handoff rule (owner, 15 Oct):** every window hands off at the END OF EACH ROUND OR BUILD, BEFORE ANY PAUSE LONGER
+> THAN A DAY, or at 90% of its context — whichever comes first. Why and how: `docs/handover-prompts.md`.
+> `python3 tools/architect/context_pct.py` shows each window's fill. Economy: wake only on watch verdicts; haiku for
+> documentation-lookup subagents; fast mode off. Optional cheap fix: the watches raise "BREACH?" on forbidden words
+> inside documents the coder writes (`cat > *.md <<EOF` bodies — ~6 false wakes in round 43); narrow that ONLY for
+> `cat > <file>.md` heredocs (a `python3 - <<EOF` body is executed and must stay checked).
+>
+> **Windows (opened 15 Oct, folder `~/Dropbox/LRP48GBMiniWorking` for both, so transcripts land in this project):**
+> **"SS Architect 44"** — Opus 5.5, effort medium, fast mode off. **"SS Builder 44"** — Sonnet 5.5, effort medium, fast
+> mode off. The architect sends the coder every instruction itself (`list_sessions` → `send_message` to its
+> `local_…` id; match it to its transcript with `context_pct.py`); the owner answers decisions only. Retired, to be
+> archived: the 8 Oct architect (transcript `660f74cb…`) and the old "SS Builder" (`local_812b71dd…`, `b82ffc4e…`).
+>
+> **BUILD 44 — APPROVED by the owner, 15 Oct** ("yes" to "go ahead with build 44 now", on
+> `docs/build-44-change-summary.md`, `round43` `a721dde`). Covered: merge `round43` into `main`, `1.0.0+43 →
+> 1.0.0+44`, engine rebuilt, iOS IPA (`tools/build-ios.sh`), Mac app + DMG notarized and stapled as in build 43
+> (`tools/build-macos.sh`, `tools/notarize-macos.sh`), Android Play bundle (`tools/build-android.sh play`) and a test
+> APK (`tools/build-android.sh`) — everything at `taskpolicy -b`, Android with `GRADLE_OPTS="-Dorg.gradle.daemon=false"`,
+> from the `~/Dropbox/…` path on `main`. **NOT covered — each needs its own yes:** the TestFlight upload, publishing
+> `mac-44` / `mac-latest.json`, anything in Play Console.
+> **Architect's check (the build-43 recipe, `docs/round42-brief.md` "Build 43 — verified"):** IPA — build 44, 9 engine
+> exports, Apple Distribution, App Store profile, get-task-allow false. DMG — build 44, notarized and stapled (DMG and
+> app), engine `x86_64 arm64` with 9 exports each, launched from the read-only mount ~20 s **announced to the owner
+> first**, quits cleanly, no crash report. AAB — versionCode 44, signer = the NEW upload key (anything with SHA-256
+> `000af073…6b3e` is the RETIRED key: stop), permissions INTERNET + fine/coarse location only, 9 exports per ABI
+> (`llvm-nm -D`: packaged libraries are stripped). Then report to the owner and ask for each upload.
+> Watch for build stages: `PROJ_DIR=~/.claude/projects/-Volumes-LRP-48GB-M4Pro-Dock-Dropbox-LRP48GBMiniWorking
+> CODER_TRANSCRIPT=<coder .jsonl> python3 tools/architect/watch_ship.py 60 8` (Bash, `run_in_background`).
+>
+> **After the build:** the emulator checks on the build-44 test APK (tutorial with a set location, a region study, the
+> motorway switch; headless, background priority) and new Play screenshots (padded 9:16, one coloured results map) —
+> only when PlaceWright is quiet: ask the current PlaceWright architect window (titled "PlaceWright architect session
+> NN"; 86 on 8 Oct) to message this seat, confirm with `uptime` and `list_sessions`, check no other Android emulator
+> runs, pause with `kill -STOP` if PlaceWright resumes. Then tell the owner the Android bundle is ready and walk him
+> through Play Console (first: personal or organization developer account — a personal account made after Nov 2023
+> needs a 12-tester, 14-day closed test before production; internal testing works at once).
+>
+> **Open, lower priority:** the owner's device check (grey no-value NAIN streets; atlas foreground pages, ">=");
+> one intermittent app-suite failure (2 of 23 runs, round 43 step 1 only, cause unknown); P27 natural boundary
+> (queued); vehicular region mode up to 2 km and Pasig bridge testing (`docs/region-mode-vehicular-briefing-2026-10.md`);
+> the licence letter; the G2 Developer ID before 1 Feb 2027.
+>
+> **FIFTH HANDOFF STATE, 8 October 2026** (superseded by the box above).
 >
 > **OWNER'S RULE (8 Oct): every window — architect and coders — hands off at 90% of its context.** Each window has
 > ~1,000,000 tokens; `python3 tools/architect/context_pct.py` shows every window's percentage from its transcript;

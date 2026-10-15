@@ -6,8 +6,9 @@ October (TestFlight 43 VALID; Mac `mac-43` published). Round 42's record:
 summary and the owner's approval.
 
 **Rules that do not bend:**
-- **Hand off at 90% of the context window** (owner, 8 Oct) — every window,
-  architect and coders; procedure in `docs/handover-prompts.md`.
+- **Hand off at the end of each round or build, before any pause longer than
+  a day, or at 90% of the context window — whichever comes first** (owner,
+  15 Oct; 90% only since 8 Oct) — every window; `docs/handover-prompts.md`.
 - **Never compete with PlaceWright** (owner, 2 Oct). Every heavy command
   (`ss-cli`, `cargo test`/`build`, `flutter test`, the proof scripts, builds)
   runs prefixed with `taskpolicy -b`, which keeps it on the efficiency cores;
@@ -330,3 +331,13 @@ The build-44 change summary (`a721dde`, reviewed, one correction) went to the
 owner; he holds the build until Sunday 11 October. Nothing is merged or built
 before his yes. **The emulator checks are on hold too** (owner, same evening) —
 nothing Android runs before the weekend.
+
+## OWNER, 15 Oct — BUILD 44 APPROVED; new windows
+
+"Yes" to going ahead with build 44 now, on `docs/build-44-change-summary.md`
+(`round43` `a721dde`): merge, `1.0.0+44`, iOS, Mac (notarized as in 43) and
+Android (Play bundle with the new key, plus a test APK), all at background
+priority, nothing uploaded — TestFlight, `mac-44` and Play each need their own
+yes. Also "yes" to the new handoff rule (end of round or build, before a long
+pause, or 90%). Fresh windows take over: "SS Architect 44" (Opus 5.5) and
+"SS Builder 44" (Sonnet 5.5); the plan is in the handoff doc's top box.
