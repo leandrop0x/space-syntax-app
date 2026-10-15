@@ -53,9 +53,10 @@ approved by the owner, as now.
 ## The steps
 
 0. **Owner:** register as a Microsoft Store developer (free, ID + selfie,
-   contact bydesign@consilio.ltd). Say whether a Windows PC or laptop is
-   available for checks. Without one, the architect checks in a Windows
-   virtual machine on this Mac.
+   contact bydesign@consilio.ltd). **A Windows machine is available for
+   checks (owner, 15 Oct).** Still to settle: how the architect reaches it
+   (SSH into the machine on the same network is the simplest; Remote
+   Desktop for the visual check).
 1. **Engine on Windows (Opus coder, one step):** the Rust engine builds and
    passes `cargo test` on a Windows runner. Then the **byte-identity proof**:
    the benchmark studies (vehicular and walkable, including Manila) run on
