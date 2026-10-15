@@ -347,3 +347,20 @@ and hash, and deletes on any failure. Tests cover what loopback can.
    measure is fine).
 3. Same gate as step 1. Report as a "Step 1b" section in `docs/round45-step1.md`; commit, push `round45`,
    stop.
+
+## Review — step 1b (architect, 16 Oct, `round45` at `bce4d99`) — ACCEPTED
+
+Re-run in `~/dev/ssa-r45-audit` at `bce4d99`: `cargo test` 88 + 13 pass on arm64 and on the Intel slice;
+`flutter analyze` clean; app suite **355 passed, 7 skipped, three runs of three**. The receiver no longer
+follows redirects or uses a proxy (any 3xx is refused, and the test shows the second address is never
+contacted). `importFile` streams from the file and inflates entries straight to disk (the coder found that
+archive's own `writeContent` would still read a whole entry into memory). Peak memory on a 200 MB study is
+1143 → 182 MB on the Mac. Entry names are reduced to their last segment, so nothing is written outside the
+study folder.
+
+**Open for the device check (build 45):** a real transfer phone↔phone and phone↔Mac (camera, local-network
+prompt, Android plain HTTP without a security-config change), and memory on a phone. Note for the Windows
+port: entry names are split on `/` only.
+
+**P35 code is complete.** Next: step 3 (Shorebird) once the owner has signed in and approved the install;
+step 2 (P34) once the Google account is chosen.
