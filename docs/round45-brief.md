@@ -3,8 +3,9 @@
 **Written for the coding session that implements it.** Build 44 shipped on
 15 October (TestFlight 44 VALID; Mac `mac-44` published; Play closed test
 approved). Round 43's record: `docs/round43-brief.md`. Target: **build 45**.
-Scope: punchlist **P35** (send a study to a nearby device over local Wi-Fi)
-and **P34** (pins sync between Android devices through Google Drive). No
+Scope: punchlist **P35** (send a study to a nearby device over local Wi-Fi),
+**P34** (pins sync between Android devices through Google Drive) and
+over-the-air Android updates with Shorebird (step 3). No
 build is cut without a change summary and the owner's approval.
 
 **Rules that do not bend:**
@@ -224,6 +225,71 @@ own phones.
 
 ---
 
+## Step 3 — over-the-air Android updates with Shorebird (build 45 is the base)
+
+**Owner, 15 Oct:** *"Yes — add Shorebird as round 45 step 3, Android, build 45
+as the base."* He wants Android updates to arrive over the air, as
+PlaceWright's do (PlaceWright is an Expo app and uses `expo-updates`;
+Shorebird is the Flutter equivalent). Android only; iPhone, iPad and Mac are
+unchanged.
+
+**What it can and cannot update (Shorebird's docs, architect's lookup, 15 Oct):**
+Dart code only: screens, wording, logic, the atlas. The Rust engine (a native
+library), new permissions, new plugins and assets **cannot** be patched.
+Those still need a full Play release. Shorebird refuses native differences by
+default; **never override that.**
+
+**Before the coder starts (architect, with the owner):**
+1. The owner creates or signs in to the Shorebird account (`shorebird login`,
+   his own sign-in; free plan, 5,000 patch installs a month). Contact on the
+   account: bydesign@consilio.ltd.
+2. The Shorebird CLI is installed on this Mac with the owner's yes, from
+   Shorebird's official installer. It brings its own copy of Flutter in
+   `~/.shorebird`; `~/dev/flutter` (3.47.1 stable) is not touched.
+
+**Do (coder):**
+1. `git merge main` into `round45` first (this step's brief is on `main`).
+2. `shorebird init` in `app/`. It adds `shorebird.yaml` (the app id is
+   public, not a secret) and lists it under `flutter: assets:` in
+   `pubspec.yaml`. That asset line is the only `pubspec.yaml` change allowed:
+   no version bump. Keep `auto_update: true`.
+3. Report the Flutter version Shorebird builds with (`shorebird doctor`) and
+   how it compares with 3.47.1. If they differ, list what changes (run the
+   app suite under Shorebird's Flutter too). If they cannot be matched, stop
+   and ask.
+4. Teach `tools/build-android.sh play` to build the Play bundle with
+   `shorebird release android` in place of `flutter build appbundle`, same
+   flags, same signing (the upload key through the existing
+   `key.properties`, which you never read), same output path. The test-APK
+   path stays plain `flutter build apk`. Keep `taskpolicy -b` and
+   `GRADLE_OPTS="-Dorg.gradle.daemon=false"`. **Do not run the release
+   command:** `shorebird release` uploads release metadata to Shorebird's
+   servers, so it runs only at build 45 with the owner's yes. Prove the
+   script change with a dry run (`--dry-run` if Shorebird has it, otherwise
+   show the exact command it would run).
+5. Add `tools/patch-android.sh`: builds a patch against a named release
+   (`shorebird patch android --release-version 1.0.0+NN`), first to
+   Shorebird's **staging** track if it has one **(verify)**, never straight
+   to all users. It refuses to run without a release version argument. Do
+   not run it.
+6. In the app, nothing visible changes. If Shorebird's `shorebird_code_push`
+   package is needed to show "update ready, restart to apply", propose it in
+   the report and don't add it.
+
+**Report** in `docs/round45-step3.md`: the Flutter version question, every
+changed file, the dry-run output, what Shorebird's updater contacts on the
+device (domains) for the Data safety form, and whether the APK size changed.
+Gate as step 1 (analyze clean, app suite three times). Commit, push
+`round45`, stop.
+
+**After build 45 (architect's recipe, recorded here):** a patch is a publish.
+It needs a change summary and the owner's yes, like any upload. The architect
+checks the patch is built against the exact build-45 release commit with
+only Dart changes, sends it to staging, checks it on a test phone, then
+promotes it. Rollback: `shorebird patches rollback`, or the console.
+
+---
+
 ## Before build 45 (architect)
 
 - Change summary `docs/build-45-change-summary.md` for the owner's approval.
@@ -231,5 +297,9 @@ own phones.
   INTERNET, fine/coarse location and **CAMERA** (anything else: stop); the
   Mac app's entitlements gain network.server and camera; the IPA's
   Info.plist gains the local-network and camera purpose strings.
-- Play Console: Data safety form updated (camera; Drive sync) and the
-  privacy policy paragraph live **before** the bundle goes to any track.
+- Play Console: Data safety form updated (camera; Drive sync; Shorebird's
+  update check) and the privacy policy paragraph live **before** the bundle
+  goes to any track.
+- The AAB is now built by `shorebird release android`: the owner's yes for
+  build 45 covers that release's upload to Shorebird; check the AAB as
+  before (signer, versionCode, permissions, 9 engine exports per ABI).
