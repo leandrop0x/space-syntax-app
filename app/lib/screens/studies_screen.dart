@@ -32,6 +32,8 @@ import '../tutorial/tutorial.dart'
     show isHeldTutorialStudy, releaseTutorialHold, deleteHeldTutorialStudy;
 import 'tutorial_screen.dart';
 import 'pin_screen.dart';
+import 'nearby_send_screen.dart';
+import 'nearby_receive_screen.dart';
 import 'pipeline_screen.dart';
 import 'results_screen.dart';
 
@@ -407,6 +409,39 @@ class _StudiesScreenState extends State<StudiesScreen> {
                   style: TextStyle(color: _dim, fontSize: 12)),
               onTap: () async {
                 Navigator.pop(ctx);
+                final how = await showModalBottomSheet<String>(
+                  context: context,
+                  backgroundColor: _surface,
+                  builder: (c) => SafeArea(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    ListTile(
+                      leading: const Icon(Icons.ios_share, color: _text),
+                      title: const Text('Share…',
+                          style: TextStyle(color: _text, fontSize: 15)),
+                      subtitle: const Text('The usual share sheet - AirDrop, Mail, Files',
+                          style: TextStyle(color: _dim, fontSize: 12)),
+                      onTap: () => Navigator.pop(c, 'share'),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.wifi_tethering, color: _text),
+                      title: const Text('Nearby (same Wi-Fi)',
+                          style: TextStyle(color: _text, fontSize: 15)),
+                      subtitle: const Text(
+                          'Straight to your other device - any mix of Android, iPhone, iPad, Mac',
+                          style: TextStyle(color: _dim, fontSize: 12)),
+                      onTap: () => Navigator.pop(c, 'nearby'),
+                    ),
+                  ])),
+                );
+                if (how == null || !mounted) return;
+                if (how == 'nearby') {
+                  final note = await Navigator.of(context).push<String>(
+                      MaterialPageRoute(
+                          builder: (_) => NearbySendScreen(
+                              docs: _docs, studyId: e.id, name: e.name)));
+                  if (note != null) _snack(note);
+                  return;
+                }
                 try {
                   await shareStudy(_docs, e.id, e.name,
                       origin: shareAnchor(context));
@@ -462,7 +497,26 @@ class _StudiesScreenState extends State<StudiesScreen> {
         XTypeGroup(label: 'Study or pin', extensions: ['zip', 'sspin', 'json']),
       ]);
       if (file == null) return;
-      final res = await importFile(_docs, file.path);
+      await _showImport(await importFile(_docs, file.path));
+    } catch (e) {
+      _snack('$e');
+    }
+  }
+
+  /// P35: scan or type a code from a nearby device; the file arrives and is
+  /// imported exactly as a picked one is.
+  Future<void> _receiveNearby() async {
+    try {
+      final res = await Navigator.of(context).push<ImportResult>(
+          MaterialPageRoute(builder: (_) => NearbyReceiveScreen(docs: _docs)));
+      if (res != null) await _showImport(res);
+    } catch (e) {
+      _snack('$e');
+    }
+  }
+
+  Future<void> _showImport(ImportResult res) async {
+    try {
       if (!mounted) return;
       switch (res.kind) {
         case ImportKind.study:
@@ -1441,8 +1495,12 @@ class _StudiesScreenState extends State<StudiesScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const SizedBox(height: 16),
                   Row(children: [
-                    const Text('Studies',
-                        style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
+                    const Flexible(
+                      child: Text('Studies',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
+                    ),
                     const Spacer(),
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
@@ -1460,6 +1518,14 @@ class _StudiesScreenState extends State<StudiesScreen> {
                         icon: Icons.file_download_outlined,
                         tooltip: 'Import a study or a pin',
                         onTap: _import,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: RoundNavButton(
+                        icon: Icons.wifi_tethering,
+                        tooltip: 'Receive a study from a nearby device',
+                        onTap: _receiveNearby,
                       ),
                     ),
                     RoundNavButton(
