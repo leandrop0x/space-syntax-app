@@ -400,3 +400,9 @@ rest of world, release 44 (1.0.0) with the same notes; 14 changes sent to Google
 ("typically within 7 days"). Internal link https://play.google.com/apps/internaltest/4701161408859456911;
 closed opt-in link (live after approval) https://play.google.com/apps/testing/dev.leandrop0x.foreground.
 Next: on approval, testers opt in; 14 days after 12 opt-ins, apply for production.
+**Closed test APPROVED, 15 Oct** — Closed testing - Alpha: 44 (1.0.0) "Available to selected
+testers", released 15 Oct 2:34 PM, 178 countries/regions. 3 testers opted in at the
+architect's check. Opt-in: https://play.google.com/apps/testing/dev.leandrop0x.foreground
+(Android: https://play.google.com/store/apps/details?id=dev.leandrop0x.foreground). Next:
+12+ opted in for 14 consecutive days, then apply for production — the depthmapX/UCL
+clearance (memory: project-launch-roadmap) must be settled before that.
