@@ -27,6 +27,10 @@
 > on the list" on 15 Oct, raise it again at production time; (3) App Store submission (never submitted) — can run in
 > parallel; (4) build 45: **P34** Android pin sync via Google Drive, **P35** nearby Wi-Fi study transfer (punchlist);
 > (5) Windows port, waiting on his signing choice (Store vs Trusted Signing); (6) a better public app name.
+> **ROUND 45 BRIEFED (15 Oct, evening):** `docs/round45-brief.md`. Step 1 is P35 (nearby Wi-Fi transfer). Step 2 is
+> P34 (Drive pin sync), held until step 0 is done: the owner picks the Google account, then the architect sets up the
+> Cloud project and OAuth client. Next: the owner opens a coder window (Sonnet 5.5, medium), branch `round45`, worktree
+> `~/dev/ssa-round45`. Arm `watch_step.py` on it.
 > Owner's device check of 44 still open (grey NAIN streets, atlas foreground pages, Android→Android study transfer).
 >
 > **READ THIS BOX FIRST — SIXTH HANDOFF STATE, 15 October 2026. It supersedes every box below it.**
