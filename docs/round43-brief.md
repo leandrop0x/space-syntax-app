@@ -390,3 +390,7 @@ shared, ephemeral, optional, App functionality; encrypted in transit; no account
 "no, data deleted automatically" (it is never retained). OPEN for the owner: content rating
 (needs his yes to IARC's Terms of Use), the AI-asset label question, sending the changes
 for review.
+Content rating done on the owner's yes to IARC's terms (all "no", All Other App Types):
+ESRB Everyone, PEGI 3, USK all ages, ClassInd all ages, Google Play 3+. App content: all
+caught up. Dashboard setup complete; next is the closed test (countries, testers, release,
+send to Google for review) — owner decisions.
