@@ -303,3 +303,47 @@ promotes it. Rollback: `shorebird patches rollback`, or the console.
 - The AAB is now built by `shorebird release android`: the owner's yes for
   build 45 covers that release's upload to Shorebird; check the AAB as
   before (signer, versionCode, permissions, 9 engine exports per ABI).
+
+---
+
+## Review — step 1 (architect, 15 Oct, `round45` at `47cbd7a`) — ACCEPTED, step 1b to follow
+
+**Re-run in a separate checkout** (`~/dev/ssa-r45-audit`, `gate_wt.sh`, background priority): engine builds;
+`cargo test` 88 + 13 pass on arm64 and on the Intel slice; `flutter analyze` clean; app suite runs 1 and 2
+**354 passed, 7 skipped**. Run 3's last output line was the motorway-switch end-to-end test, not "All tests
+passed". That file alone, three more times: 21/21 each. It is not step 1's code (no shared path); logged
+against the known intermittent app-suite failure (round 43: 2 of 23 runs, cause unknown). `core/` unchanged.
+
+**Read against the brief:** the design is followed. The server binds the private address and serves only
+`GET /<token>`. It refuses non-private sources, closes after one complete download, Stop or 10 minutes,
+deletes the bundle, and streams it. The receiver checks the host before connecting, streams, checks size
+and hash, and deletes on any failure. Tests cover what loopback can.
+
+**Rulings:**
+- Crockford base32 token (128 bits): **accepted**; it is the right call for a typed code.
+- `crypto` as a direct dependency: **accepted**.
+- `ACCESS_NETWORK_STATE` (from ML Kit): **accepted**. It is a normal permission with no prompt, and the
+  build-45 recipe now expects INTERNET, fine/coarse location, CAMERA and ACCESS_NETWORK_STATE (plus the
+  app's own `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`); anything else: stop. Do not strip it.
+- Bundled ML Kit model: **accepted for now.** The architect checks Google's ML Kit data disclosure before the
+  Data safety form, and measures the size on the build-45 AAB.
+- The debug APK built to read the merged manifest was useful, but any `flutter build` needs the architect's
+  yes first, debug or not. Gradle forked a daemon despite `GRADLE_OPTS`: after any Android build, check for
+  daemons and stop your own.
+
+**Step 1b — do (Sonnet, same window):**
+1. **Redirects and proxies.** `receiveNearby`'s `HttpClient` follows redirects by default, so a device on
+   the same Wi-Fi answering at that address could send the receiver to an internet address. That gets
+   around "refused off the local network". Set `followRedirects = false` (and `maxRedirects = 0`) on the
+   request and `findProxy = (_) => 'DIRECT'` on the client; treat any 3xx as refused. **Test:** a loopback
+   server that answers 302 to another loopback port, which records connection attempts → refused, and the
+   second port sees no connection.
+2. **Import without loading the whole zip into memory.** `importFile` does `readAsBytesSync()` +
+   `ZipDecoder().decodeBytes`. A study bundle of several hundred MB can exhaust a phone's memory, and P35
+   exists for exactly those bundles. Read the zip from the file (archive 3.6: `InputFileStream` +
+   `ZipDecoder().decodeBuffer`, extracting entry by entry to disk) **(verify the API)**. The same checks,
+   messages and results apply to every import path. **Test:** the existing import tests unchanged, plus
+   step 1's round trip still byte-identical. Say in the report what peak memory looks like (a rough
+   measure is fine).
+3. Same gate as step 1. Report as a "Step 1b" section in `docs/round45-step1.md`; commit, push `round45`,
+   stop.
