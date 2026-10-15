@@ -13,6 +13,23 @@ import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:share_plus/share_plus.dart';
 
+/// Where the last run's bundle sits, in the words of the person's own device
+/// (the cleanup sheet's footer). The iPhone/iPad words are the ones it has
+/// always had; Android keeps it in the app's private storage, which Files does
+/// not show; on the Mac it is a real folder, so the path is given.
+String exportLocationWords({
+  required bool isAndroid,
+  required bool isMacOS,
+  required String docsPath,
+}) {
+  if (isAndroid) {
+    return 'Bundle written to the app\'s private storage on every run (it does '
+        'not show in Files) - use Share to send it out.';
+  }
+  if (isMacOS) return 'Bundle exported to $docsPath/export_latest on every run.';
+  return 'Bundle exported to Files > SpaceSyntaxApp > export_latest on every run.';
+}
+
 /// What is in the bundle and how to run it again. Written for someone who has
 /// never seen the app — a reviewer, or the analyst in two years.
 ///

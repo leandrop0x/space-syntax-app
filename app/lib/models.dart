@@ -7,7 +7,13 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
-import 'atlas_data.dart' show quantileClassCount, quantileClassOf, quantileRanges;
+import 'atlas_data.dart'
+    show
+        measureHasNoValueClass,
+        noValueClass,
+        quantileClassCount,
+        quantileClassOf,
+        quantileRanges;
 import 'mercator.dart' as merc;
 
 /// Per-line properties of the cleaned network (engine `network_props`),
@@ -325,7 +331,23 @@ class StudyResults {
       if (s.inStudy && s.values[key] != null) vals.add(s.values[key]!);
     }
     vals.sort();
-    return [for (final s in segments) quantileClassOf(vals, s.values[key] ?? 0)];
+    final greyNoValue = measureHasNoValueClass(key);
+    return [
+      for (final s in segments)
+        s.values[key] == null && greyNoValue
+            ? noValueClass
+            : quantileClassOf(vals, s.values[key] ?? 0),
+    ];
+  }
+
+  /// In-study segments drawn as "no value" under [key] (NAIN only; else 0).
+  int noValueCount(String key) {
+    if (!measureHasNoValueClass(key)) return 0;
+    var n = 0;
+    for (final s in segments) {
+      if (s.inStudy && s.values[key] == null) n++;
+    }
+    return n;
   }
 
   /// The legend's value range per class — [AtlasData.classRanges], computed

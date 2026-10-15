@@ -24,6 +24,7 @@ import 'atlas_pdf.dart'
     show
         atlasAttribution,
         atlasDimmedHex,
+        atlasLegendHex,
         atlasLegendRows,
         atlasLegendTitle,
         atlasMapNoteFor,
@@ -306,6 +307,9 @@ void _paintMap(ui.Canvas canvas, Rect m, SheetSpec spec, AtlasData d,
     }
   }
 
+  // the last path slot holds the "no value" streets
+  int slot(int c) => c == noValueClass ? atlasRampHex.length : c;
+
   Paint stroke(int argb, double w) => Paint()
     ..color = Color(argb)
     ..style = PaintingStyle.stroke
@@ -320,10 +324,10 @@ void _paintMap(ui.Canvas canvas, Rect m, SheetSpec spec, AtlasData d,
     // the atlas's foreground page: below the threshold recedes to one pale
     // context weight, the survivors keep their spectrum class
     final context = Path();
-    final byClass = List.generate(atlasRampHex.length, (_) => Path());
+    final byClass = List.generate(atlasRampHex.length + 1, (_) => Path());
     for (final i in visible) {
       if (d.inStudy[i] == 1 && survivors[i] == 1) {
-        addPoly(byClass[classes[i]], i);
+        addPoly(byClass[slot(classes[i])], i);
       } else {
         addPoly(context, i);
       }
@@ -335,11 +339,14 @@ void _paintMap(ui.Canvas canvas, Rect m, SheetSpec spec, AtlasData d,
   } else {
     // the analysed buffer first, faded and thinner; then the study area
     // ascending, so high values sit on top
-    final buffer = List.generate(atlasRampHex.length, (_) => Path());
-    final study = List.generate(atlasRampHex.length, (_) => Path());
+    final buffer = List.generate(atlasRampHex.length + 1, (_) => Path());
+    final study = List.generate(atlasRampHex.length + 1, (_) => Path());
     for (final i in visible) {
-      addPoly(d.inStudy[i] == 1 ? study[classes[i]] : buffer[classes[i]], i);
+      addPoly(d.inStudy[i] == 1 ? study[slot(classes[i])] : buffer[slot(classes[i])], i);
     }
+    // streets with no value: neutral grey, under the spectrum
+    canvas.drawPath(buffer[atlasRampHex.length], stroke(atlasDimmedHex(noValueHex), 0.3));
+    canvas.drawPath(study[atlasRampHex.length], stroke(noValueHex, 0.45));
     for (var klass = 0; klass < atlasRampHex.length; klass++) {
       canvas.drawPath(buffer[klass],
           stroke(atlasDimmedHex(atlasRampHex[klass]), 0.3 + klass * 0.18));
@@ -524,7 +531,7 @@ void _legend(ui.Canvas canvas, Rect m, List<({int klass, String range, int count
   for (final (klass, a, b) in texts) {
     final rowH = math.max(7.0, a.height);
     canvas.drawRect(Rect.fromLTWH(box.left + 6, y + (rowH - 7) / 2, 16, 7),
-        Paint()..color = Color(atlasRampHex[klass]));
+        Paint()..color = Color(atlasLegendHex(klass)));
     a.paint(canvas, Offset(box.left + 6 + 20, y + (rowH - a.height) / 2));
     b.paint(canvas, Offset(box.left + 6 + 20 + a.width + 4, y + (rowH - b.height) / 2 + 0.5));
     y += rowH + 1;
@@ -534,7 +541,7 @@ void _legend(ui.Canvas canvas, Rect m, List<({int klass, String range, int count
 
 /// The legend rows a sheet prints for its frame — the atlas's own.
 List<({int klass, String range, int count})> sheetLegendRows(SheetSpec spec, AtlasData d) =>
-    atlasLegendRows(d.classRanges(spec.key));
+    atlasLegendRows(d.classRanges(spec.key), noValue: d.noValueCount(spec.key));
 
 /// The study's compact atlas data, off the UI thread. Top-level so the
 /// isolate captures nothing but its arguments.

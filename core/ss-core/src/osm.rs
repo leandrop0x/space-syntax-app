@@ -76,6 +76,27 @@ fn is_private_ped(tags: &Tags) -> bool {
 }
 
 pub fn classify(way: &RawWay, params: &Params) -> Selection {
+    classify_inner(way, params, true)
+}
+
+/// P33 report: is the motorway switch the ONLY reason this way is out? True
+/// when the switch is on (vehicular), the way is excluded, and with the
+/// switch ignored it would have been kept. Nothing else uses this, so the
+/// network and every number are exactly as before.
+pub fn left_out_by_motorway_switch(way: &RawWay, params: &Params) -> bool {
+    params.exclude_motorways
+        && params.variant != GraphVariant::Pedestrian
+        && classify_inner(way, params, true) == Selection::ExcludedOther
+        && classify_inner(way, params, false) == Selection::Include
+}
+
+/// What the cleanup report calls a left-out road: its name, else its ref;
+/// None for a way that has neither (counted together, never named).
+pub fn road_label(tags: &Tags) -> Option<String> {
+    tags.name.clone().or_else(|| tags.ref_.clone())
+}
+
+fn classify_inner(way: &RawWay, params: &Params, honour_motorway_switch: bool) -> Selection {
     let Some(hw) = tag(&way.tags, "highway") else { return Selection::ExcludedOther };
     let ped = params.variant == GraphVariant::Pedestrian;
     if tag(&way.tags, "area") == Some("yes") {
@@ -111,7 +132,7 @@ pub fn classify(way: &RawWay, params: &Params) -> Selection {
     // P33: the analyst asked for the city without its motorways (vehicular
     // only: the walkable network already leaves them out). Plain `trunk`
     // stays — EDSA, Aoyama-dori and Singapore's trunk roads are streets.
-    if !ped && params.exclude_motorways && is_motorway_like(&way.tags) {
+    if honour_motorway_switch && !ped && params.exclude_motorways && is_motorway_like(&way.tags) {
         return Selection::ExcludedOther;
     }
     if ped && matches!(tag(&way.tags, "foot"), Some("no") | Some("private")) {
@@ -232,6 +253,32 @@ mod tests {
             id: 1,
             nodes: vec![1, 2],
             tags: pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+        }
+    }
+
+    /// The shared list (`tools/fixtures/motorway_tag_cases.json`): the Dart
+    /// pin-screen estimate runs the very same file and must agree.
+    #[test]
+    fn motorway_switch_matches_the_shared_case_list() {
+        let v: serde_json::Value =
+            serde_json::from_str(include_str!("../../../tools/fixtures/motorway_tag_cases.json")).unwrap();
+        let off = Params::default();
+        let mut on = Params::default();
+        on.exclude_motorways = true;
+        let cases = v["cases"].as_array().unwrap();
+        assert!(cases.len() >= 20);
+        for c in cases {
+            let pairs: Vec<(String, String)> = c["tags"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))
+                .collect();
+            let refs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            let w = way(&refs);
+            assert_eq!(is_motorway_like(&w.tags), c["motorway_like"].as_bool().unwrap(), "like: {refs:?}");
+            assert_eq!(classify(&w, &off) == Selection::Include, c["kept_off"].as_bool().unwrap(), "off: {refs:?}");
+            assert_eq!(classify(&w, &on) == Selection::Include, c["kept_on"].as_bool().unwrap(), "on: {refs:?}");
         }
     }
 

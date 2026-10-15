@@ -317,20 +317,51 @@ class AtlasData {
 
   /// Quantile class per segment for one key, over in-study segments.
   /// Equal count per class — the convention the field reports in.
+  ///
+  /// A segment with no NAIN value (it reaches nothing at this radius) gets
+  /// [noValueClass], drawn in neutral grey, rather than the lowest class: it
+  /// is not the least integrated street, it has no value (round 43).
   Uint8List quantileClasses(String key) {
     final k = keys.indexOf(key);
     final out = Uint8List(segmentCount);
     if (k < 0) return out;
     final vals = _inStudyValues(key);
-    if (vals.isEmpty) return out;
+    final greyNoValue = measureHasNoValueClass(key);
     for (var i = 0; i < segmentCount; i++) {
       final v = values[i * keys.length + k];
-      out[i] = quantileClassOf(vals, v.isNaN ? 0.0 : v);
+      if (v.isNaN && greyNoValue) {
+        out[i] = noValueClass;
+      } else if (vals.isNotEmpty) {
+        out[i] = quantileClassOf(vals, v.isNaN ? 0.0 : v);
+      }
     }
     return out;
   }
 
+  /// In-study segments with no value for [key] and drawn as "no value"
+  /// (NAIN only); 0 for every other measure.
+  int noValueCount(String key) {
+    final k = keys.indexOf(key);
+    if (k < 0 || !measureHasNoValueClass(key)) return 0;
+    var n = 0;
+    for (var i = 0; i < segmentCount; i++) {
+      if (inStudy[i] != 0 && values[i * keys.length + k].isNaN) n++;
+    }
+    return n;
+  }
+
 }
+
+/// The "class" of a street that has no value for the measure (NAIN where the
+/// street reaches nothing at that radius — the owner's ruling, round 41). It is
+/// not one of the seven quantile classes: the screen, the atlas and the
+/// picture export draw it in [noValueHex] and say so in the legend.
+const noValueClass = 255;
+const noValueHex = 0xFF8C8C8C;
+
+/// Only NAIN has "no value"; for every other measure a missing value keeps
+/// the colour it has always had.
+bool measureHasNoValueClass(String key) => key.startsWith('NAIN');
 
 // ---- the one quantile rule: the atlas, the picture export and the screen ----
 //

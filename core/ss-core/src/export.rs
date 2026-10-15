@@ -301,6 +301,27 @@ pub fn write_cleaning_log(path: &Path, log: &[LogRow]) -> std::io::Result<()> {
     fs::write(path, s)
 }
 
+/// Cleaning marks in a fixed order. The log they come from is built by
+/// iterating hash maps, so its order differs from run to run; the marks are a
+/// set, so write them sorted by position, then kind, rule and note. Two runs
+/// of the same study then give a byte-identical `cleaning_marks.json`.
+pub fn sort_marks(marks: &mut [Value]) {
+    fn num(m: &Value, k: &str) -> f64 {
+        m.get(k).and_then(Value::as_f64).unwrap_or(0.0)
+    }
+    fn text<'a>(m: &'a Value, k: &str) -> &'a str {
+        m.get(k).and_then(Value::as_str).unwrap_or("")
+    }
+    marks.sort_by(|a, b| {
+        num(a, "lat")
+            .total_cmp(&num(b, "lat"))
+            .then(num(a, "lon").total_cmp(&num(b, "lon")))
+            .then_with(|| text(a, "kind").cmp(text(b, "kind")))
+            .then_with(|| text(a, "rule").cmp(text(b, "rule")))
+            .then_with(|| text(a, "note").cmp(text(b, "note")))
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn write_manifest(
     path: &Path,

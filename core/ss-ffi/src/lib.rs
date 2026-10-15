@@ -228,6 +228,13 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
     let total = build.included_len_m + build.private_excluded_len_m;
     summary.private_excluded_share =
         if total > 0.0 { build.private_excluded_len_m / total } else { 0.0 };
+    summary.motorways_excluded_len_m = build.motorway_excluded_len_m;
+    summary.motorways_excluded_unnamed_len_m = build.motorway_excluded_unnamed_len_m;
+    summary.motorways_excluded_top = build
+        .motorway_excluded_top
+        .iter()
+        .map(|(name, len_m)| ss_core::model::MotorwayLeftOut { name: name.clone(), len_m: *len_m })
+        .collect();
     let mut radii = cfg.radii.clone();
     radii.sort_by(|a, b| a.partial_cmp(b).unwrap());
     if cfg.include_rn {
@@ -286,6 +293,9 @@ fn stage_clean() -> Result<String, String> {
     let (log, mut summary) =
         ss_core::clean::clean_with(net, &s.cfg.params, &keep, &s.build.sidewalk_orphan_verts);
     summary.private_excluded_share = s.summary.private_excluded_share;
+    summary.motorways_excluded_len_m = s.summary.motorways_excluded_len_m;
+    summary.motorways_excluded_top = s.summary.motorways_excluded_top.clone();
+    summary.motorways_excluded_unnamed_len_m = s.summary.motorways_excluded_unnamed_len_m;
     s.log = log;
     // analyst corrections, then gates, then close the topology - a manual
     // link must be able to rescue a fragment before components are dropped
@@ -355,6 +365,8 @@ fn stage_clean() -> Result<String, String> {
             })
         })
         .collect();
+    let mut marks = marks;
+    ss_core::export::sort_marks(&mut marks);
 
     // Dead ends the cleaning did NOT resolve. These are the honest residue: a
     // real cul-de-sac looks identical to a street the data simply stopped

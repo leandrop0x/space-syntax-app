@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'atlas_data.dart' show atlasMeasures;
-import 'atlas_pdf.dart' show atlasPageCount, atlasEstimatedBytes;
+import 'atlas_pdf.dart'
+    show
+        atlasPageCount,
+        atlasEstimatedBytes,
+        atlasForegroundOffWords,
+        ForegroundSetting;
 
 const _bg = Color(0xFF10141A);
 const _surface = Color(0xFF161B22);
@@ -14,7 +19,12 @@ class AtlasChoice {
   final List<String> measures;
   final List<String> radii;
   final bool foreground;
-  const AtlasChoice(this.measures, this.radii, this.foreground);
+
+  /// Only the foreground pages (with the cover and cleaning pages): no
+  /// measure-by-radius maps. Implies [foreground].
+  final bool foregroundOnly;
+  const AtlasChoice(this.measures, this.radii, this.foreground,
+      {this.foregroundOnly = false});
 }
 
 /// Above this the atlas stops being a document and becomes a problem.
@@ -38,15 +48,16 @@ const _ceiling = 250 * 1000 * 1000;
 /// A sane starting selection: everything, trimmed until it fits the budget.
 /// Small studies get the full atlas as before; only the large ones arrive
 /// pre-trimmed, and the analyst can always tick the rest back on.
-AtlasChoice defaultAtlasChoice(List<String> radii, int segments) {
+AtlasChoice defaultAtlasChoice(List<String> radii, int segments,
+    {bool withForeground = true}) {
   int cost(int m, int r, bool f) => atlasEstimatedBytes(segments, m, r, f);
-  if (cost(5, radii.length, true) <= _budget) {
-    return AtlasChoice(List.of(atlasMeasures), List.of(radii), true);
+  if (cost(5, radii.length, withForeground) <= _budget) {
+    return AtlasChoice(List.of(atlasMeasures), List.of(radii), withForeground);
   }
   // the two normalised measures are what an atlas is usually read for
   const core = ['NACH', 'NAIN'];
-  if (cost(2, radii.length, true) <= _budget) {
-    return AtlasChoice(core, List.of(radii), true);
+  if (cost(2, radii.length, withForeground) <= _budget) {
+    return AtlasChoice(core, List.of(radii), withForeground);
   }
   if (cost(2, radii.length, false) <= _budget) {
     return AtlasChoice(core, List.of(radii), false);
@@ -70,11 +81,16 @@ Future<AtlasChoice?> chooseAtlas(
   BuildContext context, {
   required List<String> radii,
   required int segments,
+  // the results screen's Foreground filter, when it is on; null = filter off:
+  // the atlas then has no foreground pages
+  ForegroundSetting? foregroundSetting,
 }) {
-  var choice = defaultAtlasChoice(radii, segments);
+  final fgSetting = foregroundSetting;
+  var choice = defaultAtlasChoice(radii, segments, withForeground: fgSetting != null);
   var measures = List.of(choice.measures);
   var picked = List.of(choice.radii);
   var foreground = choice.foreground;
+  var foregroundOnly = false;
 
   return showModalBottomSheet<AtlasChoice>(
     context: context,
@@ -83,12 +99,15 @@ Future<AtlasChoice?> chooseAtlas(
     shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
     builder: (sheetCtx) => StatefulBuilder(builder: (sheetCtx, setSheet) {
-      final pages = atlasPageCount(measures.length, picked.length, foreground);
-      final bytes =
-          atlasEstimatedBytes(segments, measures.length, picked.length, foreground);
+      final everyRadius = fgSetting?.everyRadius ?? false;
+      final pages = atlasPageCount(measures.length, picked.length, foreground,
+          foregroundOnly: foregroundOnly, everyRadius: everyRadius);
+      final bytes = atlasEstimatedBytes(
+          segments, measures.length, picked.length, foreground,
+          foregroundOnly: foregroundOnly, everyRadius: everyRadius);
       final heavy = bytes > _budget * 2;
       final tooBig = bytes > _ceiling;
-      final empty = measures.isEmpty || picked.isEmpty;
+      final empty = (measures.isEmpty && !foregroundOnly) || picked.isEmpty;
 
       Widget chip(String label, bool on, VoidCallback tap) => InkWell(
             onTap: tap,
@@ -159,17 +178,61 @@ Future<AtlasChoice?> chooseAtlas(
                 }),
             ]),
             const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              value: foreground,
-              activeThumbColor: _text,
-              onChanged: (v) => setSheet(() => foreground = v),
-              title: const Text('Foreground network',
-                  style: TextStyle(color: _text, fontSize: 13)),
-              subtitle: const Text('One page per radius, plus the streets high at every radius',
-                  style: TextStyle(color: _dim, fontSize: 11)),
-            ),
+            if (fgSetting == null)
+              // filter off: there are no foreground pages to add, and nothing
+              // to take alone — said once, on the greyed switch
+              SwitchListTile(
+                key: const ValueKey('atlas-foreground-only'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: false,
+                onChanged: null,
+                title: const Text('Foreground only',
+                    style: TextStyle(color: _dim, fontSize: 13)),
+                subtitle: const Text(atlasForegroundOffWords,
+                    key: ValueKey('atlas-foreground-words'),
+                    style: TextStyle(color: _dim, fontSize: 11)),
+              )
+            else ...[
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: foreground,
+                activeThumbColor: _text,
+                onChanged: (v) => setSheet(() {
+                  foreground = v;
+                  if (!v) foregroundOnly = false;
+                }),
+                title: const Text('Foreground network',
+                    style: TextStyle(color: _text, fontSize: 13)),
+                subtitle: Text(
+                    fgSetting.everyRadius
+                        ? 'One page per radius, each showing the streets that clear the value at every radius'
+                        : 'One page per radius, plus the streets high at every radius',
+                    style: const TextStyle(color: _dim, fontSize: 11)),
+              ),
+              if (foreground) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(fgSetting.sheetWords,
+                      key: const ValueKey('atlas-foreground-words'),
+                      style: const TextStyle(color: _dim, fontSize: 11.5)),
+                ),
+                SwitchListTile(
+                  key: const ValueKey('atlas-foreground-only'),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: foregroundOnly,
+                  activeThumbColor: _text,
+                  onChanged: (v) => setSheet(() => foregroundOnly = v),
+                  title: const Text('Foreground only',
+                      style: TextStyle(color: _text, fontSize: 13)),
+                  subtitle: const Text(
+                      'The cover and the foreground pages, without the maps for each measure and radius',
+                      style: TextStyle(color: _dim, fontSize: 11)),
+                ),
+              ],
+            ],
             const Divider(color: _border, height: 22),
             Row(children: [
               Expanded(
@@ -197,8 +260,10 @@ Future<AtlasChoice?> chooseAtlas(
                     backgroundColor: _text, foregroundColor: _bg),
                 onPressed: empty || tooBig
                     ? null
-                    : () => Navigator.pop(sheetCtx,
-                        AtlasChoice(List.of(measures), List.of(picked), foreground)),
+                    : () => Navigator.pop(
+                        sheetCtx,
+                        AtlasChoice(List.of(measures), List.of(picked), foreground,
+                            foregroundOnly: foregroundOnly)),
                 child: const Text('Build'),
               ),
             ]),

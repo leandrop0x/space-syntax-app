@@ -10,6 +10,7 @@ import '../paths.dart';
 
 import 'dart:math' as math;
 
+import '../atlas_data.dart' show noValueClass, noValueHex;
 import '../atlas_pdf.dart';
 import '../atlas_options.dart';
 import '../export_share.dart';
@@ -193,7 +194,10 @@ class _ResultsScreenState extends State<ResultsScreen>
     if (!identical(_legendFor, res) || _legendKey != key) {
       _legendFor = res;
       _legendKey = key;
-      _legendRowsCache = atlasLegendRows(res.classRanges(key));
+      _legendRowsCache = atlasLegendRows(
+        res.classRanges(key),
+        noValue: res.noValueCount(key),
+      );
     }
     return _legendRowsCache;
   }
@@ -212,17 +216,28 @@ class _ResultsScreenState extends State<ResultsScreen>
   List<bool>? _thresholdMask() {
     final t = threshold;
     if (t == null) return null;
-    final keys = persistent
-        ? [for (final r in res.radii) '${measure}_R$r']
-        : <String>[key];
+    // the same rule the printed foreground pages use (foregroundClears)
     return [
       for (final s in res.segments)
         s.inStudy &&
-            keys.every((k) {
-              final v = s.values[k];
-              return v != null && v >= t;
-            }),
+            foregroundClears(
+              (k) => s.values[k],
+              measure: measure,
+              value: t,
+              everyRadius: persistent,
+              radii: res.radii,
+              currentKey: key,
+            ),
     ];
+  }
+
+  /// What the atlas should use as foreground: the slider's setting when the
+  /// filter is on, otherwise null (no foreground pages in the atlas).
+  ForegroundSetting? get _foregroundSetting {
+    final t = threshold;
+    return t == null
+        ? null
+        : ForegroundSetting(measure, t, everyRadius: persistent);
   }
 
   /// Range of the current measure across in-study segments, so the slider
@@ -2522,6 +2537,7 @@ class _ResultsScreenState extends State<ResultsScreen>
       context,
       radii: res.radii,
       segments: res.segments.length,
+      foregroundSetting: _foregroundSetting,
     );
     if (choice == null || !mounted) return;
     setState(() => _sharing = true);
@@ -2598,6 +2614,8 @@ class _ResultsScreenState extends State<ResultsScreen>
         measures: choice.measures,
         radii: choice.radii,
         foregroundSection: choice.foreground,
+        foreground: _foregroundSetting,
+        foregroundOnly: choice.foregroundOnly,
         tilesDir: '$docs/tiles',
         // What is on screen is what prints. The slider is the preview: only the
         // eye can judge whether violet and indigo still separate from a
@@ -3072,6 +3090,9 @@ class _ResultsScreenState extends State<ResultsScreen>
                 'Private network excluded',
                 '${(((c['private_excluded_share'] ?? 0) as num) * 100).toStringAsFixed(1)}%',
               ),
+              // P33 report: only when the switch was on and left something
+              // out, so a study without it reads exactly as before.
+              ...motorwayLeftOutRows(c),
               // Item 7: the exclusion itself has no per-way position to mark on
               // the map (ss-core only totals it, in CleaningSummary), so it
               // shows here rather than as a cleanup-map mark.
@@ -3119,8 +3140,12 @@ class _ResultsScreenState extends State<ResultsScreen>
               ),
             ],
             const SizedBox(height: 8),
-            const Text(
-              'Bundle exported to Files > SpaceSyntaxApp > export_latest on every run.',
+            Text(
+              exportLocationWords(
+                isAndroid: Platform.isAndroid,
+                isMacOS: Platform.isMacOS,
+                docsPath: appDocs,
+              ),
               style: TextStyle(fontSize: 11.5, color: _dim),
             ),
           ],
@@ -3296,7 +3321,13 @@ class _ResultsScreenState extends State<ResultsScreen>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(width: 16, height: 8, color: _ramp[r.klass]),
+                Container(
+                  width: 16,
+                  height: 8,
+                  color: r.klass == noValueClass
+                      ? const Color(noValueHex)
+                      : _ramp[r.klass],
+                ),
                 const SizedBox(width: 6),
                 Text(
                   r.range,
@@ -3612,6 +3643,32 @@ class _NetworkPainter extends CustomPainter {
     }
   }
 
+  /// Streets with no value for this measure (NAIN where a street reaches
+  /// nothing): neutral grey, never the lowest colour. Drawn first, so the
+  /// spectrum sits on top. Follows the same rules as the coloured streets:
+  /// in-study ones must pass the foreground filter; the analysed buffer is
+  /// faded and thinner, and recedes with everything else when the filter is on.
+  void _paintNoValue(Canvas canvas, dynamic fit, double z, bool filterOn) {
+    final study = Paint()
+      ..color = const Color(noValueHex)
+      ..strokeWidth = 0.9 / z
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    final buffer = Paint()
+      ..color = const Color(noValueHex).withValues(alpha: 0.4)
+      ..strokeWidth = 0.9 * 0.7 / z
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    for (var i = 0; i < res.segments.length; i++) {
+      if (classes[i] != noValueClass) continue;
+      final s = res.segments[i];
+      final passes = s.inStudy && (highlight?[i] ?? true);
+      final colouredBuffer = !s.inStudy && !filterOn;
+      if (!passes && !colouredBuffer) continue; // drawn dim with the rest
+      canvas.drawPath(_pathOf(s, fit), passes ? study : buffer);
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = _bg);
@@ -3687,6 +3744,7 @@ class _NetworkPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round
           ..style = PaintingStyle.stroke;
         final filterOn = highlight != null;
+        if (klass == 0) _paintNoValue(canvas, fit, z, filterOn);
         for (var i = 0; i < res.segments.length; i++) {
           final s = res.segments[i];
           final passes = s.inStudy && (highlight?[i] ?? true);
@@ -3926,4 +3984,20 @@ class _NetworkPainter extends CustomPainter {
       old.plain != plain ||
       old.guessIdx != guessIdx ||
       old.both != both;
+}
+
+/// P33 report rows for the cleanup sheet: the km the motorway switch left out
+/// and the largest roads by name (the engine sends at most ten, longest
+/// first), then the km on ways with no name or ref. Empty when the switch was off, or left nothing out.
+List<(String, String)> motorwayLeftOutRows(Map<String, dynamic> cleaning) {
+  final len = ((cleaning['motorways_excluded_len_m'] ?? 0) as num).toDouble();
+  if (len <= 0) return const [];
+  String km(num m) => '${(m / 1000).toStringAsFixed(1)} km';
+  final unnamed = ((cleaning['motorways_excluded_unnamed_len_m'] ?? 0) as num);
+  return [
+    ('Motorways, expressways, tollways left out', km(len)),
+    for (final r in ((cleaning['motorways_excluded_top'] as List?) ?? const []))
+      ('   ${(r as Map)['name']}', km((r['len_m'] ?? 0) as num)),
+    if (unnamed > 0) ('   ways with no name or ref', km(unnamed)),
+  ];
 }

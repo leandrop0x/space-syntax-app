@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Privacy Policy
 
-_Last updated: 24 September 2026_
+_Last updated: 8 October 2026_
 
 SpaceSyntaxApp is a space syntax analysis tool for street networks. It is
 made by Leandro Nicholas R. Poco (Consilio Operazioni Inc., Metro Manila,
@@ -8,6 +8,10 @@ Philippines).
 
 **The short version: the app has no accounts, no analytics, no advertising and
 no tracking of any kind. Your studies stay on your device.**
+
+This policy covers the SpaceSyntaxApp apps for Android, iPhone and iPad, and
+Mac. Where a platform differs, the text says so; the table at the end of
+"What leaves your device" gathers it in one place.
 
 ## What the app does with your location
 
@@ -30,7 +34,11 @@ reveal your device's IP address and the map area being requested to the
 service concerned:
 
 - **OpenStreetMap road-centre-line data**, from pre-built extracts hosted on
-  GitHub and, where no extract exists, from public Overpass API servers.
+  GitHub and, where no extract exists, from public Overpass API servers
+  (currently four public instances: overpass-api.de, overpass.kumi.systems,
+  maps.mail.ru and overpass.private.coffee; the app tries them in turn and the
+  list may change). The request names the area
+  being studied.
 - **Satellite imagery tiles**, from Esri's World Imagery service.
 - **Apple's map search, only if you type in the search field** (iPhone, iPad
   and Mac). What you type, together with the area the map is showing so that
@@ -47,6 +55,14 @@ map, imagery and search requests carry the map area you are working in —
 which, if you used the location button or started the tutorial from where you
 are, is derived from where you were standing.
 
+| | Android | iPhone / iPad | Mac |
+|---|---|---|---|
+| Map and street data (GitHub extracts, Overpass) | yes | yes | yes |
+| Satellite imagery (Esri) | yes | yes | yes |
+| Apple map search (only when you type) | no | yes | yes |
+| iCloud copy of a study's setup | no | yes, if you use iCloud | yes, if you use iCloud |
+| Daily update check (GitHub) | no | no (updates come through the App Store / TestFlight) | yes |
+
 Nothing else leaves the device. The street networks you analyse, the results,
 your manual corrections and your notes are written to the app's private
 storage on the device.
@@ -58,7 +74,8 @@ manual corrections, around two kilobytes — through your own private iCloud
 account, so the same study appears on your other Apple devices. That data is
 held in your iCloud account, not by us, and we cannot see it. Results are
 never synced. This feature does not exist on Android, where studies remain
-local to the device.
+local to the device. It is optional and works only if you are signed in to
+iCloud with the app allowed to use it.
 
 ## Exports
 

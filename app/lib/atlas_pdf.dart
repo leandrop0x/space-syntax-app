@@ -125,8 +125,12 @@ String atlasLegendValue(double v) => v.abs() >= 100
 
 /// The legend's rows, highest class first — the order the eye looks for the
 /// foreground network — and only the classes something landed in.
+///
+/// [noValue] is how many in-study streets have no value for the measure (NAIN
+/// only): when there are any, one last row — a grey swatch, "no value" and
+/// its count — follows the lowest class. Its klass is [noValueClass].
 List<({int klass, String range, int count})> atlasLegendRows(
-        List<({double lo, double hi, int count})> ranges) =>
+        List<({double lo, double hi, int count})> ranges, {int noValue = 0}) =>
     [
       for (var c = ranges.length - 1; c >= 0; c--)
         if (ranges[c].count > 0)
@@ -135,7 +139,11 @@ List<({int klass, String range, int count})> atlasLegendRows(
             range: '${atlasLegendValue(ranges[c].lo)} - ${atlasLegendValue(ranges[c].hi)}',
             count: ranges[c].count,
           ),
+      if (noValue > 0) (klass: noValueClass, range: 'no value', count: noValue),
     ];
+
+/// A legend swatch's colour: the ramp's, or the grey of "no value".
+int atlasLegendHex(int klass) => klass == noValueClass ? noValueHex : atlasRampHex[klass];
 
 const atlasLegendTitle = 'Quantiles - equal count per class';
 
@@ -181,10 +189,17 @@ Future<String> buildAtlasPdf({
   List<String>? measures,
   List<String>? radii,
   bool foregroundSection = true,
+  // round 43: the results screen's Foreground filter (null = filter off: no
+  // foreground pages at all), and an atlas of the foreground pages alone
+  ForegroundSetting? foreground,
+  bool foregroundOnly = false,
   // tests read the page text, which a compressed document hides
   bool compress = true,
+  // tests only: build on this isolate, so what the PDF library prints can be
+  // captured (a background isolate's output cannot be)
+  bool inProcess = false,
 }) =>
-    Isolate.run(() => _buildSync(
+    inProcess ? _buildSync(
           enginePayloadPath: enginePayloadPath,
           lat: lat,
           lon: lon,
@@ -201,24 +216,148 @@ Future<String> buildAtlasPdf({
           measures: measures,
           radii: radii,
           foregroundSection: foregroundSection,
+          foreground: foreground,
+          foregroundOnly: foregroundOnly,
+          compress: compress,
+        ) : Isolate.run(() => _buildSync(
+          enginePayloadPath: enginePayloadPath,
+          lat: lat,
+          lon: lon,
+          place: place,
+          outPath: outPath,
+          studyName: studyName,
+          epsg: epsg,
+          tilesDir: tilesDir,
+          satOpacity: satOpacity,
+          studyM: studyM,
+          regionBandM: regionBandM,
+          nainFormula: nainFormula,
+          motorwaysOut: motorwaysOut,
+          measures: measures,
+          radii: radii,
+          foregroundSection: foregroundSection,
+          foreground: foreground,
+          foregroundOnly: foregroundOnly,
           compress: compress,
         ));
 
 /// Pages an atlas will have for a given selection — the same arithmetic the
 /// builder uses, so the chooser can be honest before anything is built.
-int atlasPageCount(int measures, int radii, bool foreground) =>
-    3 + measures * radii + (foreground ? radii + 1 : 0);
+///
+/// [foregroundOnly]: no measure-by-radius maps, only the foreground pages (the
+/// cover and the two cleaning pages stay). [everyRadius]: the foreground is
+/// the streets that clear the value at every radius, so there is one page per
+/// radius showing that one set and no separate "at every radius" page.
+///
+/// [foreground] is false while the results screen's Foreground filter is off:
+/// there are then no foreground pages and no "foreground only" atlas
+/// ([foregroundOnly] is ignored).
+int atlasPageCount(int measures, int radii, bool foreground,
+        {bool foregroundOnly = false, bool everyRadius = false}) =>
+    3 +
+    (foreground && foregroundOnly ? 0 : measures * radii) +
+    (foreground ? (everyRadius ? radii : radii + 1) : 0);
 
 /// Roughly how large that atlas will be. Measured at ~14 bytes per segment
 /// per map page after culling (LA 80k: 82 MB over 69 pages; Chicago 202k:
 /// 178 MB over 69). Only map pages carry the network.
-int atlasEstimatedBytes(int segments, int measures, int radii, bool foreground) =>
-    (atlasPageCount(measures, radii, foreground) - 2) * segments * 14;
+int atlasEstimatedBytes(int segments, int measures, int radii, bool foreground,
+        {bool foregroundOnly = false, bool everyRadius = false}) =>
+    (atlasPageCount(measures, radii, foreground,
+                foregroundOnly: foregroundOnly, everyRadius: everyRadius) -
+            2) *
+        segments *
+        14;
 
-/// The NACH value a street must clear to join the printed foreground-network
-/// pages. 1.35 sits in the 1.3-1.4 band the literature treats as the
-/// foreground threshold (owner request 2026-08-28).
-const foregroundNachThreshold = 1.35;
+/// A legend/title value at the precision a slider can hold: 1.42, 0.5.
+String foregroundValueText(double v) {
+  var s = v.toStringAsFixed(3);
+  if (s.contains('.')) {
+    s = s.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+  }
+  return s;
+}
+
+/// What counts as the foreground network: a measure, a value, and whether a
+/// street must clear it at EVERY radius or only at the radius of the page.
+/// It is the results screen's *Foreground network* filter, nothing else: with
+/// the filter off there is no setting and the atlas prints no foreground pages
+/// (owner, 8 Oct 2026 - there is no standard foreground value).
+class ForegroundSetting {
+  final String measure;
+  final double value;
+  final bool everyRadius;
+  const ForegroundSetting(this.measure, this.value, {this.everyRadius = false});
+
+  String get valueText => foregroundValueText(value);
+
+  /// "NACH ≥ 1.42" for the screen — with the rule, when it is the every-radius one.
+  String get rule => '$measure ≥ $valueText${everyRadius ? ' at every radius' : ''}';
+
+  /// The same for the atlas PDF, whose built-in Helvetica has no "≥".
+  String get pdfRule => '$measure >= $valueText${everyRadius ? ' at every radius' : ''}';
+
+  /// The sentence the atlas sheet shows before building.
+  String get sheetWords =>
+      'Foreground: $rule${everyRadius ? '' : ' at each page\'s radius'} - from your slider';
+}
+
+/// What the atlas sheet says while the results screen's Foreground filter is off.
+const atlasForegroundOffWords =
+    'Switch on the Foreground filter on the results screen to add foreground pages.';
+
+/// Never used for output: stands in for "no setting" where every use is guarded
+/// by [withForeground] below.
+const _noForeground = ForegroundSetting('NACH', 0);
+
+/// Does a street clear the foreground threshold? The ONE rule behind the
+/// results screen's filter and the printed foreground pages, so they cannot
+/// disagree. [valueOf] returns a street's value for a key like `NACH_R400`, or
+/// null where it has none; [radii] are all the study's radii; [currentKey] is
+/// the measure+radius on show, used when the street need only clear it there.
+bool foregroundClears(
+  double? Function(String key) valueOf, {
+  required String measure,
+  required double value,
+  required bool everyRadius,
+  required List<String> radii,
+  required String currentKey,
+}) {
+  final keys = everyRadius
+      ? [for (final r in radii) '${measure}_R$r']
+      : <String>[currentKey];
+  return keys.every((k) {
+    final v = valueOf(k);
+    return v != null && v >= value;
+  });
+}
+
+/// The streets (1 = yes, in-study only) that clear [fg] for the page of
+/// [radius]; with [everyRadius], the ones that clear it at every radius of the
+/// study. The one rule behind the results screen's filter ([foregroundClears]).
+Uint8List atlasForegroundSurvivors(AtlasData res, ForegroundSetting fg, String radius,
+    {bool everyRadius = false}) {
+  final out = Uint8List(res.segmentCount);
+  final stride = res.keys.length;
+  for (var i = 0; i < res.segmentCount; i++) {
+    if (res.inStudy[i] == 0) continue;
+    final ok = foregroundClears(
+      (k) {
+        final c = res.keys.indexOf(k);
+        if (c < 0) return null;
+        final v = res.values[i * stride + c];
+        return v.isNaN ? null : v;
+      },
+      measure: fg.measure,
+      value: fg.value,
+      everyRadius: everyRadius,
+      radii: res.radii,
+      currentKey: '${fg.measure}_R$radius',
+    );
+    if (ok) out[i] = 1;
+  }
+  return out;
+}
 
 Future<String> _buildSync({
   required String enginePayloadPath,
@@ -237,8 +376,14 @@ Future<String> _buildSync({
   List<String>? measures,
   List<String>? radii,
   bool foregroundSection = true,
+  ForegroundSetting? foreground,
+  bool foregroundOnly = false,
   bool compress = true,
 }) async {
+  final fg = foreground ?? _noForeground;
+  // no filter, no foreground pages (and "foreground only" has nothing to print)
+  final withForeground = foreground != null && (foregroundSection || foregroundOnly);
+  foregroundOnly = foregroundOnly && foreground != null;
   // Compact, atlas-only view of the study: flat typed arrays, drawn measures
   // only, decoded without materialising the JSON as a string. See atlas_data.dart
   // for the measurements that forced this.
@@ -311,14 +456,14 @@ Future<String> _buildSync({
   // million streets, and every map page draws all of them: five measures
   // across eleven radii is seventy pages and a PDF no reader can open. The
   // chooser exists so the atlas is the size of the question being asked.
-  final wantMeasures = measures ?? atlasMeasures;
+  final wantMeasures = foregroundOnly ? <String>[] : (measures ?? atlasMeasures);
   final wantRadii = (radii == null || radii.isEmpty)
       ? res.radii
       : res.radii.where(radii.contains).toList();
   final totalPages = 2 +
       (rawLines != null ? 1 : 0) +
       wantMeasures.length * wantRadii.length +
-      (foregroundSection ? wantRadii.length + 1 : 0);
+      (withForeground ? (fg.everyRadius ? wantRadii.length : wantRadii.length + 1) : 0);
   var pageNo = 1;
 
   // ---- cover ----
@@ -337,10 +482,9 @@ Future<String> _buildSync({
             'NACH - normalised angular choice - through-movement potential.\n'
             'NAIN - normalised angular integration - to-movement potential.\n'
             'CH / TD / NC - raw choice, total depth and node count, before normalisation.\n'
-            'One map per measure and radius; colours are quantiles within the study area, '
+            '${foregroundOnly ? 'This atlas holds the foreground network only - no measure-by-radius maps. Colours are quantiles within the study area, ' : 'One map per measure and radius; colours are quantiles within the study area, '}'
             '${atlasCoverFadeNote(regionBandM: regionBandM)}'
-            'The closing pages isolate the foreground network: streets with '
-            'NACH ≥ $foregroundNachThreshold, per radius and at every radius.',
+            '${withForeground ? 'The ${foregroundOnly ? '' : 'closing '}pages isolate the foreground network: streets with ${fg.pdfRule} (your setting on the results screen).' : ''}',
             style: const pw.TextStyle(fontSize: 11, lineSpacing: 2)),
         pw.SizedBox(height: 16),
         _coverRow('Location', coords),
@@ -495,7 +639,7 @@ Future<String> _buildSync({
                       ),
                     ),
                     // bottom left, clear of the scale bar beneath it
-                    pw.Positioned(left: 14, bottom: 34, child: _legend(ranges)),
+                    pw.Positioned(left: 14, bottom: 34, child: _legend(ranges, noValue: res.noValueCount(key))),
                   ]),
                 ),
               ),
@@ -512,48 +656,49 @@ Future<String> _buildSync({
     }
   }
 
-  // ---- foreground network: NACH >= threshold, one page per radius, then
+  // ---- foreground network: the filter's measure >= its value, one page per radius, then
   // the streets that clear it at EVERY radius — the scale-independent
   // structure the app is named for (owner request 2026-08-28) ----
-  Uint8List survivorsFor(String radius) {
-    final k = res.keys.indexOf('NACH_R$radius');
-    final out = Uint8List(res.segmentCount);
-    if (k < 0) return out;
-    for (var i = 0; i < res.segmentCount; i++) {
-      if (res.inStudy[i] == 0) continue;
-      final v = res.values[i * res.keys.length + k];
-      if (!v.isNaN && v >= foregroundNachThreshold) out[i] = 1;
-    }
-    return out;
-  }
+  Uint8List survivorsFor(String radius, {bool everyRadius = false}) =>
+      atlasForegroundSurvivors(res, fg, radius, everyRadius: everyRadius);
 
+  final fgEvery = fg.everyRadius;
+  final everyRadiusSet = fgEvery && wantRadii.isNotEmpty
+      ? survivorsFor(wantRadii.last, everyRadius: true)
+      : null;
   final fgPages = <({String title, String radius, Uint8List survivors})>[
-    if (foregroundSection)
+    if (withForeground)
       for (final radius in wantRadii)
-      (
-        title: 'Foreground network - NACH ≥ $foregroundNachThreshold - '
-            '${radius == 'n' ? 'Rn' : 'R$radius m'}',
-        radius: radius,
-        survivors: survivorsFor(radius),
-      ),
+        (
+          title: fgEvery
+              ? 'Foreground network - ${fg.pdfRule} - ${radius == 'n' ? 'Rn' : 'R$radius m'}'
+              : 'Foreground network - ${fg.measure} >= ${fg.valueText} - '
+                  '${radius == 'n' ? 'Rn' : 'R$radius m'}',
+          radius: radius,
+          survivors: everyRadiusSet ?? survivorsFor(radius),
+        ),
   ];
-  // at every radius: the intersection of all the per-radius networks
-  final everywhere = Uint8List(res.segmentCount)..fillRange(0, res.segmentCount, 1);
-  for (final p in fgPages) {
-    for (var i = 0; i < res.segmentCount; i++) {
-      if (p.survivors[i] == 0) everywhere[i] = 0;
+  // at every radius: the intersection of all the per-radius networks. With the
+  // slider's own "at every radius" choice the pages above already show it, so
+  // there is no separate page; with its per-radius choice this page
+  // intersects every radius of the study, as the screen's filter does.
+  if (withForeground && fgPages.isNotEmpty && !fgEvery) {
+    final everywhere = Uint8List(res.segmentCount)..fillRange(0, res.segmentCount, 1);
+    for (final r in res.radii) {
+      final sv = survivorsFor(r);
+      for (var i = 0; i < res.segmentCount; i++) {
+        if (sv[i] == 0) everywhere[i] = 0;
+      }
     }
-  }
-  if (foregroundSection && fgPages.isNotEmpty) {
     fgPages.add((
-      title: 'Foreground network - NACH ≥ $foregroundNachThreshold at EVERY radius',
+      title: 'Foreground network - ${fg.measure} >= ${fg.valueText} at EVERY radius',
       radius: wantRadii.last,
       survivors: everywhere,
     ));
   }
 
   for (final page in fgPages) {
-    final classes = res.quantileClasses('NACH_R${page.radius}');
+    final classes = res.quantileClasses('${fg.measure}_R${page.radius}');
     final kept = page.survivors.where((s) => s == 1).length;
     final share = res.inStudyCount == 0
         ? 0
@@ -596,7 +741,8 @@ Future<String> _buildSync({
                       color: const PdfColor.fromInt(0xD9101418),
                       child: pw.Text(
                           '$kept of ${res.inStudyCount} streets clear '
-                          '$foregroundNachThreshold ($share%)',
+                          '${fg.measure} ${fg.valueText}'
+                          '${fg.everyRadius ? ' at every radius' : ''} ($share%)',
                           style: const pw.TextStyle(
                               fontSize: 8, color: PdfColors.grey300)),
                     ),
@@ -607,7 +753,7 @@ Future<String> _buildSync({
             pw.SizedBox(height: 4),
             _footer(
                 '$sampledNote'
-                'Streets at or above NACH $foregroundNachThreshold keep their '
+                'Streets at or above ${fg.pdfRule} keep their '
                 'spectrum colour; everything below recedes as context. '
                 '$attribution',
                 myPage,
@@ -656,8 +802,8 @@ pw.Widget _footer(String text, int page, int total) => pw.Row(
 ///
 /// Ranges matter. "low to high" tells a reader nothing about whether the red
 /// streets are marginally ahead or in a different league; the numbers do.
-pw.Widget _legend(List<({double lo, double hi, int count})> ranges) {
-  final shown = atlasLegendRows(ranges);
+pw.Widget _legend(List<({double lo, double hi, int count})> ranges, {int noValue = 0}) {
+  final shown = atlasLegendRows(ranges, noValue: noValue);
   if (shown.isEmpty) {
     return pw.Row(children: [
       pw.Text('low ', style: const pw.TextStyle(fontSize: 7.5)),
@@ -686,7 +832,7 @@ pw.Widget _legend(List<({double lo, double hi, int count})> ranges) {
           pw.Padding(
             padding: const pw.EdgeInsets.only(bottom: 1),
             child: pw.Row(children: [
-              pw.Container(width: 16, height: 7, color: _c(_rampHex[r.klass])),
+              pw.Container(width: 16, height: 7, color: _c(atlasLegendHex(r.klass))),
               pw.SizedBox(width: 4),
               pw.Text(r.range,
                   style: const pw.TextStyle(
@@ -1223,6 +1369,24 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
         _poly(g, res, i, px, py);
         g.strokePath();
       }
+    }
+    // streets with no value: neutral grey, under the spectrum (they carry no
+    // information to put on top)
+    g.setStrokeColor(_c(_dimmedHex(noValueHex)));
+    g.setLineWidth(0.3);
+    for (var i = 0; i < res.segmentCount; i++) {
+      if (res.inStudy[i] == 1 || classes[i] != noValueClass) continue;
+      if (!_onPage(res, i, px, py, size)) continue;
+      _poly(g, res, i, px, py);
+      g.strokePath();
+    }
+    g.setStrokeColor(_c(noValueHex));
+    g.setLineWidth(0.45);
+    for (var i = 0; i < res.segmentCount; i++) {
+      if (res.inStudy[i] == 0 || classes[i] != noValueClass) continue;
+      if (!_onPage(res, i, px, py, size)) continue;
+      _poly(g, res, i, px, py);
+      g.strokePath();
     }
     for (var klass = 0; klass < _rampHex.length; klass++) {
       g.setStrokeColor(_c(_rampHex[klass]));

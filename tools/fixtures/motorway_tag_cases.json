@@ -1,0 +1,25 @@
+{
+  "note": "One list of tag combinations, run through BOTH the Rust engine (ss-core osm.rs: is_motorway_like and classify, vehicular) and the Dart pin-screen estimate (device_budget.dart: isMotorwayLike and the kept-way length). Both must give exactly these answers. motorway_like = the switch's own test; kept_off / kept_on = does a vehicular study keep the way with 'Leave out motorways, expressways, tollways' off / on.",
+  "cases": [
+    {"tags": {"highway": "motorway"}, "motorway_like": true, "kept_off": true, "kept_on": false},
+    {"tags": {"highway": "motorway_link"}, "motorway_like": true, "kept_off": true, "kept_on": false},
+    {"tags": {"highway": "trunk"}, "motorway_like": false, "kept_off": true, "kept_on": true},
+    {"tags": {"highway": "trunk", "motorroad": "yes"}, "motorway_like": true, "kept_off": true, "kept_on": false},
+    {"tags": {"highway": "trunk", "foot": "no"}, "motorway_like": false, "kept_off": true, "kept_on": true},
+    {"tags": {"highway": "trunk", "bicycle": "no"}, "motorway_like": false, "kept_off": true, "kept_on": true},
+    {"tags": {"highway": "trunk", "foot": "no", "bicycle": "no"}, "motorway_like": true, "kept_off": true, "kept_on": false},
+    {"tags": {"highway": "trunk_link", "foot": "no", "bicycle": "no"}, "motorway_like": true, "kept_off": true, "kept_on": false},
+    {"tags": {"highway": "trunk", "motorroad": "no"}, "motorway_like": false, "kept_off": true, "kept_on": true},
+    {"tags": {"highway": "primary", "expressway": "yes"}, "motorway_like": true, "kept_off": true, "kept_on": false},
+    {"tags": {"highway": "tertiary", "expressway": "no"}, "motorway_like": false, "kept_off": true, "kept_on": true},
+    {"tags": {"highway": "secondary", "toll": "yes"}, "motorway_like": true, "kept_off": true, "kept_on": false},
+    {"tags": {"highway": "primary", "toll": "no"}, "motorway_like": false, "kept_off": true, "kept_on": true},
+    {"tags": {"highway": "residential", "motorroad": "yes"}, "motorway_like": true, "kept_off": true, "kept_on": false},
+    {"tags": {"highway": "residential"}, "motorway_like": false, "kept_off": true, "kept_on": true},
+    {"tags": {"highway": "service", "toll": "yes"}, "motorway_like": true, "kept_off": true, "kept_on": false},
+    {"tags": {"highway": "motorway_link", "motor_vehicle": "yes"}, "motorway_like": true, "kept_off": true, "kept_on": false},
+    {"tags": {"highway": "motorway", "access": "private"}, "motorway_like": true, "kept_off": false, "kept_on": false},
+    {"tags": {"highway": "footway"}, "motorway_like": false, "kept_off": false, "kept_on": false},
+    {"tags": {"name": "no highway tag"}, "motorway_like": false, "kept_off": false, "kept_on": false}
+  ]
+}
