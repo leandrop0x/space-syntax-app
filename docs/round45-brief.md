@@ -464,3 +464,11 @@ shared between test files. Proposed as its own follow-up; it does not block buil
 
 **Round 45 accepted:** P35 (steps 1, 1b), P34 (steps 0, 2, 2b), Shorebird (step 3). Next: the build-45 change
 summary for the owner.
+
+## OWNER, 16 Oct — BUILD 45 APPROVED
+
+*"Yes, go ahead with build 45 as in the change summary."* (`docs/build-45-change-summary.md`, main `09eb346`).
+This covers: merge `round45` into `main`; `1.0.0+44 → 1.0.0+45`; iOS IPA; Mac app + DMG notarized and stapled; the
+Android Play bundle via `shorebird release android` (**its upload to Shorebird as release 1.0.0+45 is covered**,
+and `--no-confirm` is allowed for this run only) and a test APK. Everything at `taskpolicy -b`, with Gradle's daemon off.
+**NOT covered:** TestFlight, `mac-45` / `mac-latest.json`, anything in Play Console, any Shorebird patch.
