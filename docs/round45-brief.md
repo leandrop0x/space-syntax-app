@@ -510,3 +510,14 @@ them (4 matches); it was already failing and is being rebuilt. **Reverted in b1f
 equal `f9d5cf4` exactly. The coder's 3.47.7 suite checkout was at 7475b6a, so it must be redone at b1f2fc5 (sent).
 From now on, doc commits name their paths, and every build tree is checked with `git status` and compared with
 the reviewed commit before building.
+
+## Note — a frozen Wi-Fi transfer test in the flake session's run (architect, 16 Oct)
+
+In one of the motorway-flake session's full-suite runs (machine heavily loaded: that session's 10-run loop, the
+coder's build-45 suite and my gates), `nearby_test.dart` "study bundle → importFile" stalled. The log at 19:14 shows
+every unfinished test in every file as "did not complete", because the session stopped the run; the log gives no
+cause. It is not proven to be a product bug. But it exposes a real gap: **`receiveNearby` has a connect timeout
+and no idle timeout**, so a sender that goes silent mid-transfer holds the receiver until the user taps Cancel.
+**For after build 45** (Dart only, so a fit for the first Shorebird patch, or build 46): an idle timeout on the
+receiver (no bytes for 60 s → fail, delete the partial, plain message) with a test, and a look at why the loopback
+test can stall under load. It does not block build 45: Cancel works and is tested.
