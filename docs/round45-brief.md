@@ -427,3 +427,26 @@ assertions. `core/` unchanged.
   **In production**. A home page was required first: https://github.com/leandrop0x/ss-extracts. Google showed no
   verification step (no logo, only non-sensitive scopes), and its user cap applies only to sensitive or restricted
   scopes, so it does not apply here.
+
+## Review — step 2 (architect, 16 Oct, `round45` at `b7f91d4`) — design ACCEPTED, step 2b to follow
+
+Read against the brief: one seam (`CloudBackend`); every caller unchanged; the iCloud path moved verbatim, with a
+test that it makes exactly the old channel calls. The Drive backend uses `appDataFolder` only, has **no delete
+method**, one file per study named as the iCloud key, content equal to the iCloud value, serialised writes, twin
+files tolerated, and the switch off by default. No Web client is needed because the app only *authorises*
+(`authorizationClient.authorizeScopes`) and never *authenticates*; this is unproven until the emulator run.
+The gate is re-run by the architect after 2b.
+
+**Ruling on the Apple flag:** Google's iOS/macOS sign-in SDK must **not** go into the iPhone, iPad or Mac apps for
+an Android-only feature. **Step 2b:** replace the `google_sign_in` dependency with the Android implementation
+only: `google_sign_in_android` (its pubspec declares Android only) plus `google_sign_in_platform_interface`, and
+call the platform interface for the authorisation **(verify that this registers nothing on iOS/macOS, and that the
+platform-interface calls cover `authorizeScopes` and the silent headers)**. Proof:
+`macos/Flutter/GeneratedPluginRegistrant.swift` back to step 3's content, and no Google sign-in package in the
+iOS/macOS plugin lists (`.flutter-plugins-dependencies`). If the platform interface cannot do it, stop and report;
+the fallback is a small Android-only method channel to Play services' `AuthorizationClient`. `googleapis` and
+`http` are pure Dart and stay.
+
+Other notes: the switch on the Library page is **accepted**. The consent screen is already **In production**
+(16 Oct). A `.drive_sync` file restored by Android's backup onto a new phone only means the switch shows on and
+syncing waits for authorisation; that is acceptable.
