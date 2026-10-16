@@ -3,7 +3,16 @@
 #
 #   tools/build-android.sh            # APK, arm64 only (every phone since 2016)
 #   tools/build-android.sh all        # APK, + armv7 and x86_64 (old phones, emulator)
-#   tools/build-android.sh play       # AAB for Play, all three ABIs
+#   tools/build-android.sh play       # AAB for Play, all three ABIs, built by
+#                                     # `shorebird release android` (round 45,
+#                                     # step 3) so the build can be patched later
+#   DRY_RUN=1 tools/build-android.sh play   # print the commands, run nothing
+#
+# Run it as `taskpolicy -b tools/build-android.sh ...` (never compete with
+# PlaceWright). Gradle's daemon is switched off below.
+#
+# `play` UPLOADS release metadata to Shorebird's servers: run it only at a
+# build the owner has approved. The test APK path never touches Shorebird.
 #
 # Output: app/build/app/outputs/flutter-apk/app-release.apk, or for `play`
 #         app/build/app/outputs/bundle/release/app-release.aab
@@ -15,6 +24,15 @@
 set -e
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
+
+# Gradle's daemon escapes taskpolicy; keep it off
+export GRADLE_OPTS="-Dorg.gradle.daemon=false ${GRADLE_OPTS}"
+
+# Not on PATH on purpose (the installer's PATH line was not added).
+SHOREBIRD=${SHOREBIRD:-$HOME/.shorebird/bin/shorebird}
+# Shorebird bundles its own, newer Flutter; releases are pinned to the version
+# `~/dev/flutter` has, so what Shorebird builds is what the app suite tested.
+FLUTTER_PIN=$(sed -n 's/^Flutter \([0-9.]*\).*/\1/p' <("$HOME/dev/flutter/bin/flutter" --version 2>/dev/null | head -1))
 
 export JAVA_HOME=${JAVA_HOME:-$(ls -d ~/dev/jdk-17*/Contents/Home 2>/dev/null | head -1)}
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Library/Android/sdk}
@@ -29,12 +47,30 @@ else
   TARGETS=(arm64-v8a)
 fi
 
-echo "== engine ($TARGETS)"
-cd core
 ARGS=()
 for t in $TARGETS; do ARGS+=(-t $t); done
-~/.cargo/bin/cargo ndk $ARGS -o "$ROOT/app/android/app/src/main/jniLibs" \
-  build --release -p ss-ffi
+ENGINE_CMD=(~/.cargo/bin/cargo ndk $ARGS -o "$ROOT/app/android/app/src/main/jniLibs"
+  build --release -p ss-ffi)
+RELEASE_CMD=("$SHOREBIRD" release android --artifact aab --flutter-version "$FLUTTER_PIN")
+
+if [ -n "$DRY_RUN" ]; then
+  echo "DRY RUN - nothing is run"
+  echo "== engine ($TARGETS)   (in core/)"
+  echo "   ${ENGINE_CMD[*]}"
+  if [ "$1" = "play" ]; then
+    echo "== app   (in app/)"
+    echo "   ${RELEASE_CMD[*]}"
+    echo "   output: app/build/app/outputs/bundle/release/app-release.aab"
+  else
+    echo "== app   (in app/)"
+    echo "   ~/dev/flutter/bin/flutter build apk --release"
+  fi
+  exit 0
+fi
+
+echo "== engine ($TARGETS)"
+cd core
+"${ENGINE_CMD[@]}"
 cd "$ROOT"
 
 # ship gate: the same nine entry points as every other platform, checked in
@@ -61,7 +97,10 @@ if [ "$1" = "play" ]; then
   # catch it here, before spending the build.
   STOREFILE=$(sed -n 's/^storeFile=//p' "$PROPS")
   [ -f "$STOREFILE" ] || { echo "GATE FAILED: $PROPS names a keystore at $STOREFILE that does not exist on this machine"; exit 1; }
-  ~/dev/flutter/bin/flutter build appbundle --release
+  [ -n "$FLUTTER_PIN" ] || { echo "GATE FAILED: cannot read the Flutter version of ~/dev/flutter"; exit 1; }
+  [ -x "$SHOREBIRD" ] || { echo "GATE FAILED: no Shorebird CLI at $SHOREBIRD"; exit 1; }
+  # same signing as before: Gradle reads the upload key through key.properties
+  "${RELEASE_CMD[@]}"
   OUT=build/app/outputs/bundle/release/app-release.aab
 else
   ~/dev/flutter/bin/flutter build apk --release

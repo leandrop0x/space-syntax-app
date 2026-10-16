@@ -15,6 +15,7 @@ import '../rerun.dart';
 import '../study_store.dart';
 import '../thumbnail.dart';
 import '../cloud_sync.dart';
+import '../drive_sync.dart';
 import '../tiles.dart';
 import '../mercator.dart' as merc;
 import 'dart:ui' as ui;
@@ -32,6 +33,8 @@ import '../tutorial/tutorial.dart'
     show isHeldTutorialStudy, releaseTutorialHold, deleteHeldTutorialStudy;
 import 'tutorial_screen.dart';
 import 'pin_screen.dart';
+import 'nearby_send_screen.dart';
+import 'nearby_receive_screen.dart';
 import 'pipeline_screen.dart';
 import 'results_screen.dart';
 
@@ -62,7 +65,7 @@ extension on StudySort {
       };
 }
 
-class _StudiesScreenState extends State<StudiesScreen> {
+class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserver {
   String get _docs => appDocs;
 
   bool _grid = true;
@@ -81,6 +84,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
   void initState() {
     super.initState();
     _loadPrefs();
+    WidgetsBinding.instance.addObserver(this);
     _tiles.addListener(_onTiles);
     StudyRun.changes.addListener(_onRuns);
     // another device changed a pin or a correction
@@ -139,6 +143,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tiles.removeListener(_onTiles);
     StudyRun.changes.removeListener(_onRuns);
     super.dispose();
@@ -179,7 +184,26 @@ class _StudiesScreenState extends State<StudiesScreen> {
 
   /// Reconcile pins and corrections with the owner's other devices. Results
   /// stay where they were computed; what arrives is a study ready to re-run.
-  Future<void> _sync() async {
+  DateTime? _lastSync;
+
+  /// P34: Drive has no push channel, so the Library asks again when the app
+  /// comes back to the foreground. (iCloud tells us itself.)
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && CloudSync.backend.pollsOnForeground) {
+      _sync();
+    }
+  }
+
+  Future<void> _sync({bool force = false}) async {
+    // a polling backend is asked at most once a minute
+    if (CloudSync.backend.pollsOnForeground) {
+      final now = DateTime.now();
+      if (!force && _lastSync != null && now.difference(_lastSync!) < const Duration(minutes: 1)) {
+        return;
+      }
+      _lastSync = now;
+    }
     try {
       final arrived = await syncStudies(_docs);
       if (!mounted) return;
@@ -192,6 +216,76 @@ class _StudiesScreenState extends State<StudiesScreen> {
     } catch (_) {
       // offline or iCloud off: the library is still perfectly usable
     }
+  }
+
+  /// P34 (Android only): the switch for syncing pins through Google Drive.
+  Widget _driveRow() {
+    final on = DriveSyncControl.isOn;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: InkWell(
+        onTap: _driveDialog,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(on ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
+                size: 15, color: on ? _teal : _dim),
+            const SizedBox(width: 6),
+            Text('Sync pins with Google Drive: ${on ? 'on' : 'off'}',
+                style: TextStyle(fontSize: 12.5, color: on ? _teal : _dim)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _driveDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
+        var on = DriveSyncControl.isOn;
+        var busy = false;
+        return StatefulBuilder(builder: (ctx, setD2) {
+          return AlertDialog(
+            backgroundColor: _surface,
+            title: const Text('Sync pins with Google Drive',
+                style: TextStyle(color: _text, fontSize: 17)),
+            content: Column(mainAxisSize: MainAxisSize.min, children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(on ? 'On' : 'Off', style: const TextStyle(color: _text)),
+                value: on,
+                onChanged: busy
+                    ? null
+                    : (v) async {
+                        setD2(() => busy = true);
+                        if (v) {
+                          final why = await DriveSyncControl.turnOn();
+                          if (why != null) _snack(why);
+                        } else {
+                          await DriveSyncControl.turnOff();
+                        }
+                        on = DriveSyncControl.isOn;
+                        setD2(() => busy = false);
+                        if (on) _sync(force: true);
+                        if (mounted) setState(() {});
+                      },
+              ),
+              const Text(
+                  'Pins and corrections only - results stay on this phone. '
+                  'Stored in your own Google Drive.',
+                  style: TextStyle(color: _dim, fontSize: 13)),
+            ]),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Done', style: TextStyle(color: _dim))),
+            ],
+          );
+        });
+      }),
+    );
   }
 
   void _loadPrefs() {
@@ -407,6 +501,39 @@ class _StudiesScreenState extends State<StudiesScreen> {
                   style: TextStyle(color: _dim, fontSize: 12)),
               onTap: () async {
                 Navigator.pop(ctx);
+                final how = await showModalBottomSheet<String>(
+                  context: context,
+                  backgroundColor: _surface,
+                  builder: (c) => SafeArea(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    ListTile(
+                      leading: const Icon(Icons.ios_share, color: _text),
+                      title: const Text('Share…',
+                          style: TextStyle(color: _text, fontSize: 15)),
+                      subtitle: const Text('The usual share sheet - AirDrop, Mail, Files',
+                          style: TextStyle(color: _dim, fontSize: 12)),
+                      onTap: () => Navigator.pop(c, 'share'),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.wifi_tethering, color: _text),
+                      title: const Text('Nearby (same Wi-Fi)',
+                          style: TextStyle(color: _text, fontSize: 15)),
+                      subtitle: const Text(
+                          'Straight to your other device - any mix of Android, iPhone, iPad, Mac',
+                          style: TextStyle(color: _dim, fontSize: 12)),
+                      onTap: () => Navigator.pop(c, 'nearby'),
+                    ),
+                  ])),
+                );
+                if (how == null || !mounted) return;
+                if (how == 'nearby') {
+                  final note = await Navigator.of(context).push<String>(
+                      MaterialPageRoute(
+                          builder: (_) => NearbySendScreen(
+                              docs: _docs, studyId: e.id, name: e.name)));
+                  if (note != null) _snack(note);
+                  return;
+                }
                 try {
                   await shareStudy(_docs, e.id, e.name,
                       origin: shareAnchor(context));
@@ -462,7 +589,26 @@ class _StudiesScreenState extends State<StudiesScreen> {
         XTypeGroup(label: 'Study or pin', extensions: ['zip', 'sspin', 'json']),
       ]);
       if (file == null) return;
-      final res = await importFile(_docs, file.path);
+      await _showImport(await importFile(_docs, file.path));
+    } catch (e) {
+      _snack('$e');
+    }
+  }
+
+  /// P35: scan or type a code from a nearby device; the file arrives and is
+  /// imported exactly as a picked one is.
+  Future<void> _receiveNearby() async {
+    try {
+      final res = await Navigator.of(context).push<ImportResult>(
+          MaterialPageRoute(builder: (_) => NearbyReceiveScreen(docs: _docs)));
+      if (res != null) await _showImport(res);
+    } catch (e) {
+      _snack('$e');
+    }
+  }
+
+  Future<void> _showImport(ImportResult res) async {
+    try {
       if (!mounted) return;
       switch (res.kind) {
         case ImportKind.study:
@@ -1441,8 +1587,12 @@ class _StudiesScreenState extends State<StudiesScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const SizedBox(height: 16),
                   Row(children: [
-                    const Text('Studies',
-                        style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
+                    const Flexible(
+                      child: Text('Studies',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
+                    ),
                     const Spacer(),
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
@@ -1462,6 +1612,14 @@ class _StudiesScreenState extends State<StudiesScreen> {
                         onTap: _import,
                       ),
                     ),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: RoundNavButton(
+                        icon: Icons.wifi_tethering,
+                        tooltip: 'Receive a study from a nearby device',
+                        onTap: _receiveNearby,
+                      ),
+                    ),
                     RoundNavButton(
                       icon: Icons.menu_book_outlined,
                       tooltip: 'Credits',
@@ -1471,6 +1629,7 @@ class _StudiesScreenState extends State<StudiesScreen> {
                   ]),
                   Text('${studies.length} saved - on this device - hold a study for options',
                       style: const TextStyle(fontSize: 13, color: _dim)),
+                  if (Platform.isAndroid) _driveRow(),
                   _continueBanner(studies),
                   _updateBanner(),
                   if (studies.isNotEmpty) ...[
