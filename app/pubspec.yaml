@@ -75,6 +75,7 @@ flutter:
   assets:
     - assets/onboarding/
     - assets/samples/
+    - shorebird.yaml
 
   # To add assets to your application, add an assets section, like this:
   # assets:

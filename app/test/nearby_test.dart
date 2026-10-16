@@ -10,6 +10,15 @@ import 'package:foreground/transfer.dart';
 void main() {
   late Directory tmp;
   setUp(() => tmp = Directory.systemTemp.createTempSync('nearby_'));
+
+  /// Waits for [ok] (up to 20 s): the machine may be busy at background
+  /// priority, so a fixed sleep is a guess; the assertion after it is not.
+  Future<void> until(bool Function() ok) async {
+    final end = DateTime.now().add(const Duration(seconds: 20));
+    while (!ok() && DateTime.now().isBefore(end)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+  }
   tearDown(() => tmp.deleteSync(recursive: true));
 
   /// A real study folder -> the real bundle writer.
@@ -49,7 +58,7 @@ void main() {
       final got = await receiveNearby(sender.offer(), '$dst/in.zip',
           allowLoopbackForTest: true, onProgress: (g, t) => seen.add(g));
       expect(seen.isNotEmpty && seen.last == got.lengthSync(), isTrue);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await until(() => sender.state.value == NearbyState.done && !bundle.existsSync());
       expect(sender.state.value, NearbyState.done);
       expect(bundle.existsSync(), isFalse, reason: 'bundle deleted after one download');
       final res = await importFile(dst, got.path);
@@ -89,7 +98,7 @@ void main() {
       final sender = await NearbySender.startForTest(await makeBundle(tmp.path));
       final offer = sender.offer();
       await receiveNearby(offer, '${tmp.path}/a.zip', allowLoopbackForTest: true);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await until(() => sender.state.value == NearbyState.done);
       await expectLater(
           receiveNearby(offer, '${tmp.path}/b.zip', allowLoopbackForTest: true),
           throwsA(isA<NearbyException>()));
@@ -101,7 +110,7 @@ void main() {
       final sender = await NearbySender.startForTest(bundle,
           timeout: const Duration(milliseconds: 200));
       final offer = sender.offer();
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await until(() => sender.state.value == NearbyState.timedOut && !bundle.existsSync());
       expect(sender.state.value, NearbyState.timedOut);
       expect(bundle.existsSync(), isFalse);
       await expectLater(
