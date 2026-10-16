@@ -559,3 +559,6 @@ launch check (announced) and the upload questions.
 - **Still owed before any Android upload:** the app suite under Flutter 3.47.7 on clean code (the earlier runs were
   on the contaminated 7475b6a). One thing at a time on this machine.
 - **Mac launch check:** not yet done (the owner is told first).
+- **Flutter 3.47.7 suite on clean code (architect, 16 Oct):** `~/dev/ssa-r45-audit` at main `9816b0a` (`app/lib`, `app/test`,
+  `core` identical to the accepted `3669b9b`), Shorebird's Flutter 3.47.7: analyze clean; **370 passed, 7 skipped, three
+  runs of three.** The Android evidence now stands.
