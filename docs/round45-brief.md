@@ -592,3 +592,8 @@ lists **Overture Maps** as an experimental source, but no app code uses Overture
   AI-made or AI-edited** (icon, feature graphic, four screenshots), per the owner ("everything… you did it"). Both
   changes are "in review" (Google: typically within 7 days). Next on Android: put the build-45 AAB on internal
   testing, a separate yes.
+- **Play internal testing: build 45 LIVE (owner's yes, 17 Oct).** The verified AAB (`7bb64424…`), dragged in by the
+  owner; release "45 (1.0.0)", which replaces 44; release notes on Nearby, Drive sync and memory. Play: "Available to
+  internal testers", released Oct 17. Device support unchanged (12,373 phones, 6,794 tablets; the optional camera
+  loses none). One warning: **download 20.2 MB, +5.23 MB on 44** (the bundled ML Kit scanner), accepted.
+  **Not done:** the closed test (its own yes), TestFlight 45 status (check VALID), the owner's device check on 45.
