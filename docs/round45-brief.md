@@ -537,3 +537,25 @@ session is paused (fix uncommitted in `~/dev/ssa-flake`).
   (runs 2–4 green, run 1 failed). Redo it at `bb533e1`. The test APK was not built.
 **On resume:** verify the AAB; rerun the 3.47.7 suite on clean code; Mac fix + rebuild; test APK; then the Mac
 launch check (announced) and the upload questions.
+
+## Build 45 — verified (architect, 16 Oct evening)
+
+- **IPA** `2d4ee65b…`: PASSES (above).
+- **DMG** (rebuilt after `771f89b`, 30,820,009 bytes, sha256 `e65afd05…`): **PASSES.** Stapled (DMG and app), build 45,
+  "Notarized Developer ID". Entitlements: sandbox, `device.camera`, `network.client`, `network.server`, no
+  `allow-unsigned`. Engine x86_64/arm64 with 9 exports each. **No trace of the stray flake edits** (0 matches). No
+  Google framework.
+- **AAB** (74,258,364 bytes, sha256 `7bb64424…`): versionCode 45; signer = the upload key `6A:8A:22:70…` / SHA-256
+  `94:F1:01:11…` (not the retired `000af073…`); 9 exports per ABI (arm64, armeabi-v7a, x86_64); Shorebird's
+  `libflutter.so` and `shorebird.yaml` inside. **Shorebird release 1.0.0+45 exists, "android: active", Flutter 3.47.7**
+  (`shorebird releases list`).
+- **Test APK** (88,422,398 bytes, sha256 `1a0d9ac4…`): the same signer, versionCode 45.
+- **Permissions (AAB and APK):** INTERNET, fine/coarse location, CAMERA, ACCESS_NETWORK_STATE, the app's own
+  receiver permission **plus `USE_BIOMETRIC` and `USE_FINGERPRINT`**, brought in by Google's sign-in (Credential
+  Manager). The recipe said stop on anything else. **Ruling: accepted for 45.** They are normal permissions with no
+  prompt and are unused, and the AAB cannot be rebuilt under 1.0.0+45 because the Shorebird release exists.
+  **Build 46:** remove both with `tools:node="remove"` after the Drive sign-in is proven on a device. They show in
+  Play's permission list; mention them in the Data safety notes.
+- **Still owed before any Android upload:** the app suite under Flutter 3.47.7 on clean code (the earlier runs were
+  on the contaminated 7475b6a). One thing at a time on this machine.
+- **Mac launch check:** not yet done (the owner is told first).
