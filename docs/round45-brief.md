@@ -372,3 +372,54 @@ The owner approved the install ("Yes, install the Shorebird CLI on this Mac"). S
 was not added. Call it as `~/.shorebird/bin/shorebird`. It bundles **Flutter 3.47.7**; `~/dev/flutter` is 3.47.1.
 The owner signed in (`shorebird login`, 16 Oct). The credentials file under `~/Library/Application Support/shorebird/`
 is a secret: never read or print it. Step 3 is released to the coder.
+
+## Review — step 3 (architect, 16 Oct, `round45` at `ac83a59`) — ACCEPTED
+
+Re-run in `~/dev/ssa-r45-audit` at `ac83a59`: `cargo test` 88 + 13 pass on arm64 and on the Intel slice;
+`flutter analyze` clean; app suite **355 passed, 7 skipped, three runs of three**. My own
+`DRY_RUN=1 tools/build-android.sh play` prints `shorebird release android --artifact aab --flutter-version 3.47.1`.
+`app/macos` is byte-identical to step 1: `shorebird init`'s `allow-unsigned-executable-memory` "fix" was
+reverted (good catch; **never accept that fix**). The nearby test now polls instead of sleeping, with the same
+assertions. `core/` unchanged.
+
+**Rulings:**
+- Releases pinned to `~/dev/flutter`'s version (3.47.1) via `--flutter-version`: **accepted**; it is better
+  than the brief's fallback. No suite run under 3.47.7 is needed.
+- No "restart to apply" prompt (`shorebird_code_push`): **not now.** Patches apply on the next launch.
+- `auto_update: true`: kept.
+
+**For build 45 (architect's recipe additions):**
+- `shorebird release` asks for confirmation. In a non-interactive build, decide at build time whether to
+  pass `--no-confirm` (only under the owner's yes for build 45).
+- It uploads release metadata, and a version cannot be released twice: bump to `1.0.0+45` first.
+- Verify on the AAB, as before: signer (the new upload key), versionCode 45, permissions (INTERNET, fine/coarse,
+  CAMERA, ACCESS_NETWORK_STATE + the app's own receiver permission), 9 engine exports per ABI. Also measure
+  the size against build 44.
+- Before the Data safety form: capture a test phone's traffic on the first launch (Shorebird's update check,
+  ML Kit), and confirm the `staging` track exists with the first patch.
+
+**Round 45 code status:** steps 1, 1b, 3 accepted. **Step 2 (P34) waits on the owner's Google-account choice
+(step 0).**
+
+## Step 0 — done (architect, 16 Oct; the owner's "go")
+
+**Account:** leandro.poco@gmail.com owns the Google Cloud project. It is never shown to users.
+- **Group:** `spacesyntaxapp-support@googlegroups.com` ("SpaceSyntaxApp support"). Anyone can post to it;
+  only the owner sees members and messages; replies go out from bydesign@consilio.ltd.
+- **Project:** `spacesyntaxapp` (number 991993815670). The Drive API is enabled.
+- **Sign-in screen (Google Auth Platform):** app name SpaceSyntaxApp; user support email = the group; audience
+  External; developer contact bydesign@consilio.ltd; privacy policy
+  https://github.com/leandrop0x/ss-extracts/blob/main/privacy-policy.md (authorized domain github.com); no logo
+  (a logo triggers verification). The owner agreed to the Google API Services User Data Policy.
+- **Scope:** only `.../auth/drive.appdata`, which Google lists as **non-sensitive**.
+- **Android OAuth clients**, all for package `dev.leandrop0x.foreground`, one per SHA-1:
+  Play signing key, current `12:4D:15:39:…:D7:75`; Play signing key, earlier A `CC:AB:18:BA:…:4B:E4`; earlier B
+  `CD:2E:62:53:…:35:77` (Play Console lists three SHA-1s); upload key `6A:8A:22:70:…:09:C8` (matches the build-44
+  AAB's signer); debug key `B0:77:71:79:…:D9:40` (the emulator).
+- **Not done:** a Web OAuth client, blocked by the session's safety check because it was not announced to the
+  owner beforehand. If `google_sign_in` 7.x on Android needs a `serverClientId`, the coder says so and the
+  architect asks the owner first. Publishing status is still **Testing** (refresh tokens expire after 7 days;
+  only listed test users can sign in). Move it to **In production** with the owner's yes before the device
+  check.
+
+**Step 2 (P34) is released to the coder.**
