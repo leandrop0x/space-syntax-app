@@ -342,6 +342,7 @@ Future<File> receiveNearby(
   void Function(int got, int? total)? onProgress,
   NearbyCancel? cancel,
   Duration connectTimeout = const Duration(seconds: 10),
+  Duration idleTimeout = const Duration(seconds: 60),
   @visibleForTesting bool allowLoopbackForTest = false,
 }) async {
   final okHost = isPrivateIPv4(offer.host) ||
@@ -358,6 +359,7 @@ Future<File> receiveNearby(
     ..connectionTimeout = connectTimeout
     ..findProxy = ((_) => 'DIRECT');
   IOSink? sink;
+  Timer? idleTimer;
   void wipe() {
     try {
       if (out.existsSync()) out.deleteSync();
@@ -391,7 +393,21 @@ Future<File> receiveNearby(
     var got = 0;
     // listen by hand so Cancel can end a stalled transfer, not just a moving one
     final finished = Completer<void>();
-    final sub = res.listen((chunk) {
+    var idled = false;
+    StreamSubscription<List<int>>? sub;
+    // No bytes for [idleTimeout] (counted from the headers, reset on every
+    // chunk) means the sender has gone silent: stop waiting.
+    void armIdle() {
+      idleTimer?.cancel();
+      idleTimer = Timer(idleTimeout, () {
+        idled = true;
+        sub?.cancel();
+        if (!finished.isCompleted) finished.complete();
+      });
+    }
+
+    sub = res.listen((chunk) {
+      armIdle();
       sink!.add(chunk);
       got += chunk.length;
       onProgress?.call(got, total);
@@ -400,17 +416,24 @@ Future<File> receiveNearby(
     }, onError: (Object e) {
       if (!finished.isCompleted) finished.completeError(e);
     }, cancelOnError: true);
+    armIdle();
     cancel?._onCancel = () {
-      sub.cancel();
+      sub?.cancel();
       if (!finished.isCompleted) finished.complete();
     };
     if (cancel?.cancelled ?? false) cancel!._onCancel!();
     await finished.future;
+    idleTimer?.cancel();
     await sink.close();
     sink = null;
     if (cancel?.cancelled ?? false) {
       wipe();
       throw const NearbyException('Cancelled.');
+    }
+    if (idled) {
+      wipe();
+      throw const NearbyException(
+          'The other device stopped sending, so nothing was kept. Try again.');
     }
     if (total != null && got != total) {
       wipe();
@@ -437,6 +460,7 @@ Future<File> receiveNearby(
         'Could not reach the other device. Both must be on the same Wi-Fi or '
         'hotspot, and the send screen must still be open. ($e)');
   } finally {
+    idleTimer?.cancel();
     client.close(force: true);
   }
 }

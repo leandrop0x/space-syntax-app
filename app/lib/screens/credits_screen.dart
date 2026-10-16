@@ -73,8 +73,6 @@ const _sections = <(String, String, List<_Credit>)>[
       _Credit('Geofabrik', 'Philippines OSM extracts powering the offline network cells.'),
       _Credit('Esri World Imagery',
           'Satellite basemap - Esri, Maxar, Earthstar Geographics, and the GIS User Community.'),
-      _Credit('Overture Maps Foundation',
-          'Experimental alternative network source (under validation).'),
     ],
   ),
 ];

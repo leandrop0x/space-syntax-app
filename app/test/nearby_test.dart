@@ -169,6 +169,52 @@ void main() {
       await server.close();
     });
 
+    test('a sender that goes silent -> idle timeout, partial file deleted', () async {
+      final server = await ServerSocket.bind('127.0.0.1', 0);
+      final socks = <Socket>[];
+      server.listen((sock) async {
+        socks.add(sock);
+        sock.add(utf8.encode(
+            'HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n${'x' * 300}'));
+        await sock.flush(); // ...and then says nothing, connection left open
+      });
+      final offer = NearbyOffer(
+          host: '127.0.0.1', port: server.port, token: newToken());
+      await expectLater(
+          receiveNearby(offer, '${tmp.path}/i.zip',
+              allowLoopbackForTest: true,
+              idleTimeout: const Duration(milliseconds: 300)),
+          throwsA(isA<NearbyException>().having((e) => e.message, 'message',
+              contains('stopped sending'))));
+      expect(File('${tmp.path}/i.zip').existsSync(), isFalse);
+      for (final s in socks) {
+        s.destroy();
+      }
+      await server.close();
+    });
+
+    test('a slow but steady sender still completes, byte-identical', () async {
+      final server = await ServerSocket.bind('127.0.0.1', 0);
+      server.listen((sock) async {
+        sock.add(utf8.encode('HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n'));
+        for (var i = 0; i < 10; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          sock.add(List.filled(100, i));
+          await sock.flush();
+        }
+        await sock.close();
+      });
+      final offer = NearbyOffer(
+          host: '127.0.0.1', port: server.port, token: newToken());
+      // total run (~1 s) is well over the idle timeout; each gap is well under
+      final got = await receiveNearby(offer, '${tmp.path}/j.zip',
+          allowLoopbackForTest: true,
+          idleTimeout: const Duration(milliseconds: 800));
+      final want = [for (var i = 0; i < 10; i++) ...List.filled(100, i)];
+      expect(got.readAsBytesSync(), want);
+      await server.close();
+    });
+
     test('Cancel mid-download deletes the partial file', () async {
       final server = await HttpServer.bind('127.0.0.1', 0);
       server.listen((req) async {
