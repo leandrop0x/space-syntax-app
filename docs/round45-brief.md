@@ -562,3 +562,7 @@ launch check (announced) and the upload questions.
 - **Flutter 3.47.7 suite on clean code (architect, 16 Oct):** `~/dev/ssa-r45-audit` at main `9816b0a` (`app/lib`, `app/test`,
   `core` identical to the accepted `3669b9b`), Shorebird's Flutter 3.47.7: analyze clean; **370 passed, 7 skipped, three
   runs of three.** The Android evidence now stands.
+- **Mac launch check (16 Oct, announced in chat):** ran from the read-only DMG mount for 20 s, quit cleanly, no crash
+  report. **`mac-45` PUBLISHED** on the owner's "just publish it": https://github.com/leandrop0x/ss-extracts/releases/tag/mac-45,
+  marked Latest. `mac-latest.json` → 45. Both fetched back: the DMG's sha256 equals the local `e65afd05…3e9a`, and the
+  manifest is byte-identical. **Not yet:** TestFlight 45, and anything on Play.
