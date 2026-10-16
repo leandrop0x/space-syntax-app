@@ -423,3 +423,7 @@ assertions. `core/` unchanged.
   check.
 
 **Step 2 (P34) is released to the coder.**
+- **16 Oct, owner's yes ("switch the SpaceSyntaxApp sign-in to In production"):** the publishing status is now
+  **In production**. A home page was required first: https://github.com/leandrop0x/ss-extracts. Google showed no
+  verification step (no logo, only non-sensitive scopes), and its user cap applies only to sensitive or restricted
+  scopes, so it does not apply here.
