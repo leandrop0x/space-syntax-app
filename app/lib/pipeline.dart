@@ -768,7 +768,6 @@ class StudyRun extends ChangeNotifier {
       {String? extractPath,
       List<Map<String, double>> gates = const [],
       void Function(List<Map<String, double>>)? onGatesSaved}) async {
-    await _engineFreeing;
     final cur = _active;
     if (cur != null) {
       if (cur.busy) return null;
@@ -785,9 +784,6 @@ class StudyRun extends ChangeNotifier {
   /// Free the engine for someone else — refused, with a reason, while a run
   /// is working.
   static Future<void> releaseIdle() async {
-    print('DBG rel1');
-    await _engineFreeing;
-    print('DBG rel2');
     final cur = _active;
     if (cur != null) {
       if (cur.busy) {
@@ -797,22 +793,8 @@ class StudyRun extends ChangeNotifier {
       }
       await cur._release();
     }
-    print('DBG rel3');
-    await _engineFreeing;
-    print('DBG rel4');
     await _drainSidecarWrites();
-    print('DBG rel5');
   }
-
-  /// The engine free a release has sent and not yet seen finish. A release
-  /// can start without anyone awaiting it (a run that ends with no screen on
-  /// it frees itself), and the free runs on an isolate of its own: a later
-  /// run's Load could then be wiped by it ("no session: run load first").
-  /// Everything that takes the engine waits for this first.
-  static Future<void> _engineFreeing = Future<void>.value();
-
-  @visibleForTesting
-  static bool engineFreePending = false;
 
   Future<void> _release() async {
     if (_released) return;
@@ -828,26 +810,13 @@ class StudyRun extends ChangeNotifier {
       notes[0] = 'The engine was used for another run - run Load again';
       super.notifyListeners();
     }
-    // Sent from the root zone: a widget test's fake-async zone would hold the
-    // free's completion back, and a later releaseIdle() would wait for ever.
-    final freed = Zone.root.run(engine.stageFree);
-    engineFreePending = true;
-    final earlier = _engineFreeing;
-    late final Future<void> mine;
-    Zone.root.run(() {
-      mine = freed.then<void>((_) {}, onError: (_) {}).then((_) => earlier).whenComplete(() {
-        if (identical(_engineFreeing, mine)) engineFreePending = false;
-      });
-    });
-    _engineFreeing = mine;
-    await freed;
+    await engine.stageFree();
     _changes.ping();
   }
 
   /// Take the engine back for a run that gave it up, when nothing else is
   /// using it.
   Future<bool> _reactivate() async {
-    await _engineFreeing;
     final cur = _active;
     if (cur != null && cur != this) {
       if (cur.busy) {
