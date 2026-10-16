@@ -482,3 +482,20 @@ Shorebird's bundled **Flutter 3.47.7**, after the app suite passes three times u
 iOS and Mac stay as built (3.47.1). Android now ships on a Flutter six patch releases newer than Apple; this is
 recorded, not hidden. Option (d), shipping without Shorebird, is rejected because the owner wants build 45 as
 the over-the-air base.
+
+## Build 45 — verified so far (architect, 16 Oct)
+
+**IPA** (`app/build/ios/ipa/SpaceSyntaxApp.ipa`, sha256 `2d4ee65b…c11a`): **PASSES.** 1.0.0 (45); Apple Distribution
+(34HB2Y7F9A); profile "SpaceSyntaxApp App Store"; `get-task-allow` false; the camera and local-network purpose
+strings present with the brief's wording; 9 engine exports in `Runner`; no Google framework.
+
+**DMG** (`SpaceSyntaxApp-45.dmg`, sha256 `1e383db7…6c64`): **FAILS, not shippable.** It is notarized and stapled
+(DMG and app), build 45, engine `x86_64 arm64` with 9 exports each, and has no Google framework. **But the signed
+app has no `com.apple.security.device.camera` and no `com.apple.security.network.server`.** The cause:
+`tools/build-macos.sh` re-signs with a **hard-coded** entitlements heredoc (l. 114–135). Step 1 changed
+`Runner/Release.entitlements` but not that heredoc, and my step-1 review checked the file, not the signed app
+(lesson: judge by the final artifact). Without them, Nearby send (listening) and the QR scanner fail on the Mac.
+**Fix (coder, after the Android stage):** add both keys to the heredoc. Add a gate to `build-macos.sh` that fails
+if the signed app's entitlement keys differ from `Runner/Release.entitlements`' keys, ignoring keys that use
+`$(...)`. Then rebuild + notarize the Mac app (covered by the owner's build-45 yes; nothing was uploaded). The
+failed DMG may be overwritten; it was never validated.

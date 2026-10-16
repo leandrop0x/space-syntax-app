@@ -785,7 +785,9 @@ class StudyRun extends ChangeNotifier {
   /// Free the engine for someone else — refused, with a reason, while a run
   /// is working.
   static Future<void> releaseIdle() async {
+    print('DBG rel1');
     await _engineFreeing;
+    print('DBG rel2');
     final cur = _active;
     if (cur != null) {
       if (cur.busy) {
@@ -795,8 +797,11 @@ class StudyRun extends ChangeNotifier {
       }
       await cur._release();
     }
+    print('DBG rel3');
     await _engineFreeing;
+    print('DBG rel4');
     await _drainSidecarWrites();
+    print('DBG rel5');
   }
 
   /// The engine free a release has sent and not yet seen finish. A release
