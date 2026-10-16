@@ -126,9 +126,13 @@ cat > "$ENT" <<'PLIST'
 	<true/>
 	<!-- required for the save panel: without it a sandboxed app cannot write
 	     to the folder the analyst chooses, so every export fails -->
+	<key>com.apple.security.device.camera</key>
+	<true/>
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
 	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.network.server</key>
 	<true/>
 	<key>com.apple.security.personal-information.location</key>
 	<true/>
@@ -144,6 +148,28 @@ rm -f "$ENT"
 echo "== verify"
 codesign -dv "$APP" 2>&1 | grep -E '^Identifier|^Signature'
 codesign --verify --strict --deep "$APP" && echo "   codesign --verify --strict: OK"
+# Entitlements gate (build 45: this heredoc once lacked the camera and
+# network.server keys that app/macos/Runner/Release.entitlements had, and
+# nothing noticed). The SIGNED app's keys must equal Release.entitlements'
+# keys - ignoring keys whose value uses $(...), which codesign cannot expand -
+# plus exactly the three signing-only identity keys this script adds above.
+python3 -I - "$APP" "$ROOT/app/macos/Runner/Release.entitlements" <<'PYEOF' || { echo "GATE FAILED: signed entitlements differ from Release.entitlements"; exit 1; }
+import plistlib, subprocess, sys
+app, src = sys.argv[1], sys.argv[2]
+signed = plistlib.loads(subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", app],
+                                       capture_output=True, check=True).stdout)
+want = {k: v for k, v in plistlib.load(open(src, "rb")).items()
+        if not (isinstance(v, str) and "$(" in v)}
+signing_only = {"com.apple.application-identifier", "com.apple.developer.team-identifier",
+                "com.apple.developer.ubiquity-kvstore-identifier"}
+have = {k: v for k, v in signed.items() if k not in signing_only}
+if have != want:
+    print("  only in Release.entitlements:", sorted(set(want) - set(have)))
+    print("  only in the signed app      :", sorted(set(have) - set(want)))
+    print("  differing values            :", sorted(k for k in set(have) & set(want) if have[k] != want[k]))
+    sys.exit(1)
+print("   gate: signed entitlements match Release.entitlements (%d keys + %d signing-only)" % (len(want), len(signing_only & set(signed))))
+PYEOF
 # The embedded copy, not just the intermediate build/ file — signing has no
 # reason to drop a slice, but this is the one that actually ships.
 EMBEDDED_ARCHS=$(lipo -archs "$APP/Contents/Frameworks/libss_ffi.dylib")
