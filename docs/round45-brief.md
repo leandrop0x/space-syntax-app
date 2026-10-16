@@ -472,3 +472,131 @@ This covers: merge `round45` into `main`; `1.0.0+44 → 1.0.0+45`; iOS IPA; Mac 
 Android Play bundle via `shorebird release android` (**its upload to Shorebird as release 1.0.0+45 is covered**,
 and `--no-confirm` is allowed for this run only) and a test APK. Everything at `taskpolicy -b`, with Gradle's daemon off.
 **NOT covered:** TestFlight, `mac-45` / `mac-latest.json`, anything in Play Console, any Shorebird patch.
+
+## Build 45 — Android blocked, architect's ruling (16 Oct)
+
+The coder stopped correctly (`docs/build-45-report.md`): Shorebird has no Android engine artifacts for Flutter
+3.47.1 (engine `5d531788…`), so the Gradle build failed before any release was created; nothing went to Shorebird.
+iOS and Mac built, and the Mac app is notarized. **Ruling (my step-3 pin, so mine to change):** build Android with
+Shorebird's bundled **Flutter 3.47.7**, after the app suite passes three times under 3.47.7 in a separate checkout.
+iOS and Mac stay as built (3.47.1). Android now ships on a Flutter six patch releases newer than Apple; this is
+recorded, not hidden. Option (d), shipping without Shorebird, is rejected because the owner wants build 45 as
+the over-the-air base.
+
+## Build 45 — verified so far (architect, 16 Oct)
+
+**IPA** (`app/build/ios/ipa/SpaceSyntaxApp.ipa`, sha256 `2d4ee65b…c11a`): **PASSES.** 1.0.0 (45); Apple Distribution
+(34HB2Y7F9A); profile "SpaceSyntaxApp App Store"; `get-task-allow` false; the camera and local-network purpose
+strings present with the brief's wording; 9 engine exports in `Runner`; no Google framework.
+
+**DMG** (`SpaceSyntaxApp-45.dmg`, sha256 `1e383db7…6c64`): **FAILS, not shippable.** It is notarized and stapled
+(DMG and app), build 45, engine `x86_64 arm64` with 9 exports each, and has no Google framework. **But the signed
+app has no `com.apple.security.device.camera` and no `com.apple.security.network.server`.** The cause:
+`tools/build-macos.sh` re-signs with a **hard-coded** entitlements heredoc (l. 114–135). Step 1 changed
+`Runner/Release.entitlements` but not that heredoc, and my step-1 review checked the file, not the signed app
+(lesson: judge by the final artifact). Without them, Nearby send (listening) and the QR scanner fail on the Mac.
+**Fix (coder, after the Android stage):** add both keys to the heredoc. Add a gate to `build-macos.sh` that fails
+if the signed app's entitlement keys differ from `Runner/Release.entitlements`' keys, ignoring keys that use
+`$(...)`. Then rebuild + notarize the Mac app (covered by the owner's build-45 yes; nothing was uploaded). The
+failed DMG may be overwritten; it was never validated.
+
+## Build 45 — main contaminated and cleaned (architect, 16 Oct) — my error
+
+The motorway-flake side session had been editing `app/lib/engine.dart` and `app/lib/pipeline.dart` (unreviewed,
+with `DBG rel1–5` prints) in the shared Dropbox tree. My `git commit -am` doc commits **7475b6a** and **fb60c79**
+swept those edits into main. That session warned me. Checks: the **IPA** (built 14:30, before the edits) has no
+trace of them (0 matches for the debug strings or new symbols): **still PASSES.** The **DMG** (14:51) contains
+them (4 matches); it was already failing and is being rebuilt. **Reverted in b1f2fc5:** main's `app/` and `core/`
+equal `f9d5cf4` exactly. The coder's 3.47.7 suite checkout was at 7475b6a, so it must be redone at b1f2fc5 (sent).
+From now on, doc commits name their paths, and every build tree is checked with `git status` and compared with
+the reviewed commit before building.
+
+## Note — a frozen Wi-Fi transfer test in the flake session's run (architect, 16 Oct)
+
+In one of the motorway-flake session's full-suite runs (machine heavily loaded: that session's 10-run loop, the
+coder's build-45 suite and my gates), `nearby_test.dart` "study bundle → importFile" stalled. The log at 19:14 shows
+every unfinished test in every file as "did not complete", because the session stopped the run; the log gives no
+cause. It is not proven to be a product bug. But it exposes a real gap: **`receiveNearby` has a connect timeout
+and no idle timeout**, so a sender that goes silent mid-transfer holds the receiver until the user taps Cancel.
+**For after build 45** (Dart only, so a fit for the first Shorebird patch, or build 46): an idle timeout on the
+receiver (no bytes for 60 s → fail, delete the partial, plain message) with a test, and a look at why the loopback
+test can stall under load. It does not block build 45: Cancel works and is tested.
+
+## HOLD — owner, 16 Oct ("hold first") — state at the hold
+
+All windows are held; nothing is running. The coder is stopped with its queued instructions unread. The motorway-flake
+session is paused (fix uncommitted in `~/dev/ssa-flake`).
+- **IPA:** built and verified, **passes** (`2d4ee65b…c11a`).
+- **DMG:** fails (entitlements) and is contaminated; it needs the `build-macos.sh` entitlements fix and a rebuild
+  (instruction queued in the coder window).
+- **Android AAB:** **built** by the coder at main `bb533e1` (on top of the clean `b1f2fc5`) with Flutter 3.47.7: 71 MB,
+  "signed with the upload key" per its log (`/private/tmp/claude-501/b45/play2.log`, `done.log` "PLAY2 EXIT 0"), so
+  **Shorebird release 1.0.0+45 was probably created**. Not yet verified by the architect: signer, versionCode,
+  permissions, exports, and whether the release exists on Shorebird.
+- **The 3.47.7 suite evidence is invalid:** its checkout `~/dev/ssa-b45-3477` was at the contaminated 7475b6a
+  (runs 2–4 green, run 1 failed). Redo it at `bb533e1`. The test APK was not built.
+**On resume:** verify the AAB; rerun the 3.47.7 suite on clean code; Mac fix + rebuild; test APK; then the Mac
+launch check (announced) and the upload questions.
+
+## Build 45 — verified (architect, 16 Oct evening)
+
+- **IPA** `2d4ee65b…`: PASSES (above).
+- **DMG** (rebuilt after `771f89b`, 30,820,009 bytes, sha256 `e65afd05…`): **PASSES.** Stapled (DMG and app), build 45,
+  "Notarized Developer ID". Entitlements: sandbox, `device.camera`, `network.client`, `network.server`, no
+  `allow-unsigned`. Engine x86_64/arm64 with 9 exports each. **No trace of the stray flake edits** (0 matches). No
+  Google framework.
+- **AAB** (74,258,364 bytes, sha256 `7bb64424…`): versionCode 45; signer = the upload key `6A:8A:22:70…` / SHA-256
+  `94:F1:01:11…` (not the retired `000af073…`); 9 exports per ABI (arm64, armeabi-v7a, x86_64); Shorebird's
+  `libflutter.so` and `shorebird.yaml` inside. **Shorebird release 1.0.0+45 exists, "android: active", Flutter 3.47.7**
+  (`shorebird releases list`).
+- **Test APK** (88,422,398 bytes, sha256 `1a0d9ac4…`): the same signer, versionCode 45.
+- **Permissions (AAB and APK):** INTERNET, fine/coarse location, CAMERA, ACCESS_NETWORK_STATE, the app's own
+  receiver permission **plus `USE_BIOMETRIC` and `USE_FINGERPRINT`**, brought in by Google's sign-in (Credential
+  Manager). The recipe said stop on anything else. **Ruling: accepted for 45.** They are normal permissions with no
+  prompt and are unused, and the AAB cannot be rebuilt under 1.0.0+45 because the Shorebird release exists.
+  **Build 46:** remove both with `tools:node="remove"` after the Drive sign-in is proven on a device. They show in
+  Play's permission list; mention them in the Data safety notes.
+- **Still owed before any Android upload:** the app suite under Flutter 3.47.7 on clean code (the earlier runs were
+  on the contaminated 7475b6a). One thing at a time on this machine.
+- **Mac launch check:** not yet done (the owner is told first).
+- **Flutter 3.47.7 suite on clean code (architect, 16 Oct):** `~/dev/ssa-r45-audit` at main `9816b0a` (`app/lib`, `app/test`,
+  `core` identical to the accepted `3669b9b`), Shorebird's Flutter 3.47.7: analyze clean; **370 passed, 7 skipped, three
+  runs of three.** The Android evidence now stands.
+- **Mac launch check (16 Oct, announced in chat):** ran from the read-only DMG mount for 20 s, quit cleanly, no crash
+  report. **`mac-45` PUBLISHED** on the owner's "just publish it": https://github.com/leandrop0x/ss-extracts/releases/tag/mac-45,
+  marked Latest. `mac-latest.json` → 45. Both fetched back: the DMG's sha256 equals the local `e65afd05…3e9a`, and the
+  manifest is byte-identical. **Not yet:** TestFlight 45, and anything on Play.
+- **TestFlight 45 uploaded (owner's yes, 16 Oct):** `altool` on the verified IPA (`2d4ee65b…` checked just before):
+  "UPLOAD SUCCEEDED", delivery `750ae41d-d76c-4b56-9ac7-310fe841e44a`. Minutes later App Store Connect did not yet list
+  build 45 (Apple ingests it first; 44 is VALID). Confirm VALID on the next check. **Still not done:** anything on Play.
+
+## Credits page published (owner, 17 Oct: "lets write the credits - go ahead and post it anyway - will do the letter soon")
+
+`ss-extracts` `7fc2839`: new **credits.md** (https://github.com/leandrop0x/ss-extracts/blob/main/credits.md), taken
+from the app's Credits screen. It says publicly that **the engine is a port of depthmapX's segtulip analysis
+(GPLv3)**, and credits Turner, Varoudis, Koutsolampros, Sailer, the UCL lab, Hillier & Hanson, Kolovou et al.,
+the QGIS toolkit, OSM/Geofabrik/Esri. The privacy policy's OSM/Esri footer now links to it. Verified live and
+byte-identical.
+**Consequences:** (1) the Play listing's "an independent implementation held to exact agreement with depthmapX"
+now contradicts the credits page, so **reword it soon** (it needs the owner's yes; Play Console). (2) The Varoudis
+letter and opening `core/` under GPLv3 are more pressing now; the owner says "soon". (3) The app's Credits screen
+lists **Overture Maps** as an experimental source, but no app code uses Overture, so remove that entry in build 46.
+- **Data safety form SAVED (owner's yes, 17 Oct)**, as drafted: location (approximate, precise) collected, optional,
+  app functionality, **not ephemeral**; Diagnostics, required, Analytics (ML Kit); Other user-generated content,
+  optional, app functionality (Drive sync); Device or other IDs, required, app functionality (Shorebird). Nothing
+  shared; encrypted in transit; deletion "yes" → the privacy policy's sync section. **Not yet sent for review**
+  (Publishing overview). Proposed: send it together with the reworded listing line.
+- **Play listing reworded and SENT FOR REVIEW with the Data safety form (owner's yes, 17 Oct).** The full description
+  now says the engine is "a port of the angular segment analysis in depthmapX … (GPLv3)", with a link to credits.md
+  (`docs/play/listing.md` updated to match). AI asset declaration (new Play requirement): **all six assets labelled
+  AI-made or AI-edited** (icon, feature graphic, four screenshots), per the owner ("everything… you did it"). Both
+  changes are "in review" (Google: typically within 7 days). Next on Android: put the build-45 AAB on internal
+  testing, a separate yes.
+- **Play internal testing: build 45 LIVE (owner's yes, 17 Oct).** The verified AAB (`7bb64424…`), dragged in by the
+  owner; release "45 (1.0.0)", which replaces 44; release notes on Nearby, Drive sync and memory. Play: "Available to
+  internal testers", released Oct 17. Device support unchanged (12,373 phones, 6,794 tablets; the optional camera
+  loses none). One warning: **download 20.2 MB, +5.23 MB on 44** (the bundled ML Kit scanner), accepted.
+  **Not done:** the closed test (its own yes), TestFlight 45 status (check VALID), the owner's device check on 45.
+- **Closed test ("Closed testing - Alpha"): build 45 promoted from internal and SENT FOR REVIEW (owner's yes, 17 Oct).**
+  Same notes, same single size warning. Publishing overview: "Changes in review". "Last published on October 17", so
+  the listing and Data safety changes appear to have cleared review already (re-check the live listing next time).
