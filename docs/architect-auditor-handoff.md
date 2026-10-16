@@ -1,3 +1,55 @@
+> **READ THIS BOX FIRST — EIGHTH HANDOFF STATE, 17 October 2026. It supersedes every box below it.**
+>
+> **ROUND 45 / BUILD 45 SHIPPED.** Full record: `docs/round45-brief.md` (steps 0, 1, 1b, 2, 2b, 3, all reviews, the
+> build, ship notes). `main` at `6e7d96b`+ (version 1.0.0+45; app/lib and core equal to the accepted `3669b9b`).
+> - **New in 45:** P35 Nearby Wi-Fi transfer (all platforms, QR or typed code); P34 Android pin sync via the user's own
+>   Google Drive (off by default; Android-only sign-in package, the Apple apps untouched); Shorebird over-the-air
+>   updates on Android (release 1.0.0+45 **active**, Flutter 3.47.7; iOS and Mac are on 3.47.1).
+> - **Mac:** `mac-45` published, Latest, `mac-latest.json` → 45 (fetched back, sha256 `e65afd05…`).
+>   Link: https://github.com/leandrop0x/ss-extracts/releases/download/mac-45/SpaceSyntaxApp-45.dmg
+> - **TestFlight:** 45 uploaded 16 Oct (delivery `750ae41d…`). **Confirm VALID** (App Store Connect API: `tools/asc-api.py`'s
+>   `call()` takes paths WITHOUT `/v1`, e.g. `/apps?filter[bundleId]=…`, then `/builds?filter[app]=<id>&sort=-uploadedDate`).
+> - **Play:** internal testing = 45 live (17 Oct). Closed test ("Closed testing - Alpha") = 45 **sent for review** 17 Oct.
+>   Listing reworded ("a port of … depthmapX … GPLv3" + credits link) and the new Data safety form are published
+>   (Last published 17 Oct). All six listing images are declared AI-made (owner). Testers on the closed test: 3 of 12.
+> - **Public docs (`ss-extracts`):** privacy policy rewritten for 45 (`3566929`); **credits.md** published (`7fc2839`);
+>   the policy footer links to it.
+> - **Google Cloud project `spacesyntaxapp`** (owner's leandro.poco@gmail.com; never shown): Drive API, consent screen
+>   **In production**, scope drive.appdata only (non-sensitive), support email spacesyntaxapp-support@googlegroups.com,
+>   5 Android OAuth clients (Play current + 2 earlier keys, upload, debug). No Web client (not needed: authorise-only).
+> - **Shorebird:** CLI at `~/.shorebird/bin/shorebird` (not on PATH), owner signed in. `tools/build-android.sh play`
+>   releases with Shorebird (`FLUTTER_PIN=3.47.7` override); `tools/patch-android.sh <1.0.0+NN> [staging|stable]`, which
+>   has never been run.
+>
+> **Windows open:** none working. Archive with the owner's ok: "Round 45 Step 1: Local Wi-Fi study transfer" (coder,
+> `local_1499cfcf…`, transcript `f3d83b7f…`, ON HOLD with stale queued instructions; do NOT resume it); "Fix the
+> intermittent motorway-switch test failure" (`local_3d699fb0…`, done); this architect (`aa92d2c7…`).
+>
+> **Next, in order (the owner has the list as `docs/next-steps-2026-10-17.pdf`):**
+> 1. **Owner:** device check of 45 (Nearby phone↔Mac, Drive sync on two Androids, prompts) plus 44's three open
+>    items; **recruit closed testers** (12 for 14 days; opt-in https://play.google.com/apps/testing/dev.leandrop0x.foreground);
+>    **the Varoudis letter** (`docs/letter-to-varoudis-draft.md`, swap its Gmail for bydesign) and open `core/` under
+>    GPLv3. Both are more pressing now that the credits say "port".
+> 2. **Round 46a, the first Shorebird patch (Dart only, staging first, the owner's yes):** merge branch
+>    `flake-motorway-test` (`09717af`, ACCEPTED, a real engine-free race); the Nearby receiver **idle timeout**
+>    (60 s, brief note in round45-brief); remove the **Overture** line from the Credits screen (no Overture code
+>    exists). Then check the patch reaches a phone via staging.
+> 3. **Build 46 (store release):** remove `USE_BIOMETRIC` / `USE_FINGERPRINT` (pulled in by google_sign_in_android;
+>    `tools:node="remove"`) after Drive sign-in is proven on a device.
+> 4. **App Store submission** (never done; no 14-day rule): listing, screenshots, privacy answers, for the owner.
+> 5. Windows (`docs/windows-plan.md`: Microsoft Store; Claude Code on his Windows PC; byte-identity proof first);
+>    Linux package/prompts for DeepSeek/ChatGPT (cleaned of secrets and docs) on request; P27; region mode to 2 km;
+>    a public app name; G2 Developer ID before 1 Feb 2027.
+>
+> **Lessons from round 45 (keep):** (a) **never `git commit -a`** in the Dropbox tree; commit docs by path (a side
+> session's code was swept into main and into a Mac build). (b) **One heavy job at a time** on this Mac: three suites
+> at once stalled loopback tests and misled everyone. (c) **Verify the signed artifact, not the config file**:
+> `build-macos.sh` signed with a hard-coded entitlement list that step 1 never updated (now gated). (d) Side
+> sessions: `use_worktree: true`, told never to edit the Dropbox tree, told to stay idle with no check-ins.
+> (e) Messages queued in a stopped window run when it next wakes, so say "hold" explicitly. (f) The watch's
+> `BREACH?` fires on report heredocs and on reading or editing `build-android.sh`: read, then re-arm.
+> (g) The owner wants short updates, no chatter from side sessions, and download links as plain links.
+>
 > **READ THIS BOX FIRST — SEVENTH HANDOFF STATE, 15 October 2026 (evening). It supersedes every box below it.**
 >
 > **BUILD 44 IS SHIPPED AND THE ROUND IS CLOSED.** `main` `ad9c67d`+ (merge `b341e65`, 1.0.0+44 at `d916a1d`).
