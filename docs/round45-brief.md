@@ -499,3 +499,14 @@ app has no `com.apple.security.device.camera` and no `com.apple.security.network
 if the signed app's entitlement keys differ from `Runner/Release.entitlements`' keys, ignoring keys that use
 `$(...)`. Then rebuild + notarize the Mac app (covered by the owner's build-45 yes; nothing was uploaded). The
 failed DMG may be overwritten; it was never validated.
+
+## Build 45 — main contaminated and cleaned (architect, 16 Oct) — my error
+
+The motorway-flake side session had been editing `app/lib/engine.dart` and `app/lib/pipeline.dart` (unreviewed,
+with `DBG rel1–5` prints) in the shared Dropbox tree. My `git commit -am` doc commits **7475b6a** and **fb60c79**
+swept those edits into main. That session warned me. Checks: the **IPA** (built 14:30, before the edits) has no
+trace of them (0 matches for the debug strings or new symbols): **still PASSES.** The **DMG** (14:51) contains
+them (4 matches); it was already failing and is being rebuilt. **Reverted in b1f2fc5:** main's `app/` and `core/`
+equal `f9d5cf4` exactly. The coder's 3.47.7 suite checkout was at 7475b6a, so it must be redone at b1f2fc5 (sent).
+From now on, doc commits name their paths, and every build tree is checked with `git status` and compared with
+the reviewed commit before building.
