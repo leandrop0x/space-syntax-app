@@ -372,3 +372,31 @@ The owner approved the install ("Yes, install the Shorebird CLI on this Mac"). S
 was not added. Call it as `~/.shorebird/bin/shorebird`. It bundles **Flutter 3.47.7**; `~/dev/flutter` is 3.47.1.
 The owner signed in (`shorebird login`, 16 Oct). The credentials file under `~/Library/Application Support/shorebird/`
 is a secret: never read or print it. Step 3 is released to the coder.
+
+## Review — step 3 (architect, 16 Oct, `round45` at `ac83a59`) — ACCEPTED
+
+Re-run in `~/dev/ssa-r45-audit` at `ac83a59`: `cargo test` 88 + 13 pass on arm64 and on the Intel slice;
+`flutter analyze` clean; app suite **355 passed, 7 skipped, three runs of three**. My own
+`DRY_RUN=1 tools/build-android.sh play` prints `shorebird release android --artifact aab --flutter-version 3.47.1`.
+`app/macos` is byte-identical to step 1: `shorebird init`'s `allow-unsigned-executable-memory` "fix" was
+reverted (good catch; **never accept that fix**). The nearby test now polls instead of sleeping, with the same
+assertions. `core/` unchanged.
+
+**Rulings:**
+- Releases pinned to `~/dev/flutter`'s version (3.47.1) via `--flutter-version`: **accepted**; it is better
+  than the brief's fallback. No suite run under 3.47.7 is needed.
+- No "restart to apply" prompt (`shorebird_code_push`): **not now.** Patches apply on the next launch.
+- `auto_update: true`: kept.
+
+**For build 45 (architect's recipe additions):**
+- `shorebird release` asks for confirmation. In a non-interactive build, decide at build time whether to
+  pass `--no-confirm` (only under the owner's yes for build 45).
+- It uploads release metadata, and a version cannot be released twice: bump to `1.0.0+45` first.
+- Verify on the AAB, as before: signer (the new upload key), versionCode 45, permissions (INTERNET, fine/coarse,
+  CAMERA, ACCESS_NETWORK_STATE + the app's own receiver permission), 9 engine exports per ABI. Also measure
+  the size against build 44.
+- Before the Data safety form: capture a test phone's traffic on the first launch (Shorebird's update check,
+  ML Kit), and confirm the `staging` track exists with the first patch.
+
+**Round 45 code status:** steps 1, 1b, 3 accepted. **Step 2 (P34) waits on the owner's Google-account choice
+(step 0).**
