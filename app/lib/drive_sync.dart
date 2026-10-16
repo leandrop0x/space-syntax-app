@@ -15,7 +15,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
-import 'package:google_sign_in/google_sign_in.dart';
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:http/http.dart' as http;
 
 import 'cloud_sync.dart' show CloudBackend;
@@ -173,24 +173,48 @@ class _AuthClient extends http.BaseClient {
   void close() => _inner.close();
 }
 
-/// Drive v3 through `googleapis`, authorised with `google_sign_in` 7.x.
+/// Drive v3 through `googleapis`, authorised through the Android
+/// implementation of `google_sign_in`'s platform interface.
 ///
-/// Authorisation only, never authentication: on Android sign-in needs a
-/// serverClientId, authorisation (Play services) identifies the app by package
-/// name and signing-key SHA-1 and does not. NOT exercised by the test suite
-/// (no test touches a Google account).
+/// We call the platform interface directly (`google_sign_in_android` +
+/// `google_sign_in_platform_interface`, both Android-only) rather than the
+/// `google_sign_in` package, because that package also registers Google's
+/// iOS/macOS sign-in SDK in the Apple apps. Authorisation only, never
+/// authentication: on Android sign-in needs a serverClientId, authorisation
+/// (Play services) identifies the app by package name and signing-key SHA-1
+/// and does not. NOT exercised by the test suite (no test touches a Google
+/// account).
 class GoogleDriveFiles implements DriveFiles {
   static bool _inited = false;
-  Future<void> _init() async {
+  static String? _lastToken;
+
+  static Future<void> _init() async {
     if (_inited) return;
-    await GoogleSignIn.instance.initialize();
+    await GoogleSignInPlatform.instance.init(const InitParameters());
     _inited = true;
   }
 
-  Future<Map<String, String>?> _headers({bool prompt = false}) async {
+  /// The access token, or null when none is available without UI (and
+  /// [prompt] is false).
+  static Future<String?> _token({required bool prompt}) async {
     await _init();
-    final c = GoogleSignIn.instance.authorizationClient;
-    return c.authorizationHeaders([driveAppDataScope], promptIfNecessary: prompt);
+    final t = await GoogleSignInPlatform.instance.clientAuthorizationTokensForScopes(
+      ClientAuthorizationTokensForScopesParameters(
+        request: AuthorizationRequestDetails(
+          scopes: const [driveAppDataScope],
+          userId: null,
+          email: null,
+          promptIfUnauthorized: prompt,
+        ),
+      ),
+    );
+    if (t != null) _lastToken = t.accessToken;
+    return t?.accessToken;
+  }
+
+  Future<Map<String, String>?> _headers() async {
+    final t = await _token(prompt: false);
+    return t == null ? null : {'Authorization': 'Bearer $t'};
   }
 
   Future<T> _api<T>(Future<T> Function(drive.DriveApi) f) async {
@@ -211,10 +235,8 @@ class GoogleDriveFiles implements DriveFiles {
   /// Returns null on success, else a plain-language reason.
   static Future<String?> signIn() async {
     try {
-      final g = GoogleDriveFiles();
-      await g._init();
-      await GoogleSignIn.instance.authorizationClient.authorizeScopes([driveAppDataScope]);
-      return null;
+      final t = await _token(prompt: true);
+      return t == null ? 'Google did not give permission.' : null;
     } on GoogleSignInException catch (e) {
       if (e.code == GoogleSignInExceptionCode.canceled) return 'Cancelled.';
       debugPrint('drive sign-in: ${e.code} ${e.description}');
@@ -225,11 +247,18 @@ class GoogleDriveFiles implements DriveFiles {
     }
   }
 
+  /// Forgets the access token this app holds and signs out. Revoking the
+  /// grant itself is the user's, in their Google account.
   static Future<void> signOut() async {
     try {
-      final g = GoogleDriveFiles();
-      await g._init();
-      await GoogleSignIn.instance.signOut();
+      await _init();
+      final t = _lastToken;
+      if (t != null) {
+        await GoogleSignInPlatform.instance
+            .clearAuthorizationToken(ClearAuthorizationTokenParams(accessToken: t));
+        _lastToken = null;
+      }
+      await GoogleSignInPlatform.instance.signOut(const SignOutParams());
     } catch (_) {}
   }
 

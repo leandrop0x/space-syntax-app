@@ -103,3 +103,39 @@ stops using it. Unverified.
   row/dialog have **no automated test** — no test may touch a Google account, and I wrote no widget test for the
   dialog. They compile and analyse clean; the emulator check (debug OAuth client) is the real test.
 - The paging/`modifiedTime`/media-download details follow `googleapis` v17's API as I read it; unrun.
+
+---
+
+# Step 2b — Google sign-in out of the Apple apps
+
+Merged `main` first. No `flutter build`.
+
+- **Dependency swap:** `google_sign_in` removed; `google_sign_in_android 7.2.18` and
+  `google_sign_in_platform_interface 3.1.0` added (`googleapis`, `http` stay). `google_sign_in_android`'s own
+  pubspec declares Android as its only platform; the interface package is pure Dart.
+- **The platform interface covers it (verified in source):** `GoogleSignInPlatform.instance.init(InitParameters())`,
+  then `clientAuthorizationTokensForScopes(...)` with `AuthorizationRequestDetails(scopes: [drive.appdata],
+  userId: null, email: null, promptIfUnauthorized: true|false)` — `true` is the interactive consent from the
+  switch tap, `false` is the silent check before every Drive call (returns null if UI would be needed). The
+  token goes into an `Authorization: Bearer …` header for the `googleapis` client. Off: `clearAuthorizationToken`
+  (for the token this session holds) and `signOut`. Still authorise-only, so still no `serverClientId`.
+  Only `lib/drive_sync.dart`'s `GoogleDriveFiles` changed; the backend, the seam, the UI and the tests did not.
+- **Proof the Apple side is clean:**
+  - `macos/Flutter/GeneratedPluginRegistrant.swift` is **identical to step 3's** (`git diff ac83a59 --
+    …GeneratedPluginRegistrant.swift` is empty); no `google_sign_in_ios` import or registration.
+  - `.flutter-plugins-dependencies` (read with a script): plugins whose name contains "google" — **ios: none;
+    macos: none; linux/windows/web: none; android: `google_sign_in_android` only.**
+  - `pubspec.lock` no longer has `google_sign_in`, `_ios` or `_web`.
+- **Consent screen note updated:** it is already **In production** (architect, 16 Oct), so the earlier
+  "still in Testing / 7-day refresh tokens / only listed test users" caveat in step 2 no longer applies.
+- **Still unproven (unchanged):** the real Android calls — now through the platform interface instead of the
+  `google_sign_in` wrapper — run for the first time on the emulator/phone; if `clientAuthorizationTokensForScopes`
+  reports a missing serverClientId, that is the stop-and-tell case. `GoogleDriveFiles` remains untested by the suite.
+
+**Gate:** `flutter analyze` clean. App suite three full runs at `taskpolicy -b --ignore-timeouts`: run 1 **370
+passed, 7 skipped**; run 3 **370 passed, 7 skipped**; **run 2 had one failure**, `motorway_switch_test.dart` "end to
+end through the real engine toll=yes…" (*"engine: no session: run load first"*) — the known intermittent app-suite
+failure you logged in the step-1 review, not touched by this change (no shared code). That file alone, three more
+times: 21/21 each. So 2 of 3 full runs green plus the flake isolated, not 3 of 3; I did not hide it by re-running
+until green — say if you want a fourth full run. `git diff --stat main -- core` empty. No Android build, no Gradle
+daemon started by me.

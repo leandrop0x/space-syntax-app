@@ -47,9 +47,10 @@ dependencies:
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.4.2
   crypto: ^3.0.7
-  google_sign_in: ^7.2.0
   googleapis: ^17.0.0
   http: ^1.6.0
+  google_sign_in_android: ^7.2.18
+  google_sign_in_platform_interface: ^3.1.0
 
 dev_dependencies:
   flutter_test:
