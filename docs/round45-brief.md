@@ -400,3 +400,26 @@ assertions. `core/` unchanged.
 
 **Round 45 code status:** steps 1, 1b, 3 accepted. **Step 2 (P34) waits on the owner's Google-account choice
 (step 0).**
+
+## Step 0 — done (architect, 16 Oct; the owner's "go")
+
+**Account:** leandro.poco@gmail.com owns the Google Cloud project. It is never shown to users.
+- **Group:** `spacesyntaxapp-support@googlegroups.com` ("SpaceSyntaxApp support"). Anyone can post to it;
+  only the owner sees members and messages; replies go out from bydesign@consilio.ltd.
+- **Project:** `spacesyntaxapp` (number 991993815670). The Drive API is enabled.
+- **Sign-in screen (Google Auth Platform):** app name SpaceSyntaxApp; user support email = the group; audience
+  External; developer contact bydesign@consilio.ltd; privacy policy
+  https://github.com/leandrop0x/ss-extracts/blob/main/privacy-policy.md (authorized domain github.com); no logo
+  (a logo triggers verification). The owner agreed to the Google API Services User Data Policy.
+- **Scope:** only `.../auth/drive.appdata`, which Google lists as **non-sensitive**.
+- **Android OAuth clients**, all for package `dev.leandrop0x.foreground`, one per SHA-1:
+  Play signing key, current `12:4D:15:39:…:D7:75`; Play signing key, earlier A `CC:AB:18:BA:…:4B:E4`; earlier B
+  `CD:2E:62:53:…:35:77` (Play Console lists three SHA-1s); upload key `6A:8A:22:70:…:09:C8` (matches the build-44
+  AAB's signer); debug key `B0:77:71:79:…:D9:40` (the emulator).
+- **Not done:** a Web OAuth client, blocked by the session's safety check because it was not announced to the
+  owner beforehand. If `google_sign_in` 7.x on Android needs a `serverClientId`, the coder says so and the
+  architect asks the owner first. Publishing status is still **Testing** (refresh tokens expire after 7 days;
+  only listed test users can sign in). Move it to **In production** with the owner's yes before the device
+  check.
+
+**Step 2 (P34) is released to the coder.**
