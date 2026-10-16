@@ -450,3 +450,17 @@ the fallback is a small Android-only method channel to Play services' `Authoriza
 Other notes: the switch on the Library page is **accepted**. The consent screen is already **In production**
 (16 Oct). A `.drive_sync` file restored by Android's backup onto a new phone only means the switch shows on and
 syncing waits for authorisation; that is acceptable.
+
+## Review — step 2b (architect, 16 Oct, `round45` at `3669b9b`) — ACCEPTED; round 45's code is complete
+
+My checks: `app/ios` and `app/macos` are byte-identical to step 3 (`git diff ac83a59 3669b9b -- app/ios app/macos`
+is empty). `.flutter-plugins-dependencies` lists no Google plugin for iOS or macOS, and only `google_sign_in_android`
+for Android. Re-run in `~/dev/ssa-r45-audit` at `3669b9b`: `cargo test` 88 + 13 pass on arm64 and on the Intel slice;
+analyze clean; app suite runs 2 and 3 **370 passed, 7 skipped**. Run 1 did not print the pass line. The coder's run
+2 failed in `motorway_switch_test.dart` ("engine: no session: run load first"), the known intermittent failure,
+which passes alone every time. It is pre-existing (round 43) and not in round 45's code, and **its message is the
+first real clue**: a test file reaching the engine before its own `load`, which points to engine session state
+shared between test files. Proposed as its own follow-up; it does not block build 45.
+
+**Round 45 accepted:** P35 (steps 1, 1b), P34 (steps 0, 2, 2b), Shorebird (step 3). Next: the build-45 change
+summary for the owner.
