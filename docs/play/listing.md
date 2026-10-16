@@ -47,11 +47,13 @@ WHAT IT COMPUTES
 
 CHECKED AGAINST THE REFERENCE
 
-The analysis engine is an independent implementation held to exact agreement
-with depthmapX, the program the field's published results were generated with:
-node count matching as integers, total depth and choice within one part in ten
-thousand, at finite radii as well as at Rn. Every study records the version it
-was computed with.
+The analysis engine is a port of the angular segment analysis in depthmapX,
+the program the field's published results were generated with, created by
+Alasdair Turner and maintained by Tasos Varoudis and the UCL Space Syntax
+Laboratory (GPLv3). It is held to exact agreement with depthmapX: node count
+matching as integers, total depth and choice within one part in ten thousand, at
+finite radii as well as at Rn. Every study records the version it was computed
+with. Full credits: github.com/leandrop0x/ss-extracts/blob/main/credits.md
 
 BUILT FOR FIELDWORK
 

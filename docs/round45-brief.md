@@ -586,3 +586,9 @@ lists **Overture Maps** as an experimental source, but no app code uses Overture
   optional, app functionality (Drive sync); Device or other IDs, required, app functionality (Shorebird). Nothing
   shared; encrypted in transit; deletion "yes" → the privacy policy's sync section. **Not yet sent for review**
   (Publishing overview). Proposed: send it together with the reworded listing line.
+- **Play listing reworded and SENT FOR REVIEW with the Data safety form (owner's yes, 17 Oct).** The full description
+  now says the engine is "a port of the angular segment analysis in depthmapX … (GPLv3)", with a link to credits.md
+  (`docs/play/listing.md` updated to match). AI asset declaration (new Play requirement): **all six assets labelled
+  AI-made or AI-edited** (icon, feature graphic, four screenshots), per the owner ("everything… you did it"). Both
+  changes are "in review" (Google: typically within 7 days). Next on Android: put the build-45 AAB on internal
+  testing, a separate yes.
