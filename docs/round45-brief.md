@@ -566,3 +566,6 @@ launch check (announced) and the upload questions.
   report. **`mac-45` PUBLISHED** on the owner's "just publish it": https://github.com/leandrop0x/ss-extracts/releases/tag/mac-45,
   marked Latest. `mac-latest.json` → 45. Both fetched back: the DMG's sha256 equals the local `e65afd05…3e9a`, and the
   manifest is byte-identical. **Not yet:** TestFlight 45, and anything on Play.
+- **TestFlight 45 uploaded (owner's yes, 16 Oct):** `altool` on the verified IPA (`2d4ee65b…` checked just before):
+  "UPLOAD SUCCEEDED", delivery `750ae41d-d76c-4b56-9ac7-310fe841e44a`. Minutes later App Store Connect did not yet list
+  build 45 (Apple ingests it first; 44 is VALID). Confirm VALID on the next check. **Still not done:** anything on Play.
