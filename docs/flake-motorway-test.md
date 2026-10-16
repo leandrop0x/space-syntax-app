@@ -58,4 +58,13 @@ No assertion in `motorway_switch_test.dart` was changed, skipped or retried.
 
 ## Verification
 
-See the bottom of this file for the 10 consecutive full-suite runs.
+17 Oct 2026, `~/dev/ssa-flake` (branch merged with main, app/ and core/ equal to f9d5cf4 apart from this fix),
+`taskpolicy -b flutter test --ignore-timeouts`, 10 consecutive full runs, **10 of 10 green**
+(372 passed, 7 skipped each; 350-721 s each; no stall in any run):
+run 1-10: All tests passed.
+
+Earlier, on 16 Oct, before the architect asked for a pause, runs while another suite and build were
+using the machine stalled twice in files this fix does not touch (nearby_test.dart; then a stall
+near add_radii_test.dart/legend_test.dart). Those were not investigated (queued separately by the
+architect). A first version of the fix hung screens_layout_test.dart (a free created inside a
+widget test's fake-async zone never completed); the free is now sent from the root zone.
