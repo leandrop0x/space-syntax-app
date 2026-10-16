@@ -472,3 +472,13 @@ This covers: merge `round45` into `main`; `1.0.0+44 → 1.0.0+45`; iOS IPA; Mac 
 Android Play bundle via `shorebird release android` (**its upload to Shorebird as release 1.0.0+45 is covered**,
 and `--no-confirm` is allowed for this run only) and a test APK. Everything at `taskpolicy -b`, with Gradle's daemon off.
 **NOT covered:** TestFlight, `mac-45` / `mac-latest.json`, anything in Play Console, any Shorebird patch.
+
+## Build 45 — Android blocked, architect's ruling (16 Oct)
+
+The coder stopped correctly (`docs/build-45-report.md`): Shorebird has no Android engine artifacts for Flutter
+3.47.1 (engine `5d531788…`), so the Gradle build failed before any release was created; nothing went to Shorebird.
+iOS and Mac built, and the Mac app is notarized. **Ruling (my step-3 pin, so mine to change):** build Android with
+Shorebird's bundled **Flutter 3.47.7**, after the app suite passes three times under 3.47.7 in a separate checkout.
+iOS and Mac stay as built (3.47.1). Android now ships on a Flutter six patch releases newer than Apple; this is
+recorded, not hidden. Option (d), shipping without Shorebird, is rejected because the owner wants build 45 as
+the over-the-air base.
