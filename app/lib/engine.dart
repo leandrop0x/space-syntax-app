@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 typedef _RunNative = Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>);
 typedef _Arg1Native = Pointer<Utf8> Function(Pointer<Utf8>);
@@ -120,4 +121,12 @@ Future<String> stageAnalyzeChunk(String optsJson) =>
     Isolate.run(() => _call1Sync('ss_stage_analyze_chunk', optsJson));
 Future<String> stageNormalize(String optsJson) =>
     Isolate.run(() => _call1Sync('ss_stage_normalize', optsJson));
-Future<String> stageFree() => Isolate.run(() => _call0Sync('ss_stage_free'));
+/// Tests only: holds every free back this long before it is sent, standing in
+/// for an isolate that starts late under load (test/release_ordering_test.dart).
+@visibleForTesting
+Duration stageFreeDelay = Duration.zero;
+
+Future<String> stageFree() async {
+  if (stageFreeDelay > Duration.zero) await Future<void>.delayed(stageFreeDelay);
+  return Isolate.run(() => _call0Sync('ss_stage_free'));
+}
