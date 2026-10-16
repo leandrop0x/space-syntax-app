@@ -521,3 +521,19 @@ and no idle timeout**, so a sender that goes silent mid-transfer holds the recei
 **For after build 45** (Dart only, so a fit for the first Shorebird patch, or build 46): an idle timeout on the
 receiver (no bytes for 60 s → fail, delete the partial, plain message) with a test, and a look at why the loopback
 test can stall under load. It does not block build 45: Cancel works and is tested.
+
+## HOLD — owner, 16 Oct ("hold first") — state at the hold
+
+All windows are held; nothing is running. The coder is stopped with its queued instructions unread. The motorway-flake
+session is paused (fix uncommitted in `~/dev/ssa-flake`).
+- **IPA:** built and verified, **passes** (`2d4ee65b…c11a`).
+- **DMG:** fails (entitlements) and is contaminated; it needs the `build-macos.sh` entitlements fix and a rebuild
+  (instruction queued in the coder window).
+- **Android AAB:** **built** by the coder at main `bb533e1` (on top of the clean `b1f2fc5`) with Flutter 3.47.7: 71 MB,
+  "signed with the upload key" per its log (`/private/tmp/claude-501/b45/play2.log`, `done.log` "PLAY2 EXIT 0"), so
+  **Shorebird release 1.0.0+45 was probably created**. Not yet verified by the architect: signer, versionCode,
+  permissions, exports, and whether the release exists on Shorebird.
+- **The 3.47.7 suite evidence is invalid:** its checkout `~/dev/ssa-b45-3477` was at the contaminated 7475b6a
+  (runs 2–4 green, run 1 failed). Redo it at `bb533e1`. The test APK was not built.
+**On resume:** verify the AAB; rerun the 3.47.7 suite on clean code; Mac fix + rebuild; test APK; then the Mac
+launch check (announced) and the upload questions.
