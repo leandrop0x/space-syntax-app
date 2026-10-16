@@ -597,3 +597,6 @@ lists **Overture Maps** as an experimental source, but no app code uses Overture
   internal testers", released Oct 17. Device support unchanged (12,373 phones, 6,794 tablets; the optional camera
   loses none). One warning: **download 20.2 MB, +5.23 MB on 44** (the bundled ML Kit scanner), accepted.
   **Not done:** the closed test (its own yes), TestFlight 45 status (check VALID), the owner's device check on 45.
+- **Closed test ("Closed testing - Alpha"): build 45 promoted from internal and SENT FOR REVIEW (owner's yes, 17 Oct).**
+  Same notes, same single size warning. Publishing overview: "Changes in review". "Last published on October 17", so
+  the listing and Data safety changes appear to have cleared review already (re-check the live listing next time).
