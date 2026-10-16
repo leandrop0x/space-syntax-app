@@ -16,6 +16,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
+import 'drive_sync.dart';
 
 import 'pipeline.dart';
 import 'study_store.dart'
@@ -148,15 +151,79 @@ class CloudStudy {
   }
 }
 
+/// Where the key/value pairs live. iCloud's key-value store on iOS and macOS
+/// (the original, unchanged), the user's Google Drive app-data folder on
+/// Android (P34), nothing elsewhere. Everything above this seam - prefixes,
+/// the JSON, last-writer-wins - is shared.
+abstract class CloudBackend {
+  Future<bool> available();
+  Future<Map<String, String>> getAll();
+  Future<void> put(String key, String value);
+  void onRemoteChange(void Function() cb);
+
+  /// True when the backend cannot tell us about remote changes, so the Library
+  /// asks again on open and on return to the foreground (at most once a
+  /// minute).
+  bool get pollsOnForeground => false;
+}
+
+/// iOS and macOS: the native method channel, exactly as before P34.
+class ICloudBackend implements CloudBackend {
+  @override
+  bool get pollsOnForeground => false;
+
+  @override
+  Future<bool> available() async =>
+      (await _channel.invokeMethod<bool>('available')) ?? false;
+
+  @override
+  Future<Map<String, String>> getAll() async =>
+      (await _channel.invokeMapMethod<String, String>('get')) ?? const {};
+
+  @override
+  Future<void> put(String key, String value) =>
+      _channel.invokeMethod('put', {'key': key, 'value': value});
+
+  @override
+  void onRemoteChange(void Function() cb) {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'changed') cb();
+    });
+  }
+}
+
+class _NoBackend implements CloudBackend {
+  @override
+  bool get pollsOnForeground => false;
+  @override
+  Future<bool> available() async => false;
+  @override
+  Future<Map<String, String>> getAll() async => const {};
+  @override
+  Future<void> put(String key, String value) async {}
+  @override
+  void onRemoteChange(void Function() cb) {}
+}
+
+CloudBackend _defaultBackend() {
+  if (Platform.isIOS || Platform.isMacOS) return ICloudBackend();
+  if (Platform.isAndroid) return androidDriveBackend();
+  return _NoBackend();
+}
+
 class CloudSync {
-  /// iCloud can be off, or the device signed out. Then the app is simply local
-  /// — never an error, and never a reason to block anything.
+  static CloudBackend? _backend;
+  static CloudBackend get backend => _backend ??= _defaultBackend();
+
+  @visibleForTesting
+  static set backend(CloudBackend b) => _backend = b;
+
+  /// iCloud can be off, or the device signed out; Drive can be off (it is, by
+  /// default) or not authorised. Then the app is simply local - never an
+  /// error, and never a reason to block anything.
   static Future<bool> available() async {
-    // iOS and macOS share the same iCloud key-value channel (level-1 sync,
-    // owner-directed 2026-08-28); everywhere else the app is simply local.
-    if (!Platform.isIOS && !Platform.isMacOS) return false;
     try {
-      return (await _channel.invokeMethod<bool>('available')) ?? false;
+      return await backend.available();
     } catch (_) {
       return false;
     }
@@ -166,8 +233,7 @@ class CloudSync {
   static Future<Map<String, CloudStudy>> pull() async {
     final out = <String, CloudStudy>{};
     try {
-      final raw = await _channel.invokeMapMethod<String, String>('get');
-      if (raw == null) return out;
+      final raw = await backend.getAll();
       raw.forEach((k, v) {
         final id = _idFromCloudKey(k);
         if (id == null) return;
@@ -185,21 +251,18 @@ class CloudSync {
     // P29: samples and work folders stay on this device, whoever asks
     if (!_idCanTravel(s.id)) return;
     try {
-      await _channel.invokeMethod('put', {
-        'key': '${_cloudKeyPrefix(s.graphVariant, region: s.isRegion)}${s.id}',
-        'value': jsonEncode(s.toJson()),
-      });
+      await backend.put(
+        '${_cloudKeyPrefix(s.graphVariant, region: s.isRegion)}${s.id}',
+        jsonEncode(s.toJson()),
+      );
     } catch (_) {
-      // over the per-key limit, or iCloud unavailable: stay local
+      // over the per-key limit, or the cloud unavailable: stay local
     }
   }
 
-  /// Fires when another device changes something.
-  static void onRemoteChange(void Function() cb) {
-    _channel.setMethodCallHandler((call) async {
-      if (call.method == 'changed') cb();
-    });
-  }
+  /// Fires when another device changes something (iCloud only; see
+  /// [CloudBackend.pollsOnForeground]).
+  static void onRemoteChange(void Function() cb) => backend.onRemoteChange(cb);
 }
 
 /// Read what this device knows about a study, ready to publish.
