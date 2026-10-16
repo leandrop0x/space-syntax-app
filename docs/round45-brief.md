@@ -581,3 +581,8 @@ byte-identical.
 now contradicts the credits page, so **reword it soon** (it needs the owner's yes; Play Console). (2) The Varoudis
 letter and opening `core/` under GPLv3 are more pressing now; the owner says "soon". (3) The app's Credits screen
 lists **Overture Maps** as an experimental source, but no app code uses Overture, so remove that entry in build 46.
+- **Data safety form SAVED (owner's yes, 17 Oct)**, as drafted: location (approximate, precise) collected, optional,
+  app functionality, **not ephemeral**; Diagnostics, required, Analytics (ML Kit); Other user-generated content,
+  optional, app functionality (Drive sync); Device or other IDs, required, app functionality (Shorebird). Nothing
+  shared; encrypted in transit; deletion "yes" → the privacy policy's sync section. **Not yet sent for review**
+  (Publishing overview). Proposed: send it together with the reworded listing line.
