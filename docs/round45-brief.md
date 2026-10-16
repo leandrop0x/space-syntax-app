@@ -600,3 +600,16 @@ lists **Overture Maps** as an experimental source, but no app code uses Overture
 - **Closed test ("Closed testing - Alpha"): build 45 promoted from internal and SENT FOR REVIEW (owner's yes, 17 Oct).**
   Same notes, same single size warning. Publishing overview: "Changes in review". "Last published on October 17", so
   the listing and Data safety changes appear to have cleared review already (re-check the live listing next time).
+
+## Review — motorway flake fix (architect, 17 Oct, branch `flake-motorway-test` at `09717af`) — ACCEPTED
+
+**Cause** (side session, `docs/flake-motorway-test.md` on the branch): a race inside one process, not state shared
+between test files. A finished `StudyRun` frees the engine on its own isolate with nobody waiting, so a following
+run's Load could be wiped ("engine: no session: run load first"). **It is a real app bug,** not only a test one.
+**Fix:** `app/lib/pipeline.dart` keeps the pending free (`_engineFreeing`) and awaits it in `claim`, `releaseIdle`, the
+release itself and `_reactivate`. Errors from the free are swallowed, so a failed free cannot block. `engine.dart` gains
+a test-only `stageFreeDelay`. A new `test/release_ordering_test.dart` forces the old ordering. No print/DBG lines.
+`core/` unchanged. **Side session:** 10 of 10 full suites green (372/7). **Architect re-run** in `~/dev/ssa-r45-audit`
+at `09717af`: `cargo test` 88 + 13 on both slices; analyze clean; **372 passed, 7 skipped, three runs of three.**
+**Not merged to main yet.** It belongs in the first Shorebird patch (Dart only) with the receiver idle timeout and the
+Overture credit removal; that is the next round, and needs the owner's yes before any patch goes out.
