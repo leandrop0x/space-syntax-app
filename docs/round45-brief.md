@@ -569,3 +569,15 @@ launch check (announced) and the upload questions.
 - **TestFlight 45 uploaded (owner's yes, 16 Oct):** `altool` on the verified IPA (`2d4ee65b…` checked just before):
   "UPLOAD SUCCEEDED", delivery `750ae41d-d76c-4b56-9ac7-310fe841e44a`. Minutes later App Store Connect did not yet list
   build 45 (Apple ingests it first; 44 is VALID). Confirm VALID on the next check. **Still not done:** anything on Play.
+
+## Credits page published (owner, 17 Oct: "lets write the credits - go ahead and post it anyway - will do the letter soon")
+
+`ss-extracts` `7fc2839`: new **credits.md** (https://github.com/leandrop0x/ss-extracts/blob/main/credits.md), taken
+from the app's Credits screen. It says publicly that **the engine is a port of depthmapX's segtulip analysis
+(GPLv3)**, and credits Turner, Varoudis, Koutsolampros, Sailer, the UCL lab, Hillier & Hanson, Kolovou et al.,
+the QGIS toolkit, OSM/Geofabrik/Esri. The privacy policy's OSM/Esri footer now links to it. Verified live and
+byte-identical.
+**Consequences:** (1) the Play listing's "an independent implementation held to exact agreement with depthmapX"
+now contradicts the credits page, so **reword it soon** (it needs the owner's yes; Play Console). (2) The Varoudis
+letter and opening `core/` under GPLv3 are more pressing now; the owner says "soon". (3) The app's Credits screen
+lists **Overture Maps** as an experimental source, but no app code uses Overture, so remove that entry in build 46.
