@@ -32,7 +32,9 @@ export GRADLE_OPTS="-Dorg.gradle.daemon=false ${GRADLE_OPTS}"
 SHOREBIRD=${SHOREBIRD:-$HOME/.shorebird/bin/shorebird}
 # Shorebird bundles its own, newer Flutter; releases are pinned to the version
 # `~/dev/flutter` has, so what Shorebird builds is what the app suite tested.
-FLUTTER_PIN=$(sed -n 's/^Flutter \([0-9.]*\).*/\1/p' <("$HOME/dev/flutter/bin/flutter" --version 2>/dev/null | head -1))
+# Override with FLUTTER_PIN=3.47.7 when Shorebird has no engine artifacts for
+# ~/dev/flutter's version (build 45: it has none for 3.47.1).
+FLUTTER_PIN=${FLUTTER_PIN:-$(sed -n 's/^Flutter \([0-9.]*\).*/\1/p' <("$HOME/dev/flutter/bin/flutter" --version 2>/dev/null | head -1))}
 
 export JAVA_HOME=${JAVA_HOME:-$(ls -d ~/dev/jdk-17*/Contents/Home 2>/dev/null | head -1)}
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Library/Android/sdk}
