@@ -87,3 +87,7 @@ Next: `docs/patch-46a-change-summary.md` to the owner.
 - Noted: Shorebird logs "No public key configured; skipping signature verification" (patch signing is optional; a
   possible hardening for later). The Credits screen's engine entry still says "A Rust implementation", while
   credits.md says "port"; align at build 46.
+- **PROMOTED TO STABLE (owner's yes, 17 Oct: "Yes, promote patch 46a to stable for all Android users.")**
+  `shorebird patches set-track --release-version 1.0.0+45 --patch-number 1 --track stable` → "Patch 1 on release 1.0.0+45 is
+  now in channel stable!"; `patches list`: `726171 #1 track: stable`. Android phones on build 45 download it on their next
+  launch and run it on the one after. Rollback: `shorebird patches rollback`. **Round 46a is complete.**
