@@ -71,3 +71,19 @@ per chunk, cancelled after the body and in `finally`, checked before the size ch
 size, hash and redirect paths unchanged. Overture entry removed, nothing else on the Credits screen. The stall finding
 (CPU-heavy test setup under load, not a hang) is plausible and unproven; no assertion changed.
 Next: `docs/patch-46a-change-summary.md` to the owner.
+
+## Patch 46a — on staging, checked (architect, 17 Oct; owner's yes: "merge round46a, patch to staging, check on the emulator. Not stable yet.")
+
+- **Merged** `round46a` into `main` (`27ce104`; `app/` and `core/` equal the reviewed `4a6b555`; version 1.0.0+45) and
+  pushed. (The coder's permission check refused the merge in the shared tree, so the architect ran it on the owner's yes.)
+- **Patch:** `taskpolicy -b tools/patch-android.sh 1.0.0+45 staging` → **"Published Patch 1!"**, track **Staging**,
+  arm32 901 KB / arm64 730 KB / x86_64 900 KB. No native or asset difference reported. No Gradle daemon left.
+- **Emulator** (`ssa_test`, headless, background priority; the old build-43 test install was removed first because its
+  signer differs): `shorebird preview --release-version 1.0.0+45 --track staging` installed versionCode 45. First launch:
+  *"Patch 1 successfully downloaded. It will be launched when the app next restarts."* After a restart: successful
+  launch, *"Patch 1 is already installed"*. **Credits → Data ends at Esri World Imagery; no Overture line**
+  (`docs/patch-46a-credits-emulator.png`). Emulator shut down.
+- **Not done:** promotion to **stable** (all Android users) — a second yes. Not checked on a real phone.
+- Noted: Shorebird logs "No public key configured; skipping signature verification" (patch signing is optional; a
+  possible hardening for later). The Credits screen's engine entry still says "A Rust implementation", while
+  credits.md says "port"; align at build 46.
