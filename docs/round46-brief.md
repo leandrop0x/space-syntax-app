@@ -71,3 +71,25 @@ Re-run in `~/dev/ssa-r45-audit` at `89f5c0e`, background priority: the only nati
 owner accepted); tree clean. Diff read: `xmlns:tools` plus the two `tools:node="remove"` lines; the Credits engine
 sentence exactly as briefed. The debug-APK permission list is the expected six; the **release** merge is re-checked on
 the AAB. Next: `docs/build-46-change-summary.md` to the owner.
+
+## Build 46 — built, verified, shipped (architect, 17 Oct)
+
+Owner, 17 Oct: *"Yes, go ahead with build 46 as in the change summary … No uploads."*, then *"push the uploads as well"*,
+and for Play *"yes do it thru the browser"*. Merge `907553e`, version bump `2aec5b3` (main, pushed), by the architect
+(the coder's permission check refuses merges in the shared tree). The coder built from `2aec5b3`.
+- **IPA** 28,644,255 bytes, sha256 `72f947bf…57fb`: **PASSES** — 1.0.0 (46), Apple Distribution 34HB2Y7F9A, profile
+  "SpaceSyntaxApp App Store", `get-task-allow` false, camera + local-network strings, 9 engine exports, no Google
+  framework, no "Overture Maps", "A port, in Rust" present. **TestFlight: UPLOAD SUCCEEDED**, delivery `46173ed3-…`.
+- **DMG** 30,819,208 bytes, sha256 `2127eb4a…3c52`: **PASSES** — DMG and app stapled, "Notarized Developer ID", build 46,
+  entitlements sandbox/camera/network.client/network.server (no allow-unsigned), `libss_ffi.dylib` x86_64+arm64 with 9
+  exports each, no Google framework, strings as above. **Launch check** (announced): 20 s from the read-only mount, quit
+  cleanly, no crash report. **`mac-46` PUBLISHED**, Latest; `mac-latest.json` → 46. Fetched back: DMG sha256 equal,
+  manifest byte-identical.
+- **AAB** 74,255,438 bytes, sha256 `c2576eca…37e9`: **PASSES** — versionCode 46, signer = upload key (SHA-256
+  `94:F1:01:11…`), permissions exactly INTERNET, fine/coarse location, CAMERA, ACCESS_NETWORK_STATE and the app's own
+  receiver permission (**USE_BIOMETRIC / USE_FINGERPRINT gone**), 9 exports per ABI (arm64-v8a, armeabi-v7a, x86_64),
+  `shorebird.yaml` inside; Shorebird release **1.0.0+46 android: active, Flutter 3.47.7**.
+  **Play internal testing: 46 LIVE** (owner dragged the file; architect filled the release in Chrome): "Available to
+  internal testers", released 17 Oct 3:21 PM; device support unchanged (12,378 phones, 6,795 tablets).
+- **Not done:** the owner's Drive sign-in check on his phone with the Play-installed 46, then the closed test (its
+  own step); TestFlight 46 processing status (check VALID).
