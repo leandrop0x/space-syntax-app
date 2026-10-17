@@ -63,3 +63,11 @@ camera + network.server, 9 exports per slice; AAB: versionCode 46, upload-key si
 exports per ABI, Shorebird release exists). Mac launch check (announced). Each upload is its own yes, run by the
 architect: TestFlight; `mac-46` + `mac-latest.json`; Play **internal testing first** — the owner then proves Drive
 sign-in on his phone with the Play-installed 46 (the permissions are gone) before it goes to the closed test.
+
+## Review — step 1 (architect, 17 Oct, `round46` at `89f5c0e`) — ACCEPTED
+
+Re-run in `~/dev/ssa-r45-audit` at `89f5c0e`, background priority: the only native change is the manifest (1 file,
++6/−1); analyze clean; app suite **374 passed, 7 skipped** once under 3.47.7 and once under 3.47.1 (the lighter gate the
+owner accepted); tree clean. Diff read: `xmlns:tools` plus the two `tools:node="remove"` lines; the Credits engine
+sentence exactly as briefed. The debug-APK permission list is the expected six; the **release** merge is re-checked on
+the AAB. Next: `docs/build-46-change-summary.md` to the owner.
