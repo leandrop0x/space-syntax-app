@@ -93,3 +93,7 @@ and for Play *"yes do it thru the browser"*. Merge `907553e`, version bump `2aec
   internal testers", released 17 Oct 3:21 PM; device support unchanged (12,378 phones, 6,795 tablets).
 - **Not done:** the owner's Drive sign-in check on his phone with the Play-installed 46, then the closed test (its
   own step); TestFlight 46 processing status (check VALID).
+- **Owner, 17 Oct:** *"I installed 46 from Play internal testing, turned on Sync pins with Google Drive, and sign-in
+  worked. Send 46 to the closed test."* — **Drive sign-in proven without the biometric permissions.** Architect, in
+  Chrome: internal 46 → Promote → "Closed testing - Alpha" (same notes), saved, Publishing overview → **sent for review**
+  ("Changes in review", 46 (1.0.0) start full rollout; Google's quick checks up to 14 min, review typically ≤ 7 days).
