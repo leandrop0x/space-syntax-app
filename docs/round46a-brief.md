@@ -60,3 +60,14 @@ override it), check on a test phone (owner's device or the emulator, announced) 
 Credits screen has no Overture line, then promote to stable only on a second yes. Rollback:
 `shorebird patches rollback` or the console. (The public `credits.md` in `ss-extracts` has no Overture line;
 checked 17 Oct.)
+
+## Review — step 1 (architect, 17 Oct, `round46a` at `4a6b555`) — ACCEPTED
+
+Re-run in `~/dev/ssa-r45-audit` at `4a6b555`, background priority: native-folder diff vs main (`core`, `app/android`,
+`app/ios`, `app/macos`, pubspec, lock, assets) **empty**; analyze clean; app suite **374 passed, 7 skipped** — three of
+three under Shorebird's Flutter 3.47.7 (the patch's compiler) and once under 3.47.1; tree clean afterwards.
+Read against the brief: the flake fix merged unchanged (`837eb7c`); the idle timer is armed after the headers, reset
+per chunk, cancelled after the body and in `finally`, checked before the size check, and wipes the partial file; Cancel,
+size, hash and redirect paths unchanged. Overture entry removed, nothing else on the Credits screen. The stall finding
+(CPU-heavy test setup under load, not a hang) is plausible and unproven; no assertion changed.
+Next: `docs/patch-46a-change-summary.md` to the owner.
