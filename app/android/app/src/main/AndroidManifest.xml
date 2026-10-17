@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Flutter only injects INTERNET into the debug and profile manifests.
          Without it here a RELEASE build fails every map fetch silently, which
          is the single easiest way to ship a broken Android build. -->
@@ -8,6 +9,10 @@
     <!-- P35: asked only when Receive opens the scanner. Not required: the app
          is still offered to devices without a camera (type the code instead). -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- google_sign_in_android (Credential Manager) merges these two in; the app
+         never uses biometrics, so strip them from the merged manifest. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" tools:node="remove" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" tools:node="remove" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application
         android:label="SpaceSyntaxApp"
