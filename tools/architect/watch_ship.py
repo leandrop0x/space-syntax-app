@@ -5,7 +5,7 @@
 # Prints ONE verdict line and exits: TURN_ENDED | BREACH? <command> | STALLED | NOT_STARTED | DEADLINE.
 # Run with Bash run_in_background. Never prints secret values.
 import json, os, re, sys, time
-PROJ = os.path.expanduser(os.environ.get('PROJ_DIR', '~/.claude/projects/-Users-lrplocalai-Dropbox-LRP48GBMiniWorking'))   # the coder's transcripts; the Dropbox moved to the external drive on 30 Sep, so newer sessions live under -Volumes-LRP-48GB-M4Pro-Dock-Dropbox-LRP48GBMiniWorking
+PROJ = os.path.expanduser(os.environ.get('PROJ_DIR', '~/.claude/projects/-Volumes-LRP-48GB-M4Pro-Dock-Dropbox-SoftwareDevelopment-Space-Syntax-App'))   # the coder's transcripts; the Dropbox moved to the external drive on 30 Sep, so newer sessions live under -Volumes-LRP-48GB-M4Pro-Dock-Dropbox-SoftwareDevelopment-Space-Syntax-App
 NEW = os.path.join(PROJ, os.environ['CODER_TRANSCRIPT'])
 STALL_S, DEADLINE, POLL = float(sys.argv[1]) * 60, time.time() + float(sys.argv[2]) * 3600, 20
 FORBID = re.compile(r"upload-ios\.sh|asc-upload|" + ("" if os.environ.get("ALLOW_ALTOOL") == "1" else "altool|") + r"xcrun notarytool .*--apple-id|gh release (create|upload|edit|delete)|"

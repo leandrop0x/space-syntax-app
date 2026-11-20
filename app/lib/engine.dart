@@ -28,7 +28,7 @@ List<String> _libCandidates() {
     // dev: repo checkout relative to the app bundle's cwd
     '../core/target/release/$name',
     '${Directory.current.path}/../core/target/release/$name',
-    '${Platform.environment['HOME'] ?? ''}/Dropbox/LRP48GBMiniWorking/space-syntax-app/core/target/release/$name',
+    '${Platform.environment['HOME'] ?? ''}/SpaceSyntaxApp/space-syntax-app/core/target/release/$name',
     name, // loader path
   ];
 }

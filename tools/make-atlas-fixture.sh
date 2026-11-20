@@ -10,7 +10,7 @@
 set -e
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
-CELLS=~/Dropbox/LRP48GBMiniWorking/ss-extracts/cells
+CELLS=~/SpaceSyntaxApp/ss-extracts/cells
 [ -d "$CELLS" ] || { echo "no cells at $CELLS"; exit 1; }
 
 if [ "$1" = "big" ]; then
@@ -23,7 +23,7 @@ mkdir -p "$DIR"
 LAT=14.42 LON=121.02 RADIUS=$R OUT="$DIR/extract.json" python3 - <<'PY'
 import gzip, json, math, os
 lat=float(os.environ['LAT']); lon=float(os.environ['LON']); r=float(os.environ['RADIUS'])
-base=os.path.expanduser('~/Dropbox/LRP48GBMiniWorking/ss-extracts/cells')
+base=os.path.expanduser('~/SpaceSyntaxApp/ss-extracts/cells')
 step=0.05
 dLat=r/110600.0; dLon=r/(111320.0*math.cos(math.radians(lat)))
 nodes={}; ways={}

@@ -6,7 +6,7 @@
 # With no arguments it lists the six newest transcripts in this project's session folder.
 # The owner's rule (8 Oct 2026): every window — architect and coders — hands off at 90%.
 import glob, json, os, sys
-PROJ = os.path.expanduser(os.environ.get('PROJ_DIR', '~/.claude/projects/-Volumes-LRP-48GB-M4Pro-Dock-Dropbox-LRP48GBMiniWorking'))
+PROJ = os.path.expanduser(os.environ.get('PROJ_DIR', '~/.claude/projects/-Volumes-LRP-48GB-M4Pro-Dock-Dropbox-SoftwareDevelopment-Space-Syntax-App'))
 LIMIT = int(os.environ.get('CTX_LIMIT', '1000000'))
 HANDOFF = float(os.environ.get('HANDOFF_PCT', '90'))
 

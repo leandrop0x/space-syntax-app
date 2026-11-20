@@ -3,7 +3,7 @@
 // inputs, never from anyone's app folder:
 //
 //   Intramuros    pin 14.5908, 120.9762 (the owner's study pin), the published
-//                 Manila cells in ~/Dropbox/LRP48GBMiniWorking/ss-extracts/cells
+//                 Manila cells in ~/SpaceSyntaxApp/ss-extracts/cells
 //                 — the app's own input for the Philippines — assembled by the
 //                 app's own region-cell code (regionCellsForBox,
 //                 cellsToExtractJson), then cut to the study's fetch box, the
@@ -46,7 +46,7 @@ import 'package:foreground/transfer.dart';
 import 'package:foreground/tutorial/samples.dart';
 
 final _home = Platform.environment['HOME'] ?? '';
-final _manilaCells = '$_home/Dropbox/LRP48GBMiniWorking/ss-extracts/cells';
+final _manilaCells = '$_home/SpaceSyntaxApp/ss-extracts/cells';
 final _barcelona = '$_home/dev/ssa-walkable-data/barcelona.json';
 final _out = Platform.environment['SAMPLES_OUT'];
 final _wholeTiles = Platform.environment['INTRAMUROS_WHOLE_TILES'] == '1';

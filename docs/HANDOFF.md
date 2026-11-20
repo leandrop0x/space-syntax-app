@@ -1,3 +1,5 @@
+> **WORKSPACE MOVED, 20 November 2026.** The workspace is now `Dropbox/SoftwareDevelopment/Space Syntax App` on the dock (this repo, `ss-extracts`, `ss-wiki`, `SpaceSyntaxApp Docs`, `SpaceSyntaxApp Play`, same layout). **Work from the no-space shortcut `~/SpaceSyntaxApp/space-syntax-app`**; `~/Dropbox/LRP48GBMiniWorking` is retired and every older path below means the new one. External worktrees (`~/dev/ssa-r45-audit`, `ssa-round46`, `ssa-walkable`) were repaired to this repo. Claude sessions opened at the new folder record transcripts under `~/.claude/projects/-Volumes-LRP-48GB-M4Pro-Dock-Dropbox-SoftwareDevelopment-Space-Syntax-App` (the watch tools' default `PROJ_DIR`). Verified rollback copy (outside Dropbox): `Working Projects/SpaceSyntaxApp-migration-rollback-2026-11-20` — deleting it needs the owner's yes. First build after the move: watch for space-in-path failures.
+>
 # HANDOFF — SpaceSyntaxApp session continuity document
 
 **Written 2026-08-21; current state section added 2026-08-23.**
