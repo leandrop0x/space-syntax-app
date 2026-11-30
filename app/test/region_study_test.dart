@@ -626,7 +626,10 @@ void main() {
             });
       }
 
-      setUp(() => store = {});
+      setUp(() {
+        store = {};
+        CloudSync.backend = ICloudBackend();
+      });
 
       test('a region study syncs under studyr:, carrying its box', () async {
         native(build41: true);

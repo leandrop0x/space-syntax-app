@@ -17,7 +17,7 @@ import '../export_share.dart';
 import '../share_anchor.dart';
 import '../pipeline.dart' show studyIdOf, StudyParams, prepareRouting;
 import '../study_store.dart'
-    show exportLabel, isRegionStudyId, readStudyMeta, walkableMaxRadiusM;
+    show exportLabel, fileSafe, isRegionStudyId, readStudyMeta, walkableMaxRadiusM;
 import '../frames.dart';
 import '../sheet.dart';
 import '../study_names.dart' show NamedLine, suggestStudyName;
@@ -315,6 +315,10 @@ class _ResultsScreenState extends State<ResultsScreen>
   /// The frame last jumped to; its clip, if any, dims outside it until
   /// another is chosen or it is tapped again.
   StudyFrame? activeFrame;
+
+  /// Live circular focus lens centred in the viewport while zooming & panning,
+  /// before freezing into [activeFrame].
+  bool circleFocus = false;
   late final AnimationController _flyCtl = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 420),
@@ -528,6 +532,7 @@ class _ResultsScreenState extends State<ResultsScreen>
   void _jumpTo(StudyFrame f) {
     setState(() {
       activeFrame = f;
+      circleFocus = false;
       if (const ['NACH', 'NAIN', 'CH', 'TD', 'NC'].contains(f.measure)) {
         measure = f.measure;
       }
@@ -542,6 +547,61 @@ class _ResultsScreenState extends State<ResultsScreen>
       end: _matrixFor(f),
     ).animate(CurvedAnimation(parent: _flyCtl, curve: Curves.easeInOutCubic));
     _flyCtl.forward(from: 0);
+  }
+
+  /// Ground radius (in metres) of the circle inscribed in the current viewport.
+  double _liveCircleRadiusM() {
+    if (_mapSize.width <= 0 || _mapSize.height <= 0) return 0;
+    final fit = _NetworkPainter.fitFor(res, _mapSize);
+    final z = _transform.value.getMaxScaleOnAxis();
+    if (fit.scale <= 0 || z <= 0) return 0;
+    final groundPerPx = _groundPerDisplay / (fit.scale * z);
+    return math.min(_mapSize.width, _mapSize.height) * groundPerPx / 2;
+  }
+
+  bool get _isZoomedIn => _transform.value.getMaxScaleOnAxis() > 1.08;
+
+  bool get _isAtActiveFrame {
+    final f = activeFrame;
+    if (f == null || _mapSize.width <= 0 || _mapSize.height <= 0) return false;
+    final target = _matrixFor(f);
+    final cur = _transform.value;
+    final zDiff = (cur.storage[0] - target.storage[0]).abs();
+    final dxDiff = (cur.storage[12] - target.storage[12]).abs();
+    final dyDiff = (cur.storage[13] - target.storage[13]).abs();
+    return zDiff < 0.02 * target.storage[0] && dxDiff < 6 && dyDiff < 6;
+  }
+
+  void _toggleCircleFocus() {
+    setState(() {
+      if (activeFrame?.clip == FrameClip.circle) {
+        activeFrame = null;
+        circleFocus = false;
+      } else {
+        circleFocus = !circleFocus;
+        if (circleFocus && activeFrame != null) {
+          activeFrame = null;
+        }
+      }
+    });
+  }
+
+  /// Freeze the current zoomed view with a circular focus so it stays anchored
+  /// on the map and can be exported directly as a multi-page Atlas PDF or picture.
+  void _freezeCurrentView() {
+    final suggested = _frameNameSuggestion();
+    final rM = _liveCircleRadiusM();
+    final rLabel = rM > 0 ? 'r = ${_distance(rM)}' : 'circle';
+    final base = suggested == 'Frame' ? 'Focus ($rLabel)' : '$suggested ($rLabel)';
+    final name = uniqueFrameName(base, frames);
+    final f = _viewAsFrame(name, FrameClip.circle);
+    setState(() {
+      frames = [...frames, f];
+      activeFrame = f;
+      circleFocus = false;
+    });
+    writeFrames(_studyDir, frames);
+    _snack('View frozen as "${f.name}" — ready for Atlas PDF export');
   }
 
   /// A name for the view: the most important named roads near its centre,
@@ -580,7 +640,7 @@ class _ResultsScreenState extends State<ResultsScreen>
     final ctl = TextEditingController(
       text: uniqueFrameName(_frameNameSuggestion(), frames),
     );
-    FrameClip? clip;
+    FrameClip? clip = circleFocus ? FrameClip.circle : null;
     final rmax = widget.studyM;
     final name = await showDialog<String>(
       context: context,
@@ -657,6 +717,7 @@ class _ResultsScreenState extends State<ResultsScreen>
     setState(() {
       frames = [...frames, f];
       activeFrame = f;
+      circleFocus = false;
     });
     writeFrames(_studyDir, frames);
   }
@@ -858,6 +919,77 @@ class _ResultsScreenState extends State<ResultsScreen>
       ),
     );
   }
+
+  Widget _circleFocusChip() {
+    final on = circleFocus || activeFrame?.clip == FrameClip.circle;
+    return Tooltip(
+      message: 'Keep a circular focus while zooming in',
+      child: GestureDetector(
+        key: const ValueKey('circle-focus-chip'),
+        onTap: _toggleCircleFocus,
+        child: Container(
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: on ? _text : _surface.withValues(alpha: 0.92),
+            border: Border.all(color: on ? _text : _border),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.adjust,
+                size: 15,
+                color: on ? _bg : _dim,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'Circle focus',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: on ? FontWeight.w600 : FontWeight.normal,
+                  color: on ? _bg : _dim,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _freezeViewChip() => Tooltip(
+    message: 'Freeze this circular view for Atlas PDF and picture export',
+    child: GestureDetector(
+      key: const ValueKey('freeze-view-chip'),
+      onTap: _freezeCurrentView,
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1E2936),
+          border: Border.all(color: const Color(0xFF6FD3E0)),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.lock_outline, size: 15, color: Color(0xFF6FD3E0)),
+            SizedBox(width: 6),
+            Text(
+              'Freeze view',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF6FD3E0),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _addFrameChip() => Tooltip(
     message: 'Save this view as a frame',
@@ -1537,6 +1669,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                     ? _tut!.guess
                     : null,
                 _tutOn && _tut!.card.screen.highInBoth ? _bothMask : null,
+                circleFocus && activeFrame?.clip == null,
               ),
             ),
           ),
@@ -1755,24 +1888,44 @@ class _ResultsScreenState extends State<ResultsScreen>
                   ),
                 ),
               ),
-              // frames, when the study has any; a new one is saved from Export
-              if (frames.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                SizedBox(
-                  height: 40,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    children: [
-                      for (final f in frames)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: _frameChip(f),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
+              // frames & live circle focus, when active or zoomed
+              ValueListenableBuilder<Matrix4>(
+                valueListenable: _transform,
+                builder: (context, _, _) {
+                  final canFreeze =
+                      (circleFocus || _isZoomedIn) && !_isAtActiveFrame;
+                  if (!circleFocus && !canFreeze && frames.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: SizedBox(
+                      height: 40,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        children: [
+                          if (circleFocus)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: _circleFocusChip(),
+                            ),
+                          if (canFreeze)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: _freezeViewChip(),
+                            ),
+                          for (final f in frames)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: _frameChip(f),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
             ],
           ),
         ),
@@ -1984,13 +2137,39 @@ class _ResultsScreenState extends State<ResultsScreen>
                             style: TextStyle(fontSize: 13, color: _dim),
                           ),
                           const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final f in frames) _frameChip(f),
-                              _addFrameChip(),
-                            ],
+                          ValueListenableBuilder<Matrix4>(
+                            valueListenable: _transform,
+                            builder: (context, _, _) {
+                              final canFreeze = (circleFocus || _isZoomedIn) &&
+                                  !_isAtActiveFrame;
+                              final liveR = _liveCircleRadiusM();
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: [
+                                      _circleFocusChip(),
+                                      if (canFreeze) _freezeViewChip(),
+                                      for (final f in frames) _frameChip(f),
+                                      _addFrameChip(),
+                                    ],
+                                  ),
+                                  if (circleFocus && liveR > 0) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Circle focus: r = ${_distance(liveR)} — zoom & pan, then Freeze view for PDF',
+                                      key: const ValueKey('circle-focus-note'),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFF9AD5FF),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              );
+                            },
                           ),
                           if (isRegion) ...[
                             const SizedBox(height: 6),
@@ -2000,7 +2179,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                               style: const TextStyle(fontSize: 11, color: _dim),
                             ),
                           ],
-                          if (activeFrame?.clip != null &&
+                          if ((circleFocus || activeFrame?.clip != null) &&
                               widget.studyM != null) ...[
                             const SizedBox(height: 6),
                             Text(
@@ -2103,6 +2282,14 @@ class _ResultsScreenState extends State<ResultsScreen>
                       showNames ? Icons.label : Icons.label_off,
                       () => setState(() => showNames = !showNames),
                       active: showNames,
+                    ),
+                    const SizedBox(width: 7),
+                    _circleButton(
+                      Icons.adjust,
+                      _toggleCircleFocus,
+                      onLongPress: _freezeCurrentView,
+                      active:
+                          circleFocus || activeFrame?.clip == FrameClip.circle,
                     ),
                     const SizedBox(width: 7),
                     _circleButton(
@@ -2238,7 +2425,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                 style: TextStyle(color: _text, fontSize: 15),
               ),
               subtitle: const Text(
-                'A4 landscape - choose the measures and radii to print',
+                'A4 landscape - full study, current circle focus, or a frozen view',
                 style: TextStyle(color: _dim, fontSize: 12),
               ),
               onTap: () {
@@ -2528,7 +2715,89 @@ class _ResultsScreenState extends State<ResultsScreen>
     }
   }
 
+  /// Count segments overlapping [f]'s A4 landscape map frame so the Atlas PDF
+  /// chooser shows an accurate segment count and file-size estimate when zoomed in.
+  int _countSegmentsInFrame(StudyFrame f) {
+    final k = _groundPerDisplay;
+    final c = res.mercLocal(f.lat, f.lon);
+    final dM = math.min(f.widthM, f.heightM);
+    var vw = (f.clip == FrameClip.circle ? dM : f.widthM) / k;
+    var vh = (f.clip == FrameClip.circle ? dM : f.heightM) / k;
+    const frameAspect = 746.0 / 500.0;
+    if (vw / vh < frameAspect) {
+      vw = vh * frameAspect;
+    } else {
+      vh = vw / frameAspect;
+    }
+    vw /= 0.96;
+    vh /= 0.96;
+    final x0 = c.dx - vw / 2, x1 = c.dx + vw / 2;
+    final y0 = c.dy - vh / 2, y1 = c.dy + vh / 2;
+    var count = 0;
+    for (final s in res.segments) {
+      if (s.pts.isEmpty) continue;
+      var minX = double.infinity, minY = double.infinity;
+      var maxX = -double.infinity, maxY = -double.infinity;
+      for (final p in s.pts) {
+        if (p.dx < minX) minX = p.dx;
+        if (p.dx > maxX) maxX = p.dx;
+        if (p.dy < minY) minY = p.dy;
+        if (p.dy > maxY) maxY = p.dy;
+      }
+      if (maxX >= x0 && minX <= x1 && maxY >= y0 && minY <= y1) count++;
+    }
+    return math.max(1, count);
+  }
+
   Future<void> _shareAtlas() async {
+    // Build the selectable views: full study, current live/zoomed circle view,
+    // and any frozen/saved frames.
+    final views = <AtlasViewOption>[
+      AtlasViewOption('full', 'Full study', null, res.segments.length),
+    ];
+    final liveR = _liveCircleRadiusM();
+    final rLabel = liveR > 0 ? 'r = ${_distance(liveR)}' : 'circle';
+    if ((circleFocus || _isZoomedIn) && !_isAtActiveFrame) {
+      final hereCircle = _viewAsFrame('Circle focus ($rLabel)', FrameClip.circle);
+      views.add(
+        AtlasViewOption(
+          'here_circle',
+          'Current circle ($rLabel)',
+          hereCircle,
+          _countSegmentsInFrame(hereCircle),
+        ),
+      );
+      if (!circleFocus) {
+        final hereRect = _viewAsFrame('Current view', null);
+        views.add(
+          AtlasViewOption(
+            'here_rect',
+            'Current view',
+            hereRect,
+            _countSegmentsInFrame(hereRect),
+          ),
+        );
+      }
+    }
+    for (final f in frames) {
+      final label = f.clip == FrameClip.circle ? 'Frozen: ${f.name}' : f.name;
+      views.add(
+        AtlasViewOption(
+          'frame:${f.name}',
+          label,
+          f,
+          _countSegmentsInFrame(f),
+        ),
+      );
+    }
+    final initialViewId = (activeFrame != null && _isAtActiveFrame)
+        ? 'frame:${activeFrame!.name}'
+        : (circleFocus || _isZoomedIn)
+        ? 'here_circle'
+        : activeFrame != null
+        ? 'frame:${activeFrame!.name}'
+        : 'full';
+
     // Ask before building. A metropolitan study printed at every measure and
     // radius is a PDF the builder cannot assemble - it holds the whole
     // document in memory - so the analyst sees the page count and the size
@@ -2538,11 +2807,17 @@ class _ResultsScreenState extends State<ResultsScreen>
       radii: res.radii,
       segments: res.segments.length,
       foregroundSetting: _foregroundSetting,
+      views: views.length > 1 ? views : const [],
+      initialViewId: views.length > 1 ? initialViewId : null,
     );
     if (choice == null || !mounted) return;
+    final chosenFrame = choice.frame;
     setState(() => _sharing = true);
     final docsPath = appDocs;
     final studyId = _studyId;
+    final fileSuffix = chosenFrame == null
+        ? ''
+        : '_${fileSafe(chosenFrame.name)}';
     try {
       final docs = docsPath;
       final id = studyId;
@@ -2550,7 +2825,7 @@ class _ResultsScreenState extends State<ResultsScreen>
       if (!File(payload).existsSync()) {
         throw Exception('No saved study data - run Normalisation first.');
       }
-      final out = '$docs/atlas_$id.pdf';
+      final out = '$docs/atlas_$id$fileSuffix.pdf';
       // the study's own name, and the projection it was measured in
       String? name;
       int? epsg;
@@ -2564,14 +2839,25 @@ class _ResultsScreenState extends State<ResultsScreen>
       // Fill the frame: top up any imagery the screen never fetched, so the
       // exported map is not part-covered. The atlas still works offline -
       // whatever cannot be fetched is simply drawn from what is cached.
-      final b = res.bounds;
-      // The atlas page is wider than most study areas, so covering only the
-      // bounds leaves white bands at the sides. Work out what the page will
-      // actually SHOW - the bounds grown to the map frame's aspect, plus the
-      // fit margin - and fetch that. The painter clips, so any excess is
-      // simply cropped (owner ruling 2026-08-22: fill the frame, then crop).
       const frameAspect = 746.0 / 500.0; // A4 landscape map area, points
-      var vw = b.width, vh = b.height;
+      double vw, vh, cx, cy, baseWidth;
+      if (chosenFrame == null) {
+        final b = res.bounds;
+        baseWidth = b.width;
+        vw = b.width;
+        vh = b.height;
+        cx = res.pinMx + b.center.dx;
+        cy = res.pinMy + b.center.dy;
+      } else {
+        final k = _groundPerDisplay;
+        final c = res.mercLocal(chosenFrame.lat, chosenFrame.lon);
+        final dM = math.min(chosenFrame.widthM, chosenFrame.heightM);
+        vw = (chosenFrame.clip == FrameClip.circle ? dM : chosenFrame.widthM) / k;
+        vh = (chosenFrame.clip == FrameClip.circle ? dM : chosenFrame.heightM) / k;
+        baseWidth = vw;
+        cx = res.pinMx + c.dx;
+        cy = res.pinMy + c.dy;
+      }
       if (vw / vh < frameAspect) {
         vw = vh * frameAspect;
       } else {
@@ -2579,10 +2865,8 @@ class _ResultsScreenState extends State<ResultsScreen>
       }
       vw /= 0.96; // the painter fits at 96%
       vh /= 0.96;
-      final cx = res.pinMx + b.center.dx;
-      final cy = res.pinMy + b.center.dy;
       // the atlas draws at this zoom; keep in step with atlas_pdf's chooser
-      final mPerPx = b.width / 1400.0;
+      final mPerPx = baseWidth / 1400.0;
       final zoom = (math.log(2 * merc.mercHalf / 256.0 / mPerPx) / math.ln2)
           .round()
           .clamp(3, esriWorldImagery.maxZoom);
@@ -2616,6 +2900,7 @@ class _ResultsScreenState extends State<ResultsScreen>
         foregroundSection: choice.foreground,
         foreground: _foregroundSetting,
         foregroundOnly: choice.foregroundOnly,
+        frame: chosenFrame,
         tilesDir: '$docs/tiles',
         // What is on screen is what prints. The slider is the preview: only the
         // eye can judge whether violet and indigo still separate from a
@@ -2625,8 +2910,8 @@ class _ResultsScreenState extends State<ResultsScreen>
       if (!mounted) return;
       await _deliver(
         out,
-        'atlas_${exportLabel(name ?? widget.studyName, id)}.pdf',
-        'Space syntax atlas $_title',
+        'atlas_${exportLabel(name ?? widget.studyName, id)}$fileSuffix.pdf',
+        'Space syntax atlas $_title${chosenFrame == null ? '' : ' - ${chosenFrame.name}'}',
         'application/pdf',
       );
     } catch (e) {
@@ -2634,7 +2919,7 @@ class _ResultsScreenState extends State<ResultsScreen>
         // The atlas is written before it is shared, so if only the share failed
         // the file is still there. Say where, rather than leaving the analyst
         // with an exception and nothing to show for the wait.
-        final built = File('$docsPath/atlas_$studyId.pdf').existsSync();
+        final built = File('$docsPath/atlas_$studyId$fileSuffix.pdf').existsSync();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             duration: const Duration(seconds: 8),
@@ -2643,9 +2928,9 @@ class _ResultsScreenState extends State<ResultsScreen>
                   ? (Platform.isIOS
                         ? 'Could not open the share sheet, but the atlas was built: '
                               'Files > On My iPhone/iPad > SpaceSyntaxApp > '
-                              'atlas_$studyId.pdf'
+                              'atlas_$studyId$fileSuffix.pdf'
                         : 'Could not save, but the atlas was built at '
-                              '$docsPath/atlas_$studyId.pdf')
+                              '$docsPath/atlas_$studyId$fileSuffix.pdf')
                   : '$e',
             ),
           ),
@@ -3510,6 +3795,9 @@ class _NetworkPainter extends CustomPainter {
   final bool plain;
   final int? guessIdx;
   final List<bool>? both;
+
+  /// Live circular focus lens centred in the viewport while zooming & panning.
+  final bool liveCircleFocus;
   // repaints on pinch (constant screen widths) and on tile arrival
   _NetworkPainter(
     this.res,
@@ -3528,6 +3816,7 @@ class _NetworkPainter extends CustomPainter {
     this.plain = false,
     this.guessIdx,
     this.both,
+    this.liveCircleFocus = false,
   ]) : super(repaint: Listenable.merge([transform, tiles]));
 
   Path _pathOf(SegmentResult s, _Fit fit) {
@@ -3559,6 +3848,20 @@ class _NetworkPainter extends CustomPainter {
           Rect.fromCircle(center: centre, radius: math.min(w, h) / 2),
         ),
     };
+  }
+
+  /// Live circle focus in scene space while the analyst is zooming & panning.
+  Path? _liveCirclePath(Size size) {
+    if (!liveCircleFocus || size.width <= 0 || size.height <= 0) return null;
+    final inv = Matrix4.inverted(transform.value);
+    final view = MatrixUtils.transformRect(inv, Offset.zero & size);
+    return Path()
+      ..addOval(
+        Rect.fromCircle(
+          center: view.center,
+          radius: math.min(view.width, view.height) / 2,
+        ),
+      );
   }
 
   /// The broken white circle at the study radius: everything inside was
@@ -3816,7 +4119,7 @@ class _NetworkPainter extends CustomPainter {
           ..style = PaintingStyle.stroke,
       );
     }
-    final clip = _clipPath(fit);
+    final clip = _clipPath(fit) ?? _liveCirclePath(size);
     if (clip == null) _paintStudyCircle(canvas, fit, z);
     if (selected != null) {
       final glow = Paint()
@@ -3986,6 +4289,7 @@ class _NetworkPainter extends CustomPainter {
       old.metricPts != metricPts ||
       old.highlight != highlight ||
       old.clipFrame != clipFrame ||
+      old.liveCircleFocus != liveCircleFocus ||
       old.plain != plain ||
       old.guessIdx != guessIdx ||
       old.both != both;

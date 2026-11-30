@@ -53,7 +53,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "flutter pub get failed" }
     flutter analyze --no-fatal-infos
     if ($LASTEXITCODE -ne 0) { throw "flutter analyze failed" }
-    flutter test
+    flutter test --concurrency=2
     if ($LASTEXITCODE -ne 0) { throw "flutter test failed" }
 
     Write-Host "== 5/5  Flutter Windows release build + portable bundle"

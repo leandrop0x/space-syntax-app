@@ -629,6 +629,7 @@ void main() {
       }
 
       test('never pushed, never rebuilt from the cloud, a held study never overwritten', () async {
+        CloudSync.backend = ICloudBackend();
         final docs = '${root.path}/sync';
         study(docs, 'sample_ciutat_vella_ped', {});
         study(docs, '.sample_intramuros_ped.tmp', {});

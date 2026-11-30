@@ -6,6 +6,7 @@ import 'atlas_pdf.dart'
         atlasEstimatedBytes,
         atlasForegroundOffWords,
         ForegroundSetting;
+import 'frames.dart';
 
 const _bg = Color(0xFF10141A);
 const _surface = Color(0xFF161B22);
@@ -13,6 +14,16 @@ const _border = Color(0xFF232A33);
 const _text = Color(0xFFEDF1F6);
 const _dim = Color(0xFF8B95A3);
 const _warn = Color(0xFFE0A33E);
+
+/// One selectable view/extent for the Atlas PDF: either the full study area
+/// ([frame] == null) or a frozen / zoomed view ([frame] != null).
+class AtlasViewOption {
+  final String id;
+  final String label;
+  final StudyFrame? frame;
+  final int segments;
+  const AtlasViewOption(this.id, this.label, this.frame, this.segments);
+}
 
 /// What the analyst wants in the atlas.
 class AtlasChoice {
@@ -23,8 +34,11 @@ class AtlasChoice {
   /// Only the foreground pages (with the cover and cleaning pages): no
   /// measure-by-radius maps. Implies [foreground].
   final bool foregroundOnly;
+
+  /// Null = full study area; non-null = frozen/zoomed view for every map page.
+  final StudyFrame? frame;
   const AtlasChoice(this.measures, this.radii, this.foreground,
-      {this.foregroundOnly = false});
+      {this.foregroundOnly = false, this.frame});
 }
 
 /// Above this the atlas stops being a document and becomes a problem.
@@ -84,9 +98,22 @@ Future<AtlasChoice?> chooseAtlas(
   // the results screen's Foreground filter, when it is on; null = filter off:
   // the atlas then has no foreground pages
   ForegroundSetting? foregroundSetting,
+  List<AtlasViewOption> views = const [],
+  String? initialViewId,
 }) {
   final fgSetting = foregroundSetting;
-  var choice = defaultAtlasChoice(radii, segments, withForeground: fgSetting != null);
+  var selectedViewId = initialViewId ?? (views.isEmpty ? null : views.first.id);
+  AtlasViewOption? currentView() {
+    if (views.isEmpty) return null;
+    for (final v in views) {
+      if (v.id == selectedViewId) return v;
+    }
+    return views.first;
+  }
+
+  final startSegments = currentView()?.segments ?? segments;
+  var choice =
+      defaultAtlasChoice(radii, startSegments, withForeground: fgSetting != null);
   var measures = List.of(choice.measures);
   var picked = List.of(choice.radii);
   var foreground = choice.foreground;
@@ -99,17 +126,20 @@ Future<AtlasChoice?> chooseAtlas(
     shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
     builder: (sheetCtx) => StatefulBuilder(builder: (sheetCtx, setSheet) {
+      final activeView = currentView();
+      final activeSegments = activeView?.segments ?? segments;
       final everyRadius = fgSetting?.everyRadius ?? false;
       final pages = atlasPageCount(measures.length, picked.length, foreground,
           foregroundOnly: foregroundOnly, everyRadius: everyRadius);
       final bytes = atlasEstimatedBytes(
-          segments, measures.length, picked.length, foreground,
+          activeSegments, measures.length, picked.length, foreground,
           foregroundOnly: foregroundOnly, everyRadius: everyRadius);
       final heavy = bytes > _budget * 2;
       final tooBig = bytes > _ceiling;
       final empty = (measures.isEmpty && !foregroundOnly) || picked.isEmpty;
 
-      Widget chip(String label, bool on, VoidCallback tap) => InkWell(
+      Widget chip(String label, bool on, VoidCallback tap, {Key? key}) => InkWell(
+            key: key,
             onTap: tap,
             borderRadius: BorderRadius.circular(6),
             child: Container(
@@ -128,7 +158,7 @@ Future<AtlasChoice?> chooseAtlas(
           );
 
       return SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Container(
@@ -146,9 +176,33 @@ Future<AtlasChoice?> chooseAtlas(
             const SizedBox(height: 4),
             Align(
               alignment: Alignment.centerLeft,
-              child: Text('One A4 map per measure per radius, over ${_thousands(segments)} segments',
+              child: Text(
+                  activeView?.frame == null
+                      ? 'One A4 map per measure per radius, over ${_thousands(activeSegments)} segments'
+                      : 'Framed on "${activeView!.frame!.name}" (${_thousands(activeSegments)} visible segments; values from full study)',
                   style: const TextStyle(color: _dim, fontSize: 12)),
             ),
+            if (views.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('VIEW',
+                      style: TextStyle(
+                          color: _dim, fontSize: 10, letterSpacing: 1.1))),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(spacing: 7, runSpacing: 7, children: [
+                  for (final v in views)
+                    chip(
+                      v.label,
+                      activeView?.id == v.id,
+                      () => setSheet(() => selectedViewId = v.id),
+                      key: ValueKey('atlas-view-${v.id}'),
+                    ),
+                ]),
+              ),
+            ],
             const SizedBox(height: 16),
             const Align(
                 alignment: Alignment.centerLeft,
@@ -262,8 +316,13 @@ Future<AtlasChoice?> chooseAtlas(
                     ? null
                     : () => Navigator.pop(
                         sheetCtx,
-                        AtlasChoice(List.of(measures), List.of(picked), foreground,
-                            foregroundOnly: foregroundOnly)),
+                        AtlasChoice(
+                          List.of(measures),
+                          List.of(picked),
+                          foreground,
+                          foregroundOnly: foregroundOnly,
+                          frame: activeView?.frame,
+                        )),
                 child: const Text('Build'),
               ),
             ]),

@@ -173,7 +173,7 @@ Future<UpdateInfo?> checkForUpdate(
   DateTime Function() now = DateTime.now,
   int? ownBuild,
 }) async {
-  if (!Platform.isMacOS) return null;
+  if (!Platform.isMacOS && ownBuild == null) return null;
   final state = _loadState(docsDir);
   final last = state.lastChecked;
   if (last != null &&

@@ -25,6 +25,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import 'mercator.dart' as merc;
 import 'atlas_data.dart';
+import 'frames.dart';
 
 /// The classic space syntax spectrum, lowest to highest: violet, indigo, blue,
 /// green, yellow, orange, red. Seven equal-count classes, which is how the
@@ -100,6 +101,61 @@ String atlasNainNote(String measure, {String nainFormula = '(NC+2)^1.2/TD'}) {
 String atlasMotorwayNote(bool motorwaysOut) => motorwaysOut
     ? 'Motorways, expressways and tollways left out of this network. '
     : '';
+
+/// Note printed on every map page when the atlas is framed to a frozen/zoomed view.
+String atlasFrameNote(StudyFrame? frame) {
+  if (frame == null) return '';
+  final extent = frame.clip == FrameClip.circle
+      ? 'circle focus r = ${_noteDistance(math.min(frame.widthM, frame.heightM) / 2)}'
+      : '${_noteDistance(frame.widthM)} x ${_noteDistance(frame.heightM)}';
+  return 'View "${frame.name}" ($extent around '
+      '${frame.lat.toStringAsFixed(5)}, ${frame.lon.toStringAsFixed(5)}); '
+      'values from the full study area. ';
+}
+
+String _frameCoverDescription(StudyFrame frame) {
+  final extent = frame.clip == FrameClip.circle
+      ? 'circle focus r = ${_noteDistance(math.min(frame.widthM, frame.heightM) / 2)}'
+      : '${_noteDistance(frame.widthM)} x ${_noteDistance(frame.heightM)}';
+  return '${frame.name} - $extent around '
+      '${frame.lat.toStringAsFixed(5)}, ${frame.lon.toStringAsFixed(5)}';
+}
+
+typedef _ViewBox = ({
+  double left,
+  double top,
+  double width,
+  double height,
+  double cx,
+  double cy,
+});
+
+_ViewBox _viewRect(AtlasData res, StudyFrame? frame) {
+  if (frame == null) {
+    final b = res.bounds;
+    return (
+      left: b.left,
+      top: b.top,
+      width: b.width,
+      height: b.height,
+      cx: b.center.dx,
+      cy: b.center.dy,
+    );
+  }
+  final k = math.cos(res.pinLat * math.pi / 180.0);
+  final c = res.mercLocal(frame.lat, frame.lon);
+  final dM = math.min(frame.widthM, frame.heightM);
+  final fw = (frame.clip == FrameClip.circle ? dM : frame.widthM) / k;
+  final fh = (frame.clip == FrameClip.circle ? dM : frame.heightM) / k;
+  return (
+    left: c.dx - fw / 2,
+    top: c.dy - fh / 2,
+    width: fw,
+    height: fh,
+    cx: c.dx,
+    cy: c.dy,
+  );
+}
 
 /// The cover's sentence about the faded streets, for either kind of study.
 /// A pin study's is the sentence the atlas has always printed.
@@ -193,6 +249,7 @@ Future<String> buildAtlasPdf({
   // foreground pages at all), and an atlas of the foreground pages alone
   ForegroundSetting? foreground,
   bool foregroundOnly = false,
+  StudyFrame? frame,
   // tests read the page text, which a compressed document hides
   bool compress = true,
   // tests only: build on this isolate, so what the PDF library prints can be
@@ -218,6 +275,7 @@ Future<String> buildAtlasPdf({
           foregroundSection: foregroundSection,
           foreground: foreground,
           foregroundOnly: foregroundOnly,
+          frame: frame,
           compress: compress,
         ) : Isolate.run(() => _buildSync(
           enginePayloadPath: enginePayloadPath,
@@ -238,6 +296,7 @@ Future<String> buildAtlasPdf({
           foregroundSection: foregroundSection,
           foreground: foreground,
           foregroundOnly: foregroundOnly,
+          frame: frame,
           compress: compress,
         ));
 
@@ -378,6 +437,7 @@ Future<String> _buildSync({
   bool foregroundSection = true,
   ForegroundSetting? foreground,
   bool foregroundOnly = false,
+  StudyFrame? frame,
   bool compress = true,
 }) async {
   final fg = foreground ?? _noForeground;
@@ -400,13 +460,15 @@ Future<String> _buildSync({
   // the pin is data (owner ruling 2026-08-22).
   final coords = '${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}';
   final subject = atlasSubject(studyName, lat, lon);
+  final pageSubject = frame == null ? subject : '$subject  -  ${frame.name}';
+  final frameNote = atlasFrameNote(frame);
 
   final attribution = atlasAttribution(now);
 
   // the site label that sits beside the pin on every map page
   final siteLabel =
       (studyName == null || studyName.isEmpty) ? 'Study pin' : studyName;
-  final tiles = _loadTiles(tilesDir, res, doc.document);
+  final tiles = _loadTiles(tilesDir, res, doc.document, frame: frame);
   // map furniture (north arrow, scale bar) draws raw text, so it needs a font
   // belonging to THIS document - one created from a throwaway PdfDocument
   // produces a malformed font reference that some readers reject.
@@ -488,6 +550,7 @@ Future<String> _buildSync({
             style: const pw.TextStyle(fontSize: 11, lineSpacing: 2)),
         pw.SizedBox(height: 16),
         _coverRow('Location', coords),
+        if (frame != null) _coverRow('Framed view', _frameCoverDescription(frame)),
         _coverRow(
             'Projection',
             epsg != null
@@ -536,7 +599,7 @@ Future<String> _buildSync({
             pw.Text(title,
                 style: pw.TextStyle(fontSize: 17, fontWeight: pw.FontWeight.bold)),
             pw.SizedBox(width: 10),
-            pw.Text(subject,
+            pw.Text(pageSubject,
                 style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700)),
           ]),
           pw.SizedBox(height: 5),
@@ -553,7 +616,8 @@ Future<String> _buildSync({
                         edits: raw ? const [] : edits,
                         marks: raw ? const [] : marks,
                         deadEnds: raw ? const [] : deadEnds,
-                        junctions: raw ? const [] : junctions),
+                        junctions: raw ? const [] : junctions,
+                        frame: frame),
                     child: pw.SizedBox.expand(),
                   ),
                 ),
@@ -617,7 +681,7 @@ Future<String> _buildSync({
                 pw.Text(atlasMapTitle(measure, radius),
                     style: pw.TextStyle(fontSize: 17, fontWeight: pw.FontWeight.bold)),
                 pw.SizedBox(width: 10),
-                pw.Text(subject,
+                pw.Text(pageSubject,
                     style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700)),
               ]),
               pw.SizedBox(height: 5),
@@ -634,7 +698,7 @@ Future<String> _buildSync({
                     pw.Positioned.fill(
                       child: pw.CustomPaint(
                         painter: (PdfGraphics g, PdfPoint size) => _paintMap(g, size, res, classes, tiles,
-                            font, siteLabel, satOpacity, studyM: studyM),
+                            font, siteLabel, satOpacity, studyM: studyM, frame: frame),
                         child: pw.SizedBox.expand(),
                       ),
                     ),
@@ -645,7 +709,7 @@ Future<String> _buildSync({
               ),
               pw.SizedBox(height: 4),
               _footer(
-                  '$sampledNote${atlasMapNoteFor(regionBandM: regionBandM)}'
+                  '$sampledNote$frameNote${atlasMapNoteFor(regionBandM: regionBandM)}'
                   '${atlasNainNote(measure, nainFormula: nainFormula)}'
                   '${atlasMotorwayNote(motorwaysOut)}$attribution',
                   myPage, totalPages),
@@ -714,7 +778,7 @@ Future<String> _buildSync({
               pw.Text(page.title,
                   style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
               pw.SizedBox(width: 10),
-              pw.Text(subject,
+              pw.Text(pageSubject,
                   style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700)),
             ]),
             pw.SizedBox(height: 5),
@@ -728,7 +792,7 @@ Future<String> _buildSync({
                       painter: (PdfGraphics g, PdfPoint size) => _paintMap(
                           g, size, res, classes, tiles, font, siteLabel,
                           satOpacity,
-                          studyM: studyM, survivors: page.survivors),
+                          studyM: studyM, survivors: page.survivors, frame: frame),
                       child: pw.SizedBox.expand(),
                     ),
                   ),
@@ -752,7 +816,7 @@ Future<String> _buildSync({
             ),
             pw.SizedBox(height: 4),
             _footer(
-                '$sampledNote'
+                '$sampledNote$frameNote'
                 'Streets at or above ${fg.pdfRule} keep their '
                 'spectrum colour; everything below recedes as context. '
                 '$attribution',
@@ -1105,9 +1169,10 @@ void _editPath(PdfGraphics g, String kind, double x, double y, double r,
 
 /// Pull the cached satellite tiles covering the study area. They are already
 /// on disk from viewing the study, so the atlas needs no network.
-List<_Tile> _loadTiles(String tilesDir, AtlasData res, PdfDocument doc) {
+List<_Tile> _loadTiles(String tilesDir, AtlasData res, PdfDocument doc,
+    {StudyFrame? frame}) {
   if (tilesDir.isEmpty || !Directory(tilesDir).existsSync()) return [];
-  final b = res.bounds;
+  final b = _viewRect(res, frame);
   if (b.width <= 0 || b.height <= 0) return [];
   // The atlas must work offline, so it uses whatever the tile cache already
   // holds from viewing the study. Start at the zoom that would look best in
@@ -1127,8 +1192,8 @@ List<_Tile> _loadTiles(String tilesDir, AtlasData res, PdfDocument doc) {
   }
   vw /= 0.96;
   vh /= 0.96;
-  final cx = res.pinMx + b.center.dx;
-  final cy = res.pinMy + b.center.dy;
+  final cx = res.pinMx + b.cx;
+  final cy = res.pinMy + b.cy;
   for (var zi = ideal; zi >= 8; zi--) {
     final t = 2 * merc.mercHalf / (1 << zi);
     final n = 1 << zi;
@@ -1136,6 +1201,7 @@ List<_Tile> _loadTiles(String tilesDir, AtlasData res, PdfDocument doc) {
     final tx1 = ((cx + vw / 2 + merc.mercHalf) / t).floor();
     final ty0 = ((merc.mercHalf - (cy + vh / 2)) / t).floor();
     final ty1 = ((merc.mercHalf - (cy - vh / 2)) / t).floor();
+    final expected = (tx1 - tx0 + 1) * (ty1 - ty0 + 1);
     final out = <_Tile>[];
     for (var tx = tx0; tx <= tx1; tx++) {
       for (var ty = ty0; ty <= ty1; ty++) {
@@ -1149,10 +1215,52 @@ List<_Tile> _loadTiles(String tilesDir, AtlasData res, PdfDocument doc) {
         if (out.length >= 400) return out; // sanity cap
       }
     }
-    // accept this level only if it genuinely covers the area
-    if (out.length >= 4) return out;
+    // accept this level only if it genuinely covers the area (including tight
+    // zoomed frames that sit inside 1-3 tiles at high zoom)
+    if (out.isNotEmpty && (out.length >= 4 || out.length >= expected)) {
+      return out;
+    }
   }
   return [];
+}
+
+/// Dim everything outside a frozen view's circle or rectangle on the PDF page,
+/// matching the on-screen and picture-export presentation.
+void _paintFrameClip(PdfGraphics g, PdfPoint size, AtlasData res,
+    StudyFrame? frame, double Function(double) px, double Function(double) py,
+    double scale) {
+  final clip = frame?.clip;
+  if (frame == null || clip == null) return;
+  final k = math.cos(res.pinLat * math.pi / 180.0);
+  final c = res.mercLocal(frame.lat, frame.lon);
+  final cx = px(c.dx), cy = py(c.dy);
+  final fw = (frame.widthM / k) * scale;
+  final fh = (frame.heightM / k) * scale;
+  final r = math.min(fw, fh) / 2;
+
+  g.saveContext();
+  g.setGraphicState(const PdfGraphicState(fillOpacity: 0.70));
+  g.setFillColor(_c(0xFF0C1015));
+  g.drawRect(-2, -2, size.x + 4, size.y + 4);
+  if (clip == FrameClip.circle) {
+    g.drawEllipse(cx, cy, r, r);
+  } else {
+    g.drawRect(cx - fw / 2, cy - fh / 2, fw, fh);
+  }
+  g.fillPath(evenOdd: true);
+  g.restoreContext();
+
+  g.saveContext();
+  g.setGraphicState(const PdfGraphicState(strokeOpacity: 0.60));
+  g.setStrokeColor(PdfColors.white);
+  g.setLineWidth(0.8);
+  if (clip == FrameClip.circle) {
+    g.drawEllipse(cx, cy, r, r);
+  } else {
+    g.drawRect(cx - fw / 2, cy - fh / 2, fw, fh);
+  }
+  g.strokePath();
+  g.restoreContext();
 }
 
 /// The before/after pages: the network as OpenStreetMap drew it, then the
@@ -1168,8 +1276,9 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
     List<Map<String, dynamic>> edits = const [],
     List<Map<String, dynamic>> marks = const [],
     List<Map<String, dynamic>> deadEnds = const [],
-    List<Map<String, dynamic>> junctions = const []}) {
-  final b = res.bounds;
+    List<Map<String, dynamic>> junctions = const [],
+    StudyFrame? frame}) {
+  final b = _viewRect(res, frame);
   if (b.width <= 0 || b.height <= 0) return;
   g.saveContext();
   g.drawRect(0, 0, size.x, size.y);
@@ -1197,6 +1306,7 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
       final y1 = py(t.myTop - res.pinMy);
       final x1 = px(t.mx0 + t.size - res.pinMx);
       final y0 = py(t.myTop - t.size - res.pinMy);
+      if (x1 < 0 || x0 > size.x || y1 < 0 || y0 > size.y) continue;
       g.drawImage(t.image, x0, y0, x1 - x0, y1 - y0);
     }
     g.restoreContext();
@@ -1209,14 +1319,26 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
     g.setLineWidth(0.5);
     for (final ln in rawLines) {
       if (ln.length < 2) continue;
-      var started = false;
+      var minX = double.infinity, minY = double.infinity;
+      var maxX = -double.infinity, maxY = -double.infinity;
+      final pts = <({double x, double y})>[];
       for (final c in ln) {
         final p = res.mercLocal(c[1], c[0]);
-        if (!started) {
-          g.moveTo(px(p.dx), py(p.dy));
-          started = true;
+        final x = px(p.dx), y = py(p.dy);
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        pts.add((x: x, y: y));
+      }
+      if (maxX < -4 || minX > size.x + 4 || maxY < -4 || minY > size.y + 4) {
+        continue;
+      }
+      for (var i = 0; i < pts.length; i++) {
+        if (i == 0) {
+          g.moveTo(pts[i].x, pts[i].y);
         } else {
-          g.lineTo(px(p.dx), py(p.dy));
+          g.lineTo(pts[i].x, pts[i].y);
         }
       }
       g.strokePath();
@@ -1226,6 +1348,7 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
     g.setLineWidth(0.35);
     for (var i = 0; i < res.segmentCount; i++) {
       if (res.inStudy[i] == 1) continue;
+      if (!_onPage(res, i, px, py, size)) continue;
       _poly(g, res, i, px, py);
       g.strokePath();
     }
@@ -1233,6 +1356,7 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
     g.setLineWidth(0.55);
     for (var i = 0; i < res.segmentCount; i++) {
       if (res.inStudy[i] == 0) continue;
+      if (!_onPage(res, i, px, py, size)) continue;
       _poly(g, res, i, px, py);
       g.strokePath();
     }
@@ -1242,36 +1366,47 @@ void _paintNetwork(PdfGraphics g, PdfPoint size, AtlasData res,
     // Order matters: the residue first and faintest, then what the rules did,
     // then what the analyst did by hand. A reader should be able to separate
     // "the software decided this" from "a person decided this" at a glance.
+    bool markerOnPage(double x, double y) =>
+        x >= -12 && x <= size.x + 12 && y >= -12 && y <= size.y + 12;
     for (final j in junctions) {
       final lat = (j['lat'] as num?)?.toDouble(), lon = (j['lon'] as num?)?.toDouble();
       if (lat == null || lon == null) continue;
       final p = res.mercLocal(lat, lon);
-      _editGlyph(g, 'junction', px(p.dx), py(p.dy), null, null, null, null,
+      final x = px(p.dx), y = py(p.dy);
+      if (!markerOnPage(x, y)) continue;
+      _editGlyph(g, 'junction', x, y, null, null, null, null,
           small: true);
     }
     for (final d in deadEnds) {
       final lat = (d['lat'] as num?)?.toDouble(), lon = (d['lon'] as num?)?.toDouble();
       if (lat == null || lon == null) continue;
       final p = res.mercLocal(lat, lon);
-      _editGlyph(g, 'dead_end', px(p.dx), py(p.dy), null, null, null, null,
+      final x = px(p.dx), y = py(p.dy);
+      if (!markerOnPage(x, y)) continue;
+      _editGlyph(g, 'dead_end', x, y, null, null, null, null,
           small: true);
     }
     for (final m in marks) {
       final lat = (m['lat'] as num?)?.toDouble(), lon = (m['lon'] as num?)?.toDouble();
       if (lat == null || lon == null) continue;
       final p = res.mercLocal(lat, lon);
-      _editGlyph(g, (m['kind'] ?? '').toString(), px(p.dx), py(p.dy),
+      final x = px(p.dx), y = py(p.dy);
+      if (!markerOnPage(x, y)) continue;
+      _editGlyph(g, (m['kind'] ?? '').toString(), x, y,
           null, null, null, null, small: true);
     }
     for (final e in edits) {
       final lat = (e['lat'] as num?)?.toDouble(), lon = (e['lon'] as num?)?.toDouble();
       if (lat == null || lon == null) continue;
       final p = res.mercLocal(lat, lon);
-      _editGlyph(g, (e['kind'] ?? '').toString(), px(p.dx), py(p.dy),
+      final x = px(p.dx), y = py(p.dy);
+      if (!markerOnPage(x, y)) continue;
+      _editGlyph(g, (e['kind'] ?? '').toString(), x, y,
           e, res, px, py);
     }
   }
 
+  _paintFrameClip(g, size, res, frame, px, py, scale);
   _sitePin(g, px(0), py(0));
   _northArrow(g, size, font);
   _scaleBar(g, size, atlasPointsPerGroundMetre(scale, res.pinLat), font);
@@ -1297,8 +1432,8 @@ int atlasDimmedHex(int hex) {
 void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
     Uint8List classes, List<_Tile> tiles, PdfFont font, String siteLabel,
     double satOpacity,
-    {double? studyM, Uint8List? survivors}) {
-  final b = res.bounds;
+    {double? studyM, Uint8List? survivors, StudyFrame? frame}) {
+  final b = _viewRect(res, frame);
   if (b.width <= 0 || b.height <= 0) return;
   g.saveContext();
   g.drawRect(0, 0, size.x, size.y);
@@ -1332,6 +1467,7 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
       final y1 = py(t.myTop - res.pinMy);
       final x1 = px(t.mx0 + t.size - res.pinMx);
       final y0 = py(t.myTop - t.size - res.pinMy);
+      if (x1 < 0 || x0 > size.x || y1 < 0 || y0 > size.y) continue;
       g.drawImage(t.image, x0, y0, x1 - x0, y1 - y0);
     }
     g.restoreContext();
@@ -1407,6 +1543,8 @@ void _paintMap(PdfGraphics g, PdfPoint size, AtlasData res,
       }
     }
   }
+
+  _paintFrameClip(g, size, res, frame, px, py, scale);
 
   // The broken white circle at the study radius: inside it every value has
   // its full context; outside, edge effects grow toward the map edge.
@@ -1498,7 +1636,7 @@ double atlasPointsPerGroundMetre(double pointsPerDisplayMetre, double lat) =>
 /// A bar in round numbers, sized from this page's own points per ground
 /// metre.
 void _scaleBar(PdfGraphics g, PdfPoint size, double scale, PdfFont font) {
-  const candidates = [100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0];
+  const candidates = [20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0];
   var metres = candidates.first;
   for (final c in candidates) {
     if (c * scale <= size.x * 0.22) metres = c;

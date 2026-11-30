@@ -253,8 +253,11 @@ void _paintMap(ui.Canvas canvas, Rect m, SheetSpec spec, AtlasData d,
   // The frame's extent, fitted whole into the map: nothing the analyst
   // framed is cropped, and the longer side of the page shows a little more.
   final k = math.cos(d.pinLat * math.pi / 180.0); // ground per display metre
-  final fw = f.widthM / k, fh = f.heightM / k; // display metres
-  final scale = math.min(m.width / fw, m.height / fh); // points per display metre
+  final dM = math.min(f.widthM, f.heightM);
+  final fw = (f.clip == FrameClip.circle ? dM : f.widthM) / k;
+  final fh = (f.clip == FrameClip.circle ? dM : f.heightM) / k;
+  final scale = (f.clip == FrameClip.circle ? 0.96 : 1.0) *
+      math.min(m.width / fw, m.height / fh); // points per display metre
   final c = d.mercLocal(f.lat, f.lon);
   final cx = m.center.dx, cy = m.center.dy;
   double px(double x) => cx + (x - c.dx) * scale;
@@ -459,7 +462,7 @@ void _northArrow(ui.Canvas canvas, Rect m) {
 
 /// Bottom left, round numbers, alternating halves — sized in GROUND metres.
 void _scaleBar(ui.Canvas canvas, Rect m, double pointsPerGroundMetre) {
-  const candidates = [100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0];
+  const candidates = [20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0];
   var metres = candidates.first;
   for (final c in candidates) {
     if (c * pointsPerGroundMetre <= m.width * 0.22) metres = c;
@@ -557,8 +560,11 @@ Future<List<SheetTile>> loadSheetTiles(
   final k = math.cos(d.pinLat * math.pi / 180.0);
   // the whole map rectangle, not just the frame: the page's aspect shows more
   final lay = _layout(spec, d.choiceSampled);
-  final fw = f.widthM / k, fh = f.heightM / k;
-  final scale = math.min(lay.map.width / fw, lay.map.height / fh);
+  final dM = math.min(f.widthM, f.heightM);
+  final fw = (f.clip == FrameClip.circle ? dM : f.widthM) / k;
+  final fh = (f.clip == FrameClip.circle ? dM : f.heightM) / k;
+  final scale = (f.clip == FrameClip.circle ? 0.96 : 1.0) *
+      math.min(lay.map.width / fw, lay.map.height / fh);
   final visW = lay.map.width / scale, visH = lay.map.height / scale;
   final c = d.mercLocal(f.lat, f.lon);
   final cx = d.pinMx + c.dx, cy = d.pinMy + c.dy;

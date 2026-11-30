@@ -17,6 +17,7 @@ void main() {
 
   setUp(() {
     store = {};
+    CloudSync.backend = ICloudBackend();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
       switch (call.method) {
