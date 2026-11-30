@@ -266,7 +266,9 @@ class NearbySender {
     final from = req.connectionInfo?.remoteAddress;
     final ok = from != null && _sourceOk(from);
     if (!ok || req.method != 'GET' || req.uri.path != '/$token' || _active) {
-      refused.add('${from?.address} ${req.method} ${req.uri.path}');
+      if (refused.length < 64) {
+        refused.add('${from?.address} ${req.method} ${req.uri.path}');
+      }
       debugPrint('nearby: refused ${from?.address} ${req.method} ${req.uri.path}');
       req.response.statusCode = HttpStatus.notFound;
       await req.response.close();
@@ -278,6 +280,7 @@ class NearbySender {
     try {
       req.response.statusCode = HttpStatus.ok;
       req.response.headers.contentType = ContentType('application', 'zip');
+      req.response.headers.set('x-ss-sha256', sha256);
       req.response.contentLength = size;
       var sent = 0;
       await req.response.addStream(file.openRead().map((c) {
@@ -383,17 +386,29 @@ Future<File> receiveNearby(
           'The other device did not accept that code. It may have stopped, '
           'finished, or timed out - start the send again.');
     }
+    const maxNearbyBytes = 2 * 1024 * 1024 * 1024;
     final total = res.contentLength >= 0 ? res.contentLength : offer.size;
     if (offer.size != null && total != offer.size) {
       await res.drain<void>();
       throw const NearbyException(
           'The size did not match what the code promised, so nothing was kept.');
     }
+    if (total != null && total > maxNearbyBytes) {
+      await res.drain<void>();
+      throw const NearbyException(
+          'That file exceeds the 2 GB transfer safety limit.');
+    }
+    final headerSha = res.headers.value('x-ss-sha256');
+    final expectedSha = offer.sha256 ??
+        (headerSha != null && RegExp(r'^[0-9a-f]{64}$').hasMatch(headerSha)
+            ? headerSha
+            : null);
     sink = out.openWrite();
     var got = 0;
     // listen by hand so Cancel can end a stalled transfer, not just a moving one
     final finished = Completer<void>();
     var idled = false;
+    var overLimit = false;
     StreamSubscription<List<int>>? sub;
     // No bytes for [idleTimeout] (counted from the headers, reset on every
     // chunk) means the sender has gone silent: stop waiting.
@@ -408,8 +423,14 @@ Future<File> receiveNearby(
 
     sub = res.listen((chunk) {
       armIdle();
-      sink!.add(chunk);
       got += chunk.length;
+      if (got > maxNearbyBytes || (total != null && got > total)) {
+        overLimit = true;
+        sub?.cancel();
+        if (!finished.isCompleted) finished.complete();
+        return;
+      }
+      sink!.add(chunk);
       onProgress?.call(got, total);
     }, onDone: () {
       if (!finished.isCompleted) finished.complete();
@@ -430,6 +451,11 @@ Future<File> receiveNearby(
       wipe();
       throw const NearbyException('Cancelled.');
     }
+    if (overLimit) {
+      wipe();
+      throw const NearbyException(
+          'The other device sent more bytes than promised, so nothing was kept.');
+    }
     if (idled) {
       wipe();
       throw const NearbyException(
@@ -440,7 +466,7 @@ Future<File> receiveNearby(
       throw const NearbyException(
           'The transfer was cut short, so nothing was kept. Try again.');
     }
-    if (offer.sha256 != null && await sha256Of(out) != offer.sha256) {
+    if (expectedSha != null && await sha256Of(out) != expectedSha) {
       wipe();
       throw const NearbyException(
           'The file arrived damaged (its fingerprint did not match), so it was '

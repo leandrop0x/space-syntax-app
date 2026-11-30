@@ -165,6 +165,33 @@ pub fn assemble_relations(
     (synthetic, log, unchainable)
 }
 
+/// Assemble closed `inner` hole rings (courtyards, monuments, canal islands
+/// inside a multipolygon plaza) from candidate square relations. Each outer
+/// square adopts the inner rings that lie inside its own boundary.
+pub fn assemble_inner_rings(
+    relations: &[RawRelation],
+    way_nodes: &HashMap<i64, Vec<i64>>,
+) -> Vec<Vec<i64>> {
+    let mut holes = Vec::new();
+    for rel in relations {
+        if !is_square_relation(rel) {
+            continue;
+        }
+        let inner_members: Vec<&Vec<i64>> = rel
+            .members
+            .iter()
+            .filter(|m| m.type_ == "way" && m.role == "inner")
+            .filter_map(|m| way_nodes.get(&m.ref_))
+            .collect();
+        if inner_members.is_empty() {
+            continue;
+        }
+        let (rings, _leftover) = chain_rings(&inner_members);
+        holes.extend(rings);
+    }
+    holes
+}
+
 /// Chain a relation's outer-member node-id lists into as many closed rings
 /// as they form, reversing a piece whenever that is what its neighbour
 /// needs to close (OSM stores no direction convention for these). Greedy:
@@ -218,6 +245,7 @@ fn chain_rings(members: &[&Vec<i64>]) -> (Vec<Vec<i64>>, usize) {
 pub struct AreaWay {
     pub id: i64,
     pub ring: Vec<i64>,
+    pub inners: Vec<Vec<i64>>,
     /// The way's (or, for a relation ring, the relation's own) `name` tag —
     /// carried through only for step 2b #5's census, so a human can look a
     /// square up on a map afterward. Never read by `process_squares` itself.
@@ -295,6 +323,7 @@ pub struct SquareOutcome {
     pub name: Option<String>,
     pub area_m2: f64,
     pub ring: Vec<Pt>,
+    pub inners: Vec<Vec<Pt>>,
     pub category: SquareCategory,
 }
 
@@ -431,6 +460,7 @@ pub fn process_squares(
         name: &'a Option<String>,
         ring_ids: &'a [i64],
         ring_pts: Vec<Pt>,
+        inners: Vec<Vec<Pt>>,
         bbox: (f64, f64, f64, f64),
     }
     let squares: Vec<Square> = areas
@@ -440,6 +470,18 @@ pub fn process_squares(
             if ring_pts.len() < 4 {
                 return None;
             }
+            let inners: Vec<Vec<Pt>> = a
+                .inners
+                .iter()
+                .filter_map(|h| {
+                    let pts: Vec<Pt> = h.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+                    if pts.len() >= 4 && point_in_polygon(pts[0], &ring_pts) {
+                        Some(pts)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
             let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
             for p in &ring_pts {
                 x0 = x0.min(p.x);
@@ -447,7 +489,14 @@ pub fn process_squares(
                 x1 = x1.max(p.x);
                 y1 = y1.max(p.y);
             }
-            Some(Square { id: a.id, name: &a.name, ring_ids: &a.ring, ring_pts, bbox: (x0, y0, x1, y1) })
+            Some(Square {
+                id: a.id,
+                name: &a.name,
+                ring_ids: &a.ring,
+                ring_pts,
+                inners,
+                bbox: (x0, y0, x1, y1),
+            })
         })
         .collect();
 
@@ -476,13 +525,15 @@ pub fn process_squares(
                 Some(Entry { ring_idx: idx, vert: vi, pt: sq.ring_pts[idx] })
             })
             .collect();
-        let interior_verts = interior_line_vertices(net, &grid, &sq.ring_pts, sq.bbox);
-        let area = shoelace_area(&sq.ring_pts);
+        let interior_verts = interior_line_vertices(net, &grid, &sq.ring_pts, &sq.inners, sq.bbox);
+        let hole_area: f64 = sq.inners.iter().map(|h| shoelace_area(h)).sum();
+        let area = (shoelace_area(&sq.ring_pts) - hole_area).max(0.0);
         let outcome = |category: SquareCategory| SquareOutcome {
             id: sq.id,
             name: sq.name.clone(),
             area_m2: area,
             ring: sq.ring_pts.clone(),
+            inners: sq.inners.clone(),
             category,
         };
 
@@ -504,18 +555,12 @@ pub fn process_squares(
                 continue;
             }
             let kept = kept_edges_near(net, &grid, sq.bbox, 200.0);
-            match open_void_square(net, &sq.ring_pts, sq.id, &kept, orphan_verts) {
+            match open_void_square(net, &sq.ring_pts, &sq.inners, sq.id, &kept, orphan_verts) {
                 Some(open) => {
                     match open.mode {
                         "star" => result.opened_star += 1,
                         _ => result.opened_spine += 1,
                     }
-                    // NOT logged `square_opened` here — drawing a spoke is
-                    // not the same as it surviving welding and the 500 m
-                    // piece rule (step 2d #1). `run_study_on`'s own outcome
-                    // pass logs `square_opened` (confirmed) or
-                    // `square_open_failed`, from this same category, once
-                    // the final segments exist.
                     result.outcomes.push(outcome(SquareCategory::S4Attempted {
                         mode: open.mode,
                         spokes: open.spokes,
@@ -530,6 +575,10 @@ pub fn process_squares(
         }
         result.outcomes.push(outcome(SquareCategory::HasEntrance));
 
+        // Reuse a single shared hub vertex when multiple unserved entrance
+        // groups join to the square's interior point (star to centroid /
+        // scanline midpoint) so all spokes meet at one genuine junction.
+        let mut shared_hub: Option<(usize, Pt, &'static str)> = None;
         for group in group_entries(net, &entries, &sq.ring_pts) {
             let served = group.iter().any(|e| interior_verts.contains(&e.vert));
             if served {
@@ -537,7 +586,7 @@ pub fn process_squares(
             }
             // representative: whichever group member ends up nearest the
             // chosen target, decided inside try_join
-            match try_join(net, node_pos, &group, &interior_verts, &sq.ring_pts) {
+            match try_join(net, node_pos, &group, &interior_verts, &sq.ring_pts, &sq.inners, &mut shared_hub) {
                 Some((rep, target_vert, target_pt, detail)) => {
                     let spoke_id = square_spoke_id(sq.id);
                     let len = rep.pt.dist(&target_pt);
@@ -838,18 +887,19 @@ fn s4_edge(a: usize, b: usize, pa: Pt, pb: Pt, spoke_id: i64) -> crate::graph::E
 fn open_void_square(
     net: &mut Net,
     ring: &[Pt],
+    inners: &[Vec<Pt>],
     area_id: i64,
     kept_edges: &[KeptEdge],
     orphan_verts: &mut HashSet<usize>,
 ) -> Option<S4Open> {
     if ring_compactness(ring) > S4_MAX_COMPACTNESS_FOR_STAR {
-        if let Some(open) = try_open_spine(net, ring, area_id, kept_edges, orphan_verts) {
+        if let Some(open) = try_open_spine(net, ring, inners, area_id, kept_edges, orphan_verts) {
             return Some(open);
         }
         // the spine left the ring somewhere along its own axis (a curved
         // or bent long square) — treated as compact, per the brief.
     }
-    try_open_star(net, ring, area_id, kept_edges, orphan_verts)
+    try_open_star(net, ring, inners, area_id, kept_edges, orphan_verts)
 }
 
 /// S4 star: from the interior point, at most one spoke per 45-degree
@@ -860,11 +910,12 @@ fn open_void_square(
 fn try_open_star(
     net: &mut Net,
     ring: &[Pt],
+    inners: &[Vec<Pt>],
     area_id: i64,
     kept_edges: &[KeptEdge],
     orphan_verts: &mut HashSet<usize>,
 ) -> Option<S4Open> {
-    let (ip, _mode) = interior_point(ring);
+    let (ip, _mode) = interior_point(ring, inners);
     let samples = resample_ring(ring, S4_SAMPLE_STEP_M);
     let sector_width = 360.0 / S4_SECTORS as f64;
     let mut best: Vec<Option<(f64, Pt)>> = vec![None; S4_SECTORS];
@@ -879,16 +930,9 @@ fn try_open_star(
             best[sector] = Some((d, p));
         }
     }
-    // Near a corner, adjacent sectors' own best candidates can land only a
-    // metre or two apart (bearing sweeps fast where the ring is close to
-    // the interior point) — close enough that R5.2 would weld two of our
-    // OWN spoke tips to each other instead of each separately reaching its
-    // own nearby street. Keep the better (nearer-to-a-kept-line) candidate
-    // first and drop any other within the orphan weld's own radius of it,
-    // so no two of this square's tips can ever compete for the same weld.
     let mut candidates: Vec<(f64, Pt)> = best.into_iter().flatten().collect();
-    candidates.retain(|&(_, p)| spoke_stays_inside(ip, p, ring));
-    candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    candidates.retain(|&(_, p)| spoke_stays_inside(ip, p, ring, inners));
+    candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut targets: Vec<Pt> = Vec::new();
     for (_, p) in candidates {
         if targets.iter().all(|t: &Pt| t.dist(&p) >= S4_MIN_SPOKE_SEPARATION_M) {
@@ -919,6 +963,7 @@ fn try_open_star(
 fn try_open_spine(
     net: &mut Net,
     ring: &[Pt],
+    inners: &[Vec<Pt>],
     area_id: i64,
     kept_edges: &[KeptEdge],
     orphan_verts: &mut HashSet<usize>,
@@ -953,7 +998,7 @@ fn try_open_spine(
     let e1 = at(tmin + S4_SPINE_END_INSET_M);
     let e2 = at(tmax - S4_SPINE_END_INSET_M);
     let spine_samples = resample_line(e1, e2, S4_SAMPLE_STEP_M);
-    if !spine_samples.iter().all(|&p| point_in_polygon(p, ring)) {
+    if !spine_samples.iter().all(|&p| in_walkable_surface(p, ring, inners)) {
         return None;
     }
 
@@ -962,17 +1007,13 @@ fn try_open_spine(
     let e2_vi = push_vert(net, e2);
     net.edges.push(s4_edge(e1_vi, e2_vi, e1, e2, spoke_id));
     let mut count = 1usize;
-    // Same clustering risk as the star: keep every ring-touching tip this
-    // square creates at least a weld-radius apart from every other one of
-    // its own, so R5.2 never welds two of them to each other instead of
-    // each separately reaching its own nearby street.
     let mut ring_tips: Vec<Pt> = Vec::new();
 
     for (end_vi, end_pt, out_dir) in
         [(e1_vi, e1, Pt { x: -dir.x, y: -dir.y }), (e2_vi, e2, dir)]
     {
         if let Some(ring_pt) = ray_ring_intersection(end_pt, out_dir, ring) {
-            if spoke_stays_inside(end_pt, ring_pt, ring) {
+            if spoke_stays_inside(end_pt, ring_pt, ring, inners) {
                 let rvi = push_vert(net, ring_pt);
                 net.edges.push(s4_edge(end_vi, rvi, end_pt, ring_pt, spoke_id));
                 orphan_verts.insert(rvi);
@@ -1007,7 +1048,7 @@ fn try_open_spine(
         if ring_tips.iter().any(|t| t.dist(&ring_pt) < S4_MIN_SPOKE_SEPARATION_M) {
             continue;
         }
-        if spoke_stays_inside(sp, ring_pt, ring) {
+        if spoke_stays_inside(sp, ring_pt, ring, inners) {
             let sp_vi = push_vert(net, sp);
             let rp_vi = push_vert(net, ring_pt);
             net.edges.push(s4_edge(sp_vi, rp_vi, sp, ring_pt, spoke_id));
@@ -1194,13 +1235,22 @@ fn square_spoke_id(area_id: i64) -> i64 {
     }
 }
 
+fn in_walkable_surface(p: Pt, ring: &[Pt], inners: &[Vec<Pt>]) -> bool {
+    point_in_polygon(p, ring) && !inners.iter().any(|h| point_in_polygon(p, h))
+}
+
+fn strictly_in_walkable_surface(p: Pt, ring: &[Pt], inners: &[Vec<Pt>], min_dist_m: f64) -> bool {
+    strictly_inside(p, ring, min_dist_m)
+        && inners.iter().all(|h| !point_in_polygon(p, h) && dist_to_ring(p, h) >= min_dist_m)
+}
+
 /// Change C: vertices belonging to an edge with at least one segment
-/// midpoint strictly inside the ring (>= 0.5 m from it). A bbox pre-filter
-/// keeps this affordable on a large network with few, small squares.
+/// midpoint strictly inside the walkable square (>= 0.5 m from walls/holes).
 fn interior_line_vertices(
     net: &Net,
     grid: &EdgeGrid,
     ring: &[Pt],
+    inners: &[Vec<Pt>],
     bbox: (f64, f64, f64, f64),
 ) -> HashSet<usize> {
     let mut out = HashSet::new();
@@ -1219,7 +1269,7 @@ fn interior_line_vertices(
         }
         let is_interior = e.poly.windows(2).any(|w| {
             let mid = Pt { x: (w[0].x + w[1].x) / 2.0, y: (w[0].y + w[1].y) / 2.0 };
-            strictly_inside(mid, ring, INTERIOR_BUFFER_M)
+            strictly_in_walkable_surface(mid, ring, inners, INTERIOR_BUFFER_M)
         });
         if is_interior {
             out.insert(e.a);
@@ -1276,6 +1326,8 @@ fn try_join<'a>(
     group: &[&'a Entry],
     interior_verts: &HashSet<usize>,
     ring: &[Pt],
+    inners: &[Vec<Pt>],
+    shared_hub: &mut Option<(usize, Pt, &'static str)>,
 ) -> Option<(&'a Entry, usize, Pt, &'static str)> {
     if !interior_verts.is_empty() {
         // candidates: (vertex, point), sorted by distance to the group's
@@ -1287,56 +1339,120 @@ fn try_join<'a>(
                 let (rep, d) = group
                     .iter()
                     .map(|e| (*e, e.pt.dist(&p)))
-                    .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())?;
+                    .min_by(|a, b| a.1.total_cmp(&b.1))?;
                 Some((vi, p, d, rep))
             })
             .collect();
-        candidates.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap().then(a.0.cmp(&b.0)));
+        candidates.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
         for (vi, p, _d, rep) in candidates.into_iter().take(MAX_SPOKE_RETRIES) {
-            if spoke_stays_inside(rep.pt, p, ring) {
+            if spoke_stays_inside(rep.pt, p, ring, inners) {
                 return Some((rep, vi, p, "star to interior node"));
             }
         }
         return None;
     }
-    // no interior line: single target, the interior point (E)
-    let (target, mode) = interior_point(ring);
+    // no interior line: single shared hub target at the interior point (E)
+    let (target, mode) = match *shared_hub {
+        Some((_, pt, m)) => (pt, m),
+        None => interior_point(ring, inners),
+    };
     let rep = group
         .iter()
-        .min_by(|a, b| a.pt.dist(&target).partial_cmp(&b.pt.dist(&target)).unwrap())
+        .min_by(|a, b| a.pt.dist(&target).total_cmp(&b.pt.dist(&target)))
         .copied()?;
-    if !spoke_stays_inside(rep.pt, target, ring) {
+    if !spoke_stays_inside(rep.pt, target, ring, inners) {
         return None;
     }
-    // the interior point is not an existing OSM node - allocate a new vertex
-    let vi = net.verts.len();
-    net.verts.push(target);
-    net.adj.push(Vec::new());
+    let vi = match *shared_hub {
+        Some((existing_vi, _, _)) => existing_vi,
+        None => {
+            let new_vi = net.verts.len();
+            net.verts.push(target);
+            net.adj.push(Vec::new());
+            *shared_hub = Some((new_vi, target, mode));
+            new_vi
+        }
+    };
     let _ = node_pos; // kept in the signature for symmetry/future use
     Some((rep, vi, target, mode))
 }
 
 /// Change D: quarter-point sampling — a straight spoke that leaves the
-/// square (a concave notch between the group and the target) fails here.
-fn spoke_stays_inside(a: Pt, b: Pt, ring: &[Pt]) -> bool {
+/// square (a concave notch or inner courtyard hole between the group and
+/// the target) fails here.
+fn spoke_stays_inside(a: Pt, b: Pt, ring: &[Pt], inners: &[Vec<Pt>]) -> bool {
     for f in [0.25, 0.5, 0.75] {
         let p = Pt { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
-        if !point_in_polygon(p, ring) {
+        if !in_walkable_surface(p, ring, inners) {
             return false;
         }
     }
     true
 }
 
+fn scanline_interior_with_holes(ring: &[Pt], inners: &[Vec<Pt>]) -> Option<Pt> {
+    if inners.is_empty() {
+        return scanline_interior_point(ring);
+    }
+    let n = ring.len();
+    if n < 3 {
+        return None;
+    }
+    let (mut y0, mut y1) = (f64::MAX, f64::MIN);
+    for p in ring {
+        y0 = y0.min(p.y);
+        y1 = y1.max(p.y);
+    }
+    for frac in [0.5, 0.25, 0.75, 0.35, 0.65] {
+        let y = y0 + (y1 - y0) * frac;
+        let mut xs: Vec<f64> = Vec::new();
+        for poly in std::iter::once(ring).chain(inners.iter().map(|v| v.as_slice())) {
+            let m = poly.len();
+            if m < 3 {
+                continue;
+            }
+            let mut j = m - 1;
+            for i in 0..m {
+                let (a, b) = (poly[j], poly[i]);
+                if (a.y <= y && b.y > y) || (b.y <= y && a.y > y) {
+                    let t = (y - a.y) / (b.y - a.y);
+                    xs.push(a.x + t * (b.x - a.x));
+                }
+                j = i;
+            }
+        }
+        if xs.len() < 2 {
+            continue;
+        }
+        xs.sort_by(|a, b| a.total_cmp(b));
+        let mut best: Option<(f64, f64)> = None;
+        let mut k = 0;
+        while k + 1 < xs.len() {
+            let (x0, x1) = (xs[k], xs[k + 1]);
+            if best.map(|(bx0, bx1)| x1 - x0 > bx1 - bx0).unwrap_or(true) {
+                best = Some((x0, x1));
+            }
+            k += 2;
+        }
+        if let Some((x0, x1)) = best {
+            let cand = Pt { x: (x0 + x1) / 2.0, y };
+            if strictly_in_walkable_surface(cand, ring, inners, INTERIOR_BUFFER_M) {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
 /// Change E: centroid first, then the scanline midpoint, then (last resort)
 /// the ring node nearest the bbox centre.
-fn interior_point(ring: &[Pt]) -> (Pt, &'static str) {
+fn interior_point(ring: &[Pt], inners: &[Vec<Pt>]) -> (Pt, &'static str) {
     let c = polygon_centroid(ring);
-    if strictly_inside(c, ring, INTERIOR_BUFFER_M) {
+    if strictly_in_walkable_surface(c, ring, inners, INTERIOR_BUFFER_M) {
         return (c, "star to centroid");
     }
-    if let Some(p) = scanline_interior_point(ring) {
-        if strictly_inside(p, ring, INTERIOR_BUFFER_M) {
+    if let Some(p) = scanline_interior_with_holes(ring, inners) {
+        if strictly_in_walkable_surface(p, ring, inners, INTERIOR_BUFFER_M) {
             return (p, "star to scanline midpoint");
         }
     }
@@ -1349,7 +1465,7 @@ fn interior_point(ring: &[Pt]) -> (Pt, &'static str) {
         + ring.iter().map(|p| p.x).fold(f64::MIN, f64::max)) / 2.0, y: (y0 + y1) / 2.0 };
     let nearest = ring
         .iter()
-        .min_by(|a, b| a.dist(&bbox_c).partial_cmp(&b.dist(&bbox_c)).unwrap())
+        .min_by(|a, b| a.dist(&bbox_c).total_cmp(&b.dist(&bbox_c)))
         .copied()
         .unwrap_or(bbox_c);
     (nearest, "star to nearest ring node (scanline degenerate)")

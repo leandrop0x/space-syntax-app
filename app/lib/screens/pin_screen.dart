@@ -125,7 +125,7 @@ class _PinScreenState extends State<PinScreen> {
   String? _estimateCaveat;
   Timer? _estimateDebounce;
   int _estimateSeq = 0;
-  (double, double, String, bool, bool)? _lastEstimateKey;
+  (double, double, double, String, bool, bool)? _lastEstimateKey;
 
   @override
   void initState() {
@@ -177,6 +177,11 @@ class _PinScreenState extends State<PinScreen> {
   void dispose() {
     _suggestDebounce?.cancel();
     _estimateDebounce?.cancel();
+    latCtl.dispose();
+    lonCtl.dispose();
+    nameCtl.dispose();
+    _pin.dispose();
+    tiles.dispose();
     super.dispose();
   }
 
@@ -185,7 +190,14 @@ class _PinScreenState extends State<PinScreen> {
   /// changed since the last one — so this is safe to call unconditionally
   /// from build() without re-reading a region's cells every frame.
   void _maybeScheduleEstimateRefresh() {
-    final key = (_pin.value.$1, _pin.value.$2, graphVariant, includePrivate, excludeMotorways);
+    final key = (
+      _pin.value.$1,
+      _pin.value.$2,
+      fetchR,
+      graphVariant,
+      includePrivate,
+      excludeMotorways,
+    );
     if (key == _lastEstimateKey) return;
     _lastEstimateKey = key;
     _scheduleEstimateRefresh();
@@ -282,7 +294,7 @@ class _PinScreenState extends State<PinScreen> {
     if (radii.isEmpty) return null;
     return assessStudy(
       segments: _segmentsEstimate,
-      radii: radii.length + 1, // + Rn
+      radii: radii.length + (isPedestrian ? 0 : 1),
       budget: _budget ??
           const DeviceBudget(
               availableBytes: 0, physicalBytes: 0, processors: 4, lowPower: false),
@@ -296,7 +308,7 @@ class _PinScreenState extends State<PinScreen> {
         const DeviceBudget(
             availableBytes: 0, physicalBytes: 0, processors: 4, lowPower: false);
     final segs = _segmentsEstimate;
-    final per = radiiPerPassFor(segs, radii.length + 1, b);
+    final per = radiiPerPassFor(segs, radii.length + (isPedestrian ? 0 : 1), b);
     return (per, workerCapFor(segs, per, b));
   }
 
@@ -404,7 +416,15 @@ class _PinScreenState extends State<PinScreen> {
 
   Future<void> _run() async {
     final lat = double.tryParse(latCtl.text), lon = double.tryParse(lonCtl.text);
-    if (lat == null || lon == null || radii.isEmpty) return;
+    if (lat == null ||
+        lon == null ||
+        !lat.isFinite ||
+        !lon.isFinite ||
+        lat.abs() > 85 ||
+        lon.abs() > 180 ||
+        radii.isEmpty) {
+      return;
+    }
     // one engine per app: a study that is running must finish or be stopped
     final live = StudyRun.active;
     if (live != null && live.busy) {
@@ -931,7 +951,7 @@ class _PinScreenState extends State<PinScreen> {
         Text(
             radii.isEmpty
                 ? 'Select at least one range'
-                : 'Downloads a ${(fetchR / 1000).toStringAsFixed(0)} km map - results reported within ${(studyM / 1000).toStringAsFixed(1)} km of the pin - Rn included',
+                : 'Downloads a ${(fetchR / 1000).toStringAsFixed(0)} km map - results reported within ${(studyM / 1000).toStringAsFixed(1)} km of the pin${isPedestrian ? '' : ' - Rn included'}',
             style: const TextStyle(fontSize: 12.5, color: _dim, fontFamily: 'monospace')),
         if (_estimate != null) ...[
           const SizedBox(height: 8),

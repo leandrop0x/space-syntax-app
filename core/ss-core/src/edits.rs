@@ -165,8 +165,10 @@ fn apply_unlink(net: &mut Net, p: Pt) -> Result<(Pt, usize), String> {
     }
     let (e1, e2, _) = pair.ok_or("junction has too few arms")?;
     // move the through pair onto a new coincident-but-separate vertex
+    let pt = net.verts[v];
+    let arms = incident.len();
     let w = net.verts.len();
-    net.verts.push(net.verts[v]);
+    net.verts.push(pt);
     net.adj.push(Vec::new());
     for ei in [e1, e2] {
         let e = &mut net.edges[ei];
@@ -177,7 +179,61 @@ fn apply_unlink(net: &mut Net, p: Pt) -> Result<(Pt, usize), String> {
         }
     }
     net.rebuild_adj();
-    Ok((net.verts[w], incident.len()))
+    // Merge any degree-2 non-loop continuation left at `w` or `v` so a
+    // separated flyover / ground road becomes a single continuous street
+    // rather than staying broken at the former junction.
+    merge_degree2_at(net, w);
+    merge_degree2_at(net, v);
+    Ok((pt, arms))
+}
+
+fn merge_degree2_at(net: &mut Net, u: usize) {
+    if net.adj.get(u).map(|a| a.len()).unwrap_or(0) != 2 {
+        return;
+    }
+    let (ea_idx, eb_idx) = (net.adj[u][0], net.adj[u][1]);
+    if ea_idx == eb_idx {
+        return;
+    }
+    let (va, vb) = (net.edges[ea_idx].other(u), net.edges[eb_idx].other(u));
+    if va == vb {
+        return; // pure 2-edge ring: keep as-is
+    }
+    let mut p1 = net.edges[ea_idx].poly.clone();
+    if net.edges[ea_idx].a == u {
+        p1.reverse(); // va -> u
+    }
+    let mut p2 = net.edges[eb_idx].poly.clone();
+    if net.edges[eb_idx].b == u {
+        p2.reverse(); // u -> vb
+    }
+    let mut poly = p1;
+    poly.extend_from_slice(&p2[1..]);
+    let mut way_ids = net.edges[ea_idx].way_ids.clone();
+    way_ids.extend_from_slice(&net.edges[eb_idx].way_ids);
+    way_ids.sort_unstable();
+    way_ids.dedup();
+    let name = net.edges[ea_idx].name.clone().or_else(|| net.edges[eb_idx].name.clone());
+    let highway = net.edges[ea_idx].highway.clone();
+    let oneway = net.edges[ea_idx].oneway && net.edges[eb_idx].oneway;
+    let link = net.edges[ea_idx].link && net.edges[eb_idx].link;
+    let level = net.edges[ea_idx].level;
+    net.edges[ea_idx].alive = false;
+    net.edges[eb_idx].alive = false;
+    net.edges.push(Edge {
+        a: va,
+        b: vb,
+        poly,
+        way_ids,
+        name,
+        highway,
+        oneway,
+        link,
+        roundabout: false,
+        level,
+        alive: true,
+    });
+    net.rebuild_adj();
 }
 
 /// R-EXTEND: continue the cut-off street nearest `p` along its own bearing
@@ -200,6 +256,7 @@ fn apply_extend(net: &mut Net, p: Pt, max_m: f64) -> Result<(f64, Pt), String> {
         return Err("no cut-off street end within reach".into());
     }
     let own = net.adj[v][0];
+    let own_level = net.edges[own].level;
     let q = net.verts[v];
     // outgoing direction at the dead end (last drawn segment of the street)
     let poly = &net.edges[own].poly;
@@ -214,10 +271,10 @@ fn apply_extend(net: &mut Net, p: Pt, max_m: f64) -> Result<(f64, Pt), String> {
         return Err("street end has no direction to follow".into());
     }
     let (dx, dy) = (dir.x / dl, dir.y / dl);
-    // first intersection of the ray with any other alive edge
+    // first intersection of the ray with any other alive edge on the same level
     let mut hit: Option<(usize, f64, usize, Pt)> = None; // (edge, t, seg, point)
     for (ei, e) in net.alive_edges() {
-        if ei == own {
+        if ei == own || e.level != own_level {
             continue;
         }
         for si in 0..e.poly.len().saturating_sub(1) {
@@ -402,6 +459,17 @@ fn apply_gate(net: &mut Net, p: Pt) -> Result<Pt, String> {
         }
         acc += seg;
     }
+    let dedupe = |v: Vec<Pt>| -> Vec<Pt> {
+        let mut out: Vec<Pt> = Vec::with_capacity(v.len());
+        for pt in v {
+            if out.last().map(|l| l.dist(&pt) > 1e-6).unwrap_or(true) {
+                out.push(pt);
+            }
+        }
+        out
+    };
+    p1 = dedupe(p1);
+    p2 = dedupe(p2);
     if p1.len() < 2 || p2.len() < 2 {
         return Err("street too short to gate".into());
     }

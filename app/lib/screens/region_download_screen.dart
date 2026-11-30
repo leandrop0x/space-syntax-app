@@ -38,11 +38,22 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
   late double _lat = widget.startLat, _lon = widget.startLon;
   double _sizeKm = 20;
   final _nameCtl = TextEditingController();
+  late final _latCtl = TextEditingController(text: _lat.toStringAsFixed(4));
+  late final _lonCtl = TextEditingController(text: _lon.toStringAsFixed(4));
   bool _downloading = false;
   bool _locating = false;
   RegionProgress? _progress;
   late final TileProvider _tiles =
       TileProvider(esriWorldImagery, Directory('$_docs/tiles'));
+
+  @override
+  void dispose() {
+    _nameCtl.dispose();
+    _latCtl.dispose();
+    _lonCtl.dispose();
+    _tiles.dispose();
+    super.dispose();
+  }
 
   // the square being offered, from the centre and the chosen width
   (double, double, double, double) get _bbox {
@@ -62,6 +73,8 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
       setState(() {
         _lat = lat;
         _lon = lon;
+        _latCtl.text = _lat.toStringAsFixed(4);
+        _lonCtl.text = _lon.toStringAsFixed(4);
       });
     } catch (e) {
       if (mounted) {
@@ -203,6 +216,8 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
         onPick: (lat, lon, _) => setState(() {
           _lat = lat;
           _lon = lon;
+          _latCtl.text = _lat.toStringAsFixed(4);
+          _lonCtl.text = _lon.toStringAsFixed(4);
         }),
       );
 
@@ -288,21 +303,29 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
         const SizedBox(width: 10),
         Expanded(
           child: TextField(
-            controller: TextEditingController(text: _lat.toStringAsFixed(4)),
+            controller: _latCtl,
             keyboardType: TextInputType.number,
             style: const TextStyle(color: _text, fontSize: 14, fontFamily: 'monospace'),
-            onSubmitted: (v) =>
-                setState(() => _lat = double.tryParse(v) ?? _lat),
+            onSubmitted: (v) {
+              final p = double.tryParse(v);
+              if (p != null && p.isFinite && p.abs() <= 85) {
+                setState(() => _lat = p);
+              }
+            },
           ),
         ),
         const SizedBox(width: 10),
         Expanded(
           child: TextField(
-            controller: TextEditingController(text: _lon.toStringAsFixed(4)),
+            controller: _lonCtl,
             keyboardType: TextInputType.number,
             style: const TextStyle(color: _text, fontSize: 14, fontFamily: 'monospace'),
-            onSubmitted: (v) =>
-                setState(() => _lon = double.tryParse(v) ?? _lon),
+            onSubmitted: (v) {
+              final p = double.tryParse(v);
+              if (p != null && p.isFinite && p.abs() <= 180) {
+                setState(() => _lon = p);
+              }
+            },
           ),
         ),
       ]),
@@ -372,8 +395,10 @@ class _PickerPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = _mapBg);
+    // ground metres -> Web Mercator metres at this latitude (1 / cos(lat))
+    final cosLat = math.cos(lat * math.pi / 180.0).clamp(0.05, 1.0);
     // show roughly twice the chosen square so the context is visible
-    final spanM = sizeKm * 1000 * 2;
+    final spanM = (sizeKm * 1000 * 2) / cosLat;
     final mPerPx = spanM / size.width;
     var zi = (math.log(2 * merc.mercHalf / 256.0 / mPerPx) / math.ln2).round();
     zi = zi.clamp(3, tiles.source.maxZoom);
@@ -404,7 +429,7 @@ class _PickerPainter extends CustomPainter {
       }
     }
     // the square being offered
-    final halfPx = (sizeKm * 1000 / 2) / mPerPx;
+    final halfPx = ((sizeKm * 1000 / 2) / cosLat) / mPerPx;
     final rect = Rect.fromCenter(
         center: Offset(size.width / 2, size.height / 2),
         width: halfPx * 2,

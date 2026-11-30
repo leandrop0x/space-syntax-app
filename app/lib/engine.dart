@@ -6,7 +6,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show kReleaseMode, visibleForTesting;
 
 typedef _RunNative = Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>);
 typedef _Arg1Native = Pointer<Utf8> Function(Pointer<Utf8>);
@@ -19,17 +19,40 @@ List<String> _libCandidates() {
   // Android packages the engine as a .so per ABI in jniLibs; the dynamic
   // loader finds it by bare name, so that is the whole search there.
   if (Platform.isAndroid) return ['libss_ffi.so'];
+  final exeDir = File(Platform.resolvedExecutable).parent;
+  if (Platform.isWindows) {
+    const name = 'ss_ffi.dll';
+    return [
+      '${exeDir.path}\\$name',
+      if (!kReleaseMode) ...[
+        '..\\core\\target\\release\\$name',
+        '${Directory.current.path}\\..\\core\\target\\release\\$name',
+      ],
+      name,
+    ];
+  }
+  if (Platform.isLinux) {
+    const name = 'libss_ffi.so';
+    return [
+      '${exeDir.path}/lib/$name',
+      '${exeDir.path}/$name',
+      if (!kReleaseMode) ...[
+        '../core/target/release/$name',
+        '${Directory.current.path}/../core/target/release/$name',
+      ],
+      name,
+    ];
+  }
   const name = 'libss_ffi.dylib';
   // Inside a built .app the dylib lives in Contents/Frameworks, two levels
   // up from the executable (tools/build-macos.sh puts it there).
-  final exeDir = File(Platform.resolvedExecutable).parent;
   return [
     '${exeDir.parent.path}/Frameworks/$name',
-    // dev: repo checkout relative to the app bundle's cwd
-    '../core/target/release/$name',
-    '${Directory.current.path}/../core/target/release/$name',
-    '${Platform.environment['HOME'] ?? ''}/SpaceSyntaxApp/space-syntax-app/core/target/release/$name',
-    name, // loader path
+    if (!kReleaseMode) ...[
+      '../core/target/release/$name',
+      '${Directory.current.path}/../core/target/release/$name',
+    ],
+    name,
   ];
 }
 
@@ -46,6 +69,17 @@ DynamicLibrary _open() {
   throw StateError('ss_ffi library not found — build core with: cargo build --release -p ss-ffi');
 }
 
+String _readAndFree(Pointer<Utf8> out, _FreeDart free) {
+  if (out == nullptr) {
+    throw StateError('ss_ffi returned a null pointer');
+  }
+  try {
+    return out.toDartString();
+  } finally {
+    free(out);
+  }
+}
+
 String _runSync(String configJson, String extractJson) {
   final lib = _open();
   final run = lib.lookupFunction<_RunNative, _RunNative>('ss_run_study');
@@ -53,10 +87,7 @@ String _runSync(String configJson, String extractJson) {
   final cfg = configJson.toNativeUtf8();
   final ext = extractJson.toNativeUtf8();
   try {
-    final out = run(cfg, ext);
-    final s = out.toDartString();
-    free(out);
-    return s;
+    return _readAndFree(run(cfg, ext), free);
   } finally {
     malloc.free(cfg);
     malloc.free(ext);
@@ -75,10 +106,7 @@ String _call2Sync(String name, String a, String b) {
   final pa = a.toNativeUtf8();
   final pb = b.toNativeUtf8();
   try {
-    final out = f(pa, pb);
-    final s = out.toDartString();
-    free(out);
-    return s;
+    return _readAndFree(f(pa, pb), free);
   } finally {
     malloc.free(pa);
     malloc.free(pb);
@@ -91,10 +119,7 @@ String _call1Sync(String name, String a) {
   final free = lib.lookupFunction<_FreeNative, _FreeDart>('ss_free_string');
   final pa = a.toNativeUtf8();
   try {
-    final out = f(pa);
-    final s = out.toDartString();
-    free(out);
-    return s;
+    return _readAndFree(f(pa), free);
   } finally {
     malloc.free(pa);
   }
@@ -104,10 +129,7 @@ String _call0Sync(String name) {
   final lib = _open();
   final f = lib.lookupFunction<_Arg0Native, _Arg0Native>(name);
   final free = lib.lookupFunction<_FreeNative, _FreeDart>('ss_free_string');
-  final out = f();
-  final s = out.toDartString();
-  free(out);
-  return s;
+  return _readAndFree(f(), free);
 }
 
 // Staged pipeline (engine-side session; call in order; free when done).

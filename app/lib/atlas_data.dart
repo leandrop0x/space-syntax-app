@@ -81,8 +81,11 @@ class AtlasData {
 
   /// Magic + version for the sidecar. Any mismatch means "rebuild from JSON"
   /// rather than "fail": the sidecar is a cache, never the source of truth.
-  /// v2: carries all five measures for the raw-layer atlas pages.
-  static const _magic = 0x41544C32; // 'ATL2'
+  /// v3: 4-byte padded sections + explicit little-endian headers so Float32/
+  /// Int32 sublistViews never fail on non-multiple-of-4 lengths.
+  static const _magic = 0x41544C33; // 'ATL3'
+
+  static int _pad4(int len) => (4 - (len & 3)) & 3;
 
   /// Prefer the compact sidecar; fall back to the study payload.
   ///
@@ -106,22 +109,24 @@ class AtlasData {
   void writeBinary(String studyDir) {
     final b = BytesBuilder(copy: false);
     final head = ByteData(24);
-    head.setUint32(0, _magic);
-    head.setUint32(4, segmentCount);
-    head.setUint32(8, xs.length);
-    head.setUint32(12, keys.length);
-    head.setUint32(16, inStudyCount);
-    head.setUint32(20, 0); // reserved
+    head.setUint32(0, _magic, Endian.little);
+    head.setUint32(4, segmentCount, Endian.little);
+    head.setUint32(8, xs.length, Endian.little);
+    head.setUint32(12, keys.length, Endian.little);
+    head.setUint32(16, inStudyCount, Endian.little);
+    head.setUint32(20, 0, Endian.little); // reserved
     b.add(head.buffer.asUint8List());
 
-    void str(String s) {
+    void strAligned(String s) {
       final bytes = utf8.encode(s);
-      final n = ByteData(4)..setUint32(0, bytes.length);
+      final n = ByteData(4)..setUint32(0, bytes.length, Endian.little);
       b.add(n.buffer.asUint8List());
       b.add(bytes);
+      final pad = _pad4(bytes.length);
+      if (pad > 0) b.add(Uint8List(pad));
     }
 
-    str(jsonEncode({
+    strAligned(jsonEncode({
       'radii': radii,
       'keys': keys,
       'cleaning': cleaning,
@@ -132,6 +137,8 @@ class AtlasData {
     b.add(start.buffer.asUint8List(start.offsetInBytes, start.lengthInBytes));
     b.add(count.buffer.asUint8List(count.offsetInBytes, count.lengthInBytes));
     b.add(inStudy);
+    final inPad = _pad4(inStudy.length);
+    if (inPad > 0) b.add(Uint8List(inPad));
     b.add(values.buffer.asUint8List(values.offsetInBytes, values.lengthInBytes));
 
     // write beside, then rename: a half-written sidecar must never be read
@@ -141,16 +148,21 @@ class AtlasData {
   }
 
   static AtlasData _fromBinary(Uint8List bytes, double pinLat, double pinLon) {
+    if (bytes.lengthInBytes < 28) {
+      throw const FormatException('truncated atlas sidecar');
+    }
     final d = ByteData.sublistView(bytes);
-    if (d.getUint32(0) != _magic) throw const FormatException('not an atlas sidecar');
-    final n = d.getUint32(4), verts = d.getUint32(8);
-    final nk = d.getUint32(12), inCount = d.getUint32(16);
+    if (d.getUint32(0, Endian.little) != _magic) {
+      throw const FormatException('not an atlas sidecar');
+    }
+    final n = d.getUint32(4, Endian.little), verts = d.getUint32(8, Endian.little);
+    final nk = d.getUint32(12, Endian.little), inCount = d.getUint32(16, Endian.little);
     var o = 24;
-    final metaLen = d.getUint32(o);
+    final metaLen = d.getUint32(o, Endian.little);
     o += 4;
     final meta = jsonDecode(utf8.decode(bytes.sublist(o, o + metaLen)))
         as Map<String, dynamic>;
-    o += metaLen;
+    o += metaLen + _pad4(metaLen);
 
     Float32List f32(int len) {
       final v = Float32List.sublistView(bytes, o, o + len * 4);
@@ -167,7 +179,7 @@ class AtlasData {
     final xs = f32(verts), ys = f32(verts);
     final start = i32(n), count = i32(n);
     final inStudy = Uint8List.sublistView(bytes, o, o + n);
-    o += n;
+    o += n + _pad4(n);
     final values = f32(n * nk);
 
     final pinMx = merc.mercX(pinLon), pinMy = merc.mercY(pinLat);
@@ -378,7 +390,7 @@ const quantileClassCount = 7;
 /// — how many values are <= it — scaled to [quantileClassCount] classes.
 /// Equal count per class, the convention the field reports in.
 int quantileClassOf(List<double> sorted, double v) {
-  if (sorted.isEmpty) return 0;
+  if (sorted.isEmpty || v <= sorted.first) return 0;
   var lo = 0, hi = sorted.length;
   while (lo < hi) {
     final mid = (lo + hi) >> 1;

@@ -62,6 +62,12 @@ fn fetch(lat: f64, lon: f64, radius_m: f64, out: &PathBuf, endpoint: &str) {
     }
     let resp = resp.expect("overpass request failed after retries");
     let body: serde_json::Value = resp.into_json().expect("overpass json");
+    let elements = body["elements"].as_array().cloned().unwrap_or_default();
+    if elements.is_empty() {
+        if let Some(remark) = body["remark"].as_str() {
+            panic!("overpass server returned empty result with remark: {remark}");
+        }
+    }
     let ts = body["osm3s"]["timestamp_osm_base"].as_str().unwrap_or("unknown").to_string();
     // Write every tag Overpass returns, not just the ~16 the engine's `Tags`
     // struct names. Routing a way's tags through `Tags` here (as this used
@@ -75,7 +81,7 @@ fn fetch(lat: f64, lon: f64, radius_m: f64, out: &PathBuf, endpoint: &str) {
     let mut nodes = Vec::new();
     let mut ways = Vec::new();
     let mut relations = Vec::new();
-    for el in body["elements"].as_array().cloned().unwrap_or_default() {
+    for el in elements {
         match el["type"].as_str() {
             Some("node") => nodes.push(serde_json::json!({
                 "id": el["id"].as_i64().unwrap(),
@@ -255,6 +261,9 @@ fn main() {
             if let Some(v) = arg(&args, "roundabout-max") {
                 cfg.params.roundabout_max_d_m = v.parse().unwrap();
             }
+            if let Some(v) = arg(&args, "simplify-m") {
+                cfg.params.simplify_tolerance_m = v.parse().unwrap();
+            }
             let t_parse = Instant::now();
             // Progress heartbeat: a metropolitan run is hours, and hours of
             // silence read as a hang (the Chicago R10k lesson). One line
@@ -355,10 +364,15 @@ fn main() {
                     .collect();
                 let mut marks = marks;
                 export::sort_marks(&mut marks);
+                let dead_ends: Vec<serde_json::Value> = res
+                    .dead_ends
+                    .iter()
+                    .map(|&(la, lo)| serde_json::json!({"lat": la, "lon": lo}))
+                    .collect();
                 std::fs::write(
                     outdir.join("cleaning_marks.json"),
                     serde_json::to_string(&serde_json::json!({
-                        "v": 1, "marks": marks, "dead_ends": []
+                        "v": 1, "marks": marks, "dead_ends": dead_ends
                     }))
                     .unwrap(),
                 )
@@ -390,7 +404,7 @@ fn main() {
                         &res.segs,
                         &vals,
                         &res.in_study,
-                        &format!("NACH R{} - vehicular - tulip {}", render_radius, cfg.params.tulip_bins),
+                        &format!("NACH R{} - {} - tulip {}", render_radius, variant_str, cfg.params.tulip_bins),
                     )
                     .unwrap();
                 }

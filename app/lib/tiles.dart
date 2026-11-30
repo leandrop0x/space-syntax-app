@@ -33,9 +33,18 @@ class TileProvider extends ChangeNotifier {
   final _failed = <String>{};
   static const _memCap = 120;
   final _client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+  bool _disposed = false;
 
   TileProvider(this.source, this.cacheDir) {
     cacheDir.createSync(recursive: true);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _client.close(force: true);
+    _mem.clear();
+    super.dispose();
   }
 
   String _key(int z, int x, int y) => '$z-$x-$y';
@@ -77,6 +86,7 @@ class TileProvider extends ChangeNotifier {
       }
       final codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();
+      if (_disposed) return;
       _mem[k] = frame.image;
       while (_mem.length > _memCap) {
         _mem.remove(_mem.keys.first);

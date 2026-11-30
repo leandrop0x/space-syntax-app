@@ -59,9 +59,14 @@ void _escape() {
 const _home = SingleActivator(LogicalKeyboardKey.keyH, meta: true, shift: true);
 const _regions = SingleActivator(LogicalKeyboardKey.keyR, meta: true);
 const _back = SingleActivator(LogicalKeyboardKey.bracketLeft, meta: true);
+const _homeCtrl =
+    SingleActivator(LogicalKeyboardKey.keyH, control: true, shift: true);
+const _regionsCtrl = SingleActivator(LogicalKeyboardKey.keyR, control: true);
+const _backCtrl =
+    SingleActivator(LogicalKeyboardKey.bracketLeft, control: true);
 
-/// Wraps the navigator: keyboard shortcuts everywhere (Mac, and iPad with a
-/// keyboard), and on the Mac the menu bar.
+/// Wraps the navigator: keyboard shortcuts everywhere (Mac, Windows, and iPad
+/// with a keyboard), and on the Mac the menu bar.
 class AppNavigation extends StatelessWidget {
   final Widget child;
   const AppNavigation({super.key, required this.child});
@@ -74,6 +79,9 @@ class AppNavigation extends StatelessWidget {
         _back: goBack,
         _home: goHome,
         _regions: goRegions,
+        _backCtrl: goBack,
+        _homeCtrl: goHome,
+        _regionsCtrl: goRegions,
       },
       child: Focus(autofocus: true, child: child),
     );
@@ -202,7 +210,7 @@ class _WindowTitleState extends State<WindowTitle> {
   static final _stack = <_WindowTitleState>[];
 
   void _apply() {
-    if (!Platform.isMacOS) return;
+    if (!Platform.isMacOS && !Platform.isWindows) return;
     _window.invokeMethod('setTitle', widget.title).catchError((_) => null);
   }
 

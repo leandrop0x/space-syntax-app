@@ -197,7 +197,7 @@ class StudyResults {
       (v['radii'] as List).cast<String>(),
       (v['cleaning'] as Map<String, dynamic>?) ?? {},
       (v['counts']?['in_study'] ?? 0) as int,
-      Rect.fromLTRB(minX, minY, maxX, maxY),
+      minX.isFinite ? Rect.fromLTRB(minX, minY, maxX, maxY) : Rect.zero,
       gates,
       pinLat,
       pinLon,
@@ -242,10 +242,13 @@ class StudyResults {
       return s;
     }
 
-    if (str(4) != 'SSRB' || u32() != 1) {
+    if (bytes.lengthInBytes < 16 || str(4) != 'SSRB' || u32() != 1) {
       throw Exception('results.bin: unknown format');
     }
     final nSeg = u32(), nRad = u32();
+    if (nRad > 64 || nSeg > 50000000 || nSeg * (17 + nRad * 40) > bytes.lengthInBytes) {
+      throw Exception('results.bin: damaged header');
+    }
     final radii = [for (var r = 0; r < nRad; r++) str(u8())];
     const measures = ['NACH', 'NAIN', 'CH', 'TD', 'NC'];
 
@@ -304,7 +307,7 @@ class StudyResults {
       radii,
       (trailer['cleaning'] as Map<String, dynamic>?) ?? {},
       inCount,
-      Rect.fromLTRB(minX, minY, maxX, maxY),
+      minX.isFinite ? Rect.fromLTRB(minX, minY, maxX, maxY) : Rect.zero,
       gates,
       pinLat,
       pinLon,
@@ -326,17 +329,23 @@ class StudyResults {
   /// Quantile class for a segment under measure+radius, among in-study segs —
   /// the atlas's own rule ([quantileClassOf]).
   List<int> quantileClasses(String key) {
-    final vals = <double>[];
+    final raw = <double>[];
     for (final s in segments) {
-      if (s.inStudy && s.values[key] != null) vals.add(s.values[key]!);
+      if (s.inStudy && s.values[key] != null) raw.add(s.values[key]!);
     }
-    vals.sort();
+    final vals = List<double>.of(Float32List.fromList(raw))..sort();
+    final f32 = Float32List(1);
+    double asF32(double v) {
+      f32[0] = v;
+      return f32[0];
+    }
+
     final greyNoValue = measureHasNoValueClass(key);
     return [
       for (final s in segments)
         s.values[key] == null && greyNoValue
             ? noValueClass
-            : quantileClassOf(vals, s.values[key] ?? 0),
+            : (vals.isEmpty ? 0 : quantileClassOf(vals, asF32(s.values[key] ?? 0))),
     ];
   }
 

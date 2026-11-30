@@ -1,0 +1,125 @@
+name: Windows Release & Cross-OS Engine Parity
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - v2-release
+    tags:
+      - 'win-*'
+
+permissions:
+  contents: read
+
+jobs:
+  engine-parity:
+    name: Engine Tests & CLI Output (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo test (ss-core + ss-ffi)
+        working-directory: core
+        run: cargo test --release
+
+      - name: Build ss-cli (release)
+        working-directory: core
+        run: cargo build --release -p ss-cli
+
+      - name: Run ss-cli on reference fixtures (vehicular + pedestrian)
+        shell: bash
+        run: |
+          mkdir -p parity_out
+          CLI="./core/target/release/ss-cli"
+          if [ -f "./core/target/release/ss-cli.exe" ]; then
+            CLI="./core/target/release/ss-cli.exe"
+          fi
+          "$CLI" run --extract tools/fixtures-grid.json \
+            --lat 14.42 --lon 121.02 --study-m 400 --radii 100,250,400 --rn \
+            --out parity_out/grid_veh
+          "$CLI" run --extract tools/fixtures-irregular.json \
+            --lat 14.42 --lon 121.02 --study-m 400 --radii 150,300,400 --rn \
+            --out parity_out/irreg_veh
+          "$CLI" run --extract tools/fixtures-irregular.json \
+            --lat 14.42 --lon 121.02 --study-m 400 --radii 150,300,400 \
+            --variant pedestrian \
+            --out parity_out/irreg_ped
+
+      - name: Upload OS reference tables
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-${{ matrix.os }}
+          path: parity_out/**/*.csv
+
+  windows-app:
+    name: Build & Verify Windows x64 App
+    needs: engine-parity
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all OS parity tables
+        uses: actions/download-artifact@v4
+        with:
+          pattern: parity-*
+          path: parity_check
+
+      - name: Verify numerical parity across macOS, Linux, and Windows
+        shell: pwsh
+        run: |
+          python - <<'PY'
+          import csv, math, pathlib, sys
+
+          base = pathlib.Path("parity_check/parity-macos-latest")
+          for other_name in ["parity-ubuntu-latest", "parity-windows-latest"]:
+              other = pathlib.Path("parity_check") / other_name
+              for csv_file in sorted(base.rglob("results_*.csv")):
+                  rel = csv_file.relative_to(base)
+                  peer = other / rel
+                  assert peer.exists(), f"Missing {peer}"
+                  r1 = list(csv.DictReader(csv_file.open()))
+                  r2 = list(csv.DictReader(peer.open()))
+                  assert len(r1) == len(r2), f"Row count mismatch in {rel}: {len(r1)} vs {len(r2)}"
+                  for a, b in zip(r1, r2):
+                      assert a["segment_id"] == b["segment_id"], f"Segment order mismatch in {rel}"
+                      for k, va in a.items():
+                          if k in ("segment_id", "name", "highway", "graph_variant"):
+                              assert va == b[k], f"{rel} {k}: {va} != {b[k]}"
+                              continue
+                          if va == "" and b[k] == "":
+                              continue
+                          fa, fb = float(va), float(b[k])
+                          if k.startswith("NC_"):
+                              assert fa == fb, f"{rel} {k} NC mismatch: {fa} != {fb}"
+                          else:
+                              denom = max(1.0, abs(fa), abs(fb))
+                              assert abs(fa - fb) / denom <= 1e-9, f"{rel} {k} drift: {fa} vs {fb}"
+          print("Cross-OS parity verified: macOS, Linux, and Windows match within 1e-9 across all fixtures.")
+          PY
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build, test, and package SpaceSyntaxApp for Windows x64
+        shell: pwsh
+        run: pwsh -File tools/build-windows.ps1
+
+      - name: Upload Windows x64 portable zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpaceSyntaxApp-windows-x64
+          path: app/build/windows/SpaceSyntaxApp-*-windows-x64.zip
+          if-no-files-found: error

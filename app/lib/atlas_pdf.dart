@@ -860,6 +860,7 @@ pw.Widget _editLegend(List<Map<String, dynamic>> edits,
     ('endpoint_healed', 'Gap healed'),
     ('extend', 'Extended by hand'),
     ('straighten', 'Kink straightened'),
+    ('keep_roundabout', 'Roundabout kept'),
     ('link', 'Linked by hand'),
     ('unlink', 'Unlinked (crossing, not a junction)'),
     ('gate', 'Gated (movement severed)'),
@@ -954,7 +955,10 @@ PdfColor _editColor(String kind) => switch (kind) {
       'slip_road_removed' ||
       'twins_merged' =>
         _c(0xFFFF5FA2),
-      'roundabout_collapsed' || 'junction_consolidated' => _c(0xFFC792EA),
+      'roundabout_collapsed' ||
+      'junction_consolidated' ||
+      'keep_roundabout' =>
+        _c(0xFFC792EA),
       'dead_end' => _c(0xFFE8A28A), // editor's peach diamond
       'junction' => _c(0xFFFFFFFF),
       // R-AREA (walkable step): teal for a square joined or opened
@@ -1022,6 +1026,9 @@ void _editPath(PdfGraphics g, String kind, double x, double y, double r,
       g.moveTo(x - r, y + r * 0.7);
       g.lineTo(x, y - r * 0.2);
       g.lineTo(x + r, y - r * 0.7);
+    case 'keep_roundabout':
+      g.drawEllipse(x, y, r * 0.9, r * 0.9);
+      g.drawEllipse(x, y, r * 0.3, r * 0.3);
     case 'unlink':
       g.drawEllipse(x, y, r, r);
     case 'gate':

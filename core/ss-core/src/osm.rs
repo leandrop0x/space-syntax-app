@@ -170,6 +170,10 @@ fn classify_area(way: &RawWay, params: &Params, ped: bool, hw: &str) -> Selectio
     if !ped || !SQUARE_CLASSES.contains(&hw) {
         return Selection::ExcludedOther;
     }
+    // An area polygon must be a closed ring of at least 3 distinct corners (4 nodes).
+    if way.nodes.len() < 4 || way.nodes.first() != way.nodes.last() {
+        return Selection::ExcludedOther;
+    }
     if tag(&way.tags, "indoor") == Some("yes") || hw == "corridor" {
         return Selection::ExcludedOther;
     }

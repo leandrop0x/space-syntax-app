@@ -21,12 +21,15 @@ String exportLocationWords({
   required bool isAndroid,
   required bool isMacOS,
   required String docsPath,
+  bool isDesktop = false,
 }) {
   if (isAndroid) {
     return 'Bundle written to the app\'s private storage on every run (it does '
         'not show in Files) - use Share to send it out.';
   }
-  if (isMacOS) return 'Bundle exported to $docsPath/export_latest on every run.';
+  if (isMacOS || isDesktop) {
+    return 'Bundle exported to $docsPath/export_latest on every run.';
+  }
   return 'Bundle exported to Files > SpaceSyntaxApp > export_latest on every run.';
 }
 
@@ -200,6 +203,23 @@ void _checkExportIsThisStudy(String docs, String studyDir) {
         'recent run, a $exportVariant study, not this $studyVariant one. '
         'Run this study again to export its tables; its atlas and "Send to '
         'another device" work as they are.');
+  }
+  final exportRadii = manifest?['radii_m'];
+  final metaRadii = meta?['radii'];
+  if (exportRadii is List && metaRadii is List) {
+    final gotSet = exportRadii.map((e) => '$e').toSet();
+    final includeRn =
+        (meta?['include_rn'] as bool?) ?? (studyVariant != 'pedestrian');
+    final wantSet = <String>{
+      for (final r in metaRadii)
+        if (r is num) r.toInt().toString(),
+      if (includeRn) 'n',
+    };
+    if (gotSet.length != wantSet.length || !gotSet.containsAll(wantSet)) {
+      throw Exception('The exported tables on this device do not match this '
+          'study\'s current radii. Run Recompute all to refresh the CSV and '
+          'GeoJSON tables; its atlas and "Send to another device" work as they are.');
+    }
   }
 }
 

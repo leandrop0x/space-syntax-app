@@ -139,7 +139,7 @@ cat > "$ENT" <<'PLIST'
 </dict>
 </plist>
 PLIST
-find "$APP/Contents/Frameworks" -name '*.dylib' -o -name '*.framework' -maxdepth 1 | while read -r fw; do
+find "$APP/Contents/Frameworks" -maxdepth 1 \( -name '*.dylib' -o -name '*.framework' \) | while read -r fw; do
   codesign --force --options runtime --sign "$IDENTITY" "$fw"
 done
 codesign --force --options runtime --entitlements "$ENT" --sign "$IDENTITY" "$APP"

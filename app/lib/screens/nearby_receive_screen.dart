@@ -22,10 +22,14 @@ class NearbyReceiveScreen extends StatefulWidget {
 }
 
 class _NearbyReceiveScreenState extends State<NearbyReceiveScreen> {
+  static bool get _hasCameraScanner =>
+      Platform.isIOS || Platform.isAndroid || Platform.isMacOS;
   final _ctl = TextEditingController();
-  final _scanner = MobileScannerController(
-      formats: const [BarcodeFormat.qrCode], autoStart: true);
-  bool _typing = false;
+  late final MobileScannerController? _scanner = _hasCameraScanner
+      ? MobileScannerController(
+          formats: const [BarcodeFormat.qrCode], autoStart: true)
+      : null;
+  late bool _typing = !_hasCameraScanner;
   bool _busy = false;
   String? _msg;
   int _got = 0;
@@ -36,12 +40,12 @@ class _NearbyReceiveScreenState extends State<NearbyReceiveScreen> {
   void dispose() {
     _cancel?.cancel();
     _ctl.dispose();
-    _scanner.dispose();
+    _scanner?.dispose();
     super.dispose();
   }
 
-  void _scanSafe(Future<void> Function() f) {
-    f().catchError((_) {});
+  void _scanSafe(Future<void> Function()? f) {
+    f?.call().catchError((_) {});
   }
 
   Future<void> _go(String text) async {
@@ -57,7 +61,7 @@ class _NearbyReceiveScreenState extends State<NearbyReceiveScreen> {
       _got = 0;
       _total = offer.size;
     });
-    _scanSafe(_scanner.stop);
+    _scanSafe(_scanner?.stop);
     final cancel = _cancel = NearbyCancel();
     final tmp = '${widget.docs}/.nearby_${DateTime.now().millisecondsSinceEpoch}.zip';
     try {
@@ -83,7 +87,7 @@ class _NearbyReceiveScreenState extends State<NearbyReceiveScreen> {
         _busy = false;
         _msg = e.message;
       });
-      if (!_typing) _scanSafe(_scanner.start);
+      if (!_typing) _scanSafe(_scanner?.start);
     } catch (e) {
       try {
         if (File(tmp).existsSync()) File(tmp).deleteSync();
@@ -190,10 +194,13 @@ class _NearbyReceiveScreenState extends State<NearbyReceiveScreen> {
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: _amber, fontSize: 14)),
                   ),
-                TextButton(
-                  onPressed: () => setState(() => _typing = !_typing),
-                  child: Text(_typing ? 'Scan the QR instead' : 'Type the code instead'),
-                ),
+                if (_hasCameraScanner)
+                  TextButton(
+                    onPressed: () => setState(() => _typing = !_typing),
+                    child: Text(_typing
+                        ? 'Scan the QR instead'
+                        : 'Type the code instead'),
+                  ),
                 const Padding(
                   padding: EdgeInsets.only(bottom: 12),
                   child: Text('Both devices must be on the same Wi-Fi or hotspot',

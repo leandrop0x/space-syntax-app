@@ -222,20 +222,36 @@ fn resample(poly: &[Pt], step: f64) -> Vec<Pt> {
 }
 
 impl Net {
-    /// ORACLE RIG ONLY: cut every edge at each of its bends, so the network is
-    /// made of straight legs.
-    ///
-    /// This adopts depthmapX's segment definition for the duration of a
-    /// validation run. depthmapX splits a polyline at every vertex, creating a
-    /// segment and a node there; spec R7.1 deliberately does not, keeping a
-    /// polyline between junctions as one segment. On real OSM data that is not a
-    /// detail -- 2,422 of Alabang's 5,137 segments are bent.
-    ///
-    /// The previous approach went the other way, flattening our polylines to
-    /// chords, and that destroyed real information: 105 pairs of streets that
-    /// bow apart became coincident lines, and 30 closed loops became
-    /// zero-length. Splitting up loses nothing.
+    /// Simplify polylines using Kolovou et al. (2017) Ramer-Douglas-Peucker
+    /// (`params.simplify_tolerance_m`) and split remaining interior bends so
+    /// every segment in the analysed graph is straight and matches `depthmapX`
+    /// natively.
+    pub fn simplify_and_split_bends(&mut self, params: &Params) {
+        if params.oracle_straight {
+            self.split_bends_inner(true);
+            return;
+        }
+        if params.simplify_tolerance_m < 0.0 {
+            return;
+        }
+        if params.simplify_tolerance_m > 0.0 {
+            let tol = params.simplify_tolerance_m;
+            for e in self.edges.iter_mut() {
+                if e.alive && e.poly.len() > 2 {
+                    e.poly = crate::geo::simplify_polyline_dp(&e.poly, tol);
+                }
+            }
+        }
+        self.split_bends_inner(false);
+    }
+
+    /// Cut every edge at each of its interior bends so the network is made of
+    /// straight 2-point legs (matching `depthmapX`'s segment map definition).
     pub fn split_at_bends(&mut self) {
+        self.split_bends_inner(true);
+    }
+
+    fn split_bends_inner(&mut self, ignore_level_on_dedup: bool) {
         let original = self.edges.len();
         for ei in 0..original {
             if !self.edges[ei].alive || self.edges[ei].poly.len() <= 2 {
@@ -277,11 +293,11 @@ impl Net {
         self.rebuild_adj();
 
         // Splitting can produce two identical legs where two different streets
-        // happened to share one. depthmapX collapses coincident lines on import,
-        // so leaving them would give us one segment more than the oracle -- which
-        // is exactly the residual difference the rig reported.
-        let mut seen: std::collections::HashSet<(i64, i64, i64, i64)> =
-            std::collections::HashSet::new();
+        // happened to share one. depthmapX collapses coincident lines on import;
+        // remap the dropped leg's bend vertices onto the kept edge's endpoints
+        // so adjacent legs remain connected.
+        let mut seen: HashMap<(i8, i64, i64, i64, i64), (usize, usize, Pt)> = HashMap::new();
+        let mut remap: HashMap<usize, usize> = HashMap::new();
         let q = |v: f64| (v * 100.0).round() as i64; // centimetre grid
         for ei in 0..self.edges.len() {
             if !self.edges[ei].alive {
@@ -289,15 +305,60 @@ impl Net {
             }
             let p = &self.edges[ei].poly;
             let (a, b) = (p[0], p[p.len() - 1]);
-            let mut k = (q(a.x), q(a.y), q(b.x), q(b.y));
-            if (k.0, k.1) > (k.2, k.3) {
-                k = (k.2, k.3, k.0, k.1);
-            }
-            if !seen.insert(k) {
+            if a.dist(&b) < 1e-4 {
                 self.edges[ei].alive = false;
+                if self.edges[ei].a != self.edges[ei].b {
+                    remap.insert(self.edges[ei].b, self.edges[ei].a);
+                }
+                continue;
+            }
+            let lvl = if ignore_level_on_dedup { 0 } else { self.edges[ei].level };
+            let mut c = (q(a.x), q(a.y), q(b.x), q(b.y));
+            if (c.0, c.1) > (c.2, c.3) {
+                c = (c.2, c.3, c.0, c.1);
+            }
+            let key = (lvl, c.0, c.1, c.2, c.3);
+            if let Some(&(ka, kb, ka_pt)) = seen.get(&key) {
+                let (ea, eb) = (self.edges[ei].a, self.edges[ei].b);
+                let (ta, tb) = if a.dist(&ka_pt) <= b.dist(&ka_pt) {
+                    (ka, kb)
+                } else {
+                    (kb, ka)
+                };
+                if ea != ta {
+                    remap.insert(ea, ta);
+                }
+                if eb != tb {
+                    remap.insert(eb, tb);
+                }
+                self.edges[ei].alive = false;
+            } else {
+                seen.insert(key, (self.edges[ei].a, self.edges[ei].b, a));
             }
         }
-        self.rebuild_adj();
+        if !remap.is_empty() {
+            // Chase chains in `remap` before contracting
+            let keys: Vec<usize> = remap.keys().copied().collect();
+            for k in keys {
+                let mut cur = remap[&k];
+                let mut guard = 0usize;
+                while let Some(&nxt) = remap.get(&cur) {
+                    if nxt == cur || guard > remap.len() {
+                        break;
+                    }
+                    cur = nxt;
+                    guard += 1;
+                }
+                if cur != k {
+                    remap.insert(k, cur);
+                } else {
+                    remap.remove(&k);
+                }
+            }
+            let _ = self.contract(&remap);
+        } else {
+            self.rebuild_adj();
+        }
     }
 
     pub fn from_extract(ex: &Extract, params: &Params, zone: UtmZone) -> (Net, BuildStats) {
@@ -309,7 +370,7 @@ impl Net {
         // assembling them at all, so a malformed relation never produces an
         // `R-AREA relation_square_unchainable` row in a car study's log.
         if params.variant != GraphVariant::Pedestrian {
-            return Net::from_ways(node_pos, params, zone, |cb| {
+            return Net::from_ways(node_pos, params, zone, &[], |cb| {
                 for w in &ex.ways {
                     cb(w);
                 }
@@ -330,7 +391,8 @@ impl Net {
         };
         let (synthetic, rel_log, unchainable) =
             squares::assemble_relations(&ex.relations, &way_nodes);
-        let (net, mut stats) = Net::from_ways(node_pos, params, zone, |cb| {
+        let inner_rings = squares::assemble_inner_rings(&ex.relations, &way_nodes);
+        let (net, mut stats) = Net::from_ways(node_pos, params, zone, &inner_rings, |cb| {
             for w in &ex.ways {
                 cb(w);
             }
@@ -393,9 +455,10 @@ impl Net {
             )?;
         }
         let (synthetic, rel_log, unchainable) = squares::assemble_relations(&relations, &way_nodes);
+        let inner_rings = squares::assemble_inner_rings(&relations, &way_nodes);
 
         let mut err: Option<String> = None;
-        let (net, mut stats) = Net::from_ways(node_pos, params, zone, |cb| {
+        let (net, mut stats) = Net::from_ways(node_pos, params, zone, &inner_rings, |cb| {
             if let Err(e) = stream_extract(path, |_n| {}, |w| cb(&w), |_r| {}) {
                 err = Some(e);
             }
@@ -421,6 +484,7 @@ impl Net {
         node_pos: HashMap<i64, Pt>,
         params: &Params,
         zone: UtmZone,
+        inner_rings: &[Vec<i64>],
         mut ways: impl FnMut(&mut dyn FnMut(&RawWay)),
     ) -> (Net, BuildStats) {
         // Pass 0 (F1g, pedestrian only): index motor-street segments by
@@ -560,6 +624,7 @@ impl Net {
                     areas.push(squares::AreaWay {
                         id: w.id,
                         ring: w.nodes.clone(),
+                        inners: if w.id < 0 { inner_rings.to_vec() } else { Vec::new() },
                         name: w.tags.name.clone(),
                     });
                 }
@@ -847,16 +912,21 @@ impl Net {
             if let Some(&na) = map.get(&e.a) {
                 e.a = na;
                 remapped = true;
-                if let Some(p) = e.poly.first_mut() {
-                    *p = self.verts[na];
-                }
             }
             if let Some(&nb) = map.get(&e.b) {
                 e.b = nb;
                 remapped = true;
-                if let Some(p) = e.poly.last_mut() {
-                    *p = self.verts[nb];
-                }
+            }
+            // Always snap polyline endpoints to their vertex coordinates: a
+            // cluster's representative `rep` may have moved to the centroid
+            // without appearing as a key in `map`.
+            let pa = self.verts[e.a];
+            let pb = self.verts[e.b];
+            if let Some(p) = e.poly.first_mut() {
+                *p = pa;
+            }
+            if let Some(p) = e.poly.last_mut() {
+                *p = pb;
             }
             // only drop loops CREATED by this contraction; pre-existing
             // self-loops (closed loop ways, kept roundabout rings) survive

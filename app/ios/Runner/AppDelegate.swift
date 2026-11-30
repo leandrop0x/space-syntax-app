@@ -17,7 +17,7 @@ private let continuedProcessingId = "dev.leandrop0x.foreground.analysis"
     // this lives here rather than in didInitializeImplicitFlutterEngine.
     if #available(iOS 26.0, *) {
       BGTaskScheduler.shared.register(
-        forTaskWithIdentifier: continuedProcessingId, using: nil
+        forTaskWithIdentifier: continuedProcessingId, using: DispatchQueue.main
       ) { [weak self] task in
         guard let bgTask = task as? BGContinuedProcessingTask else { return }
         self?.handleContinuedProcessing(bgTask)
@@ -189,6 +189,7 @@ private let continuedProcessingId = "dev.leandrop0x.foreground.analysis"
         result(nil)
 
       case "stop":
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: continuedProcessingId)
         if let task = self.continuedTask as? BGContinuedProcessingTask {
           let success = (call.arguments as? [String: Any])?["success"] as? Bool ?? true
           task.setTaskCompleted(success: success)
@@ -212,7 +213,9 @@ private let continuedProcessingId = "dev.leandrop0x.foreground.analysis"
     // backgrounded) rather than mid-chunk, since a chunk already in flight
     // through the FFI cannot be interrupted from here.
     task.expirationHandler = { [weak self] in
-      self?.continuedProcessingChannel?.invokeMethod("expiring", arguments: nil)
+      DispatchQueue.main.async {
+        self?.continuedProcessingChannel?.invokeMethod("expiring", arguments: nil)
+      }
       // A bounded grace period, not a wait for Dart's own confirmation:
       // the OS deadline is real and short, and a checkpoint already exists
       // from ordinary backgrounded operation even if this races it.

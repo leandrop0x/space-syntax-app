@@ -16,7 +16,7 @@ login keychain. Companion to asc-api.py, which can then regenerate the App
 Store profile to include every distribution certificate on the account — so
 each machine signs with its own key and nobody ever exports a .p12.
 """
-import base64, json, os, subprocess, sys, tempfile, time, urllib.request, urllib.error
+import base64, json, os, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error
 
 HOME = os.path.expanduser("~")
 cfg = json.load(open(f"{HOME}/.appstoreconnect/private_keys/upload.json"))
@@ -86,38 +86,39 @@ def call(method, path, body=None):
 work = tempfile.mkdtemp(prefix="asc-cert-")
 key_pem = f"{work}/dist.key"
 csr_pem = f"{work}/dist.csr"
-subprocess.run(["openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes",
-                "-keyout", key_pem, "-out", csr_pem,
-                "-subj", f"/CN={CERT_CN}/O=LEANDRO NICHOLAS POCO"],
-               check=True, capture_output=True)
+try:
+    subprocess.run(["openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes",
+                    "-keyout", key_pem, "-out", csr_pem,
+                    "-subj", f"/CN={CERT_CN}/O=LEANDRO NICHOLAS POCO"],
+                   check=True, capture_output=True)
 
-st, b = call("POST", "certificates", {
-    "data": {
-        "type": "certificates",
-        "attributes": {
-            "certificateType": CERT_TYPE,
-            "csrContent": open(csr_pem).read(),
-        },
-    }
-})
-if st not in (200, 201):
-    errs = b.get("errors") or []
-    detail = "; ".join(e.get("detail", e.get("title", "?")) for e in errs) or b
-    sys.exit(f"certificate request failed: HTTP {st}  {detail}")
+    st, b = call("POST", "certificates", {
+        "data": {
+            "type": "certificates",
+            "attributes": {
+                "certificateType": CERT_TYPE,
+                "csrContent": open(csr_pem).read(),
+            },
+        }
+    })
+    if st not in (200, 201):
+        errs = b.get("errors") or []
+        detail = "; ".join(e.get("detail", e.get("title", "?")) for e in errs) or b
+        sys.exit(f"certificate request failed: HTTP {st}  {detail}")
 
-attrs = b["data"]["attributes"]
-cert_der = base64.b64decode(attrs["certificateContent"])
-cert_path = f"{work}/dist.cer"
-open(cert_path, "wb").write(cert_der)
-print(f"issued: {attrs.get('name')}  serial {attrs.get('serialNumber')}  "
-      f"expires {attrs.get('expirationDate', '')[:10]}")
+    attrs = b["data"]["attributes"]
+    cert_der = base64.b64decode(attrs["certificateContent"])
+    cert_path = f"{work}/dist.cer"
+    open(cert_path, "wb").write(cert_der)
+    print(f"issued: {attrs.get('name')}  serial {attrs.get('serialNumber')}  "
+          f"expires {attrs.get('expirationDate', '')[:10]}")
 
-# Into the login keychain, with codesign allowed to use the key untended.
-kc = f"{HOME}/Library/Keychains/login.keychain-db"
-subprocess.run(["security", "import", key_pem, "-k", kc,
-                "-T", "/usr/bin/codesign", "-T", "/usr/bin/security"], check=True)
-subprocess.run(["security", "import", cert_path, "-k", kc], check=True)
-print("installed into the login keychain")
-for p in (key_pem, csr_pem):
-    os.unlink(p)
+    # Into the login keychain, with ONLY /usr/bin/codesign allowed to use the key untended.
+    kc = f"{HOME}/Library/Keychains/login.keychain-db"
+    subprocess.run(["security", "import", key_pem, "-k", kc,
+                    "-T", "/usr/bin/codesign"], check=True)
+    subprocess.run(["security", "import", cert_path, "-k", kc], check=True)
+    print("installed into the login keychain")
+finally:
+    shutil.rmtree(work, ignore_errors=True)
 subprocess.run(["security", "find-identity", "-v", "-p", "codesigning"])

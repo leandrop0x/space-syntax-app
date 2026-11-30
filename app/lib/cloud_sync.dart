@@ -56,7 +56,12 @@ String? _idFromCloudKey(String key) {
 }
 
 bool _idCanTravel(String id) =>
-    !isWorkFolderName(id) && !id.startsWith(sampleStudyPrefix);
+    id.isNotEmpty &&
+    !id.contains('/') &&
+    !id.contains('\\') &&
+    !id.contains('..') &&
+    !isWorkFolderName(id) &&
+    !id.startsWith(sampleStudyPrefix);
 
 String? _idOfCloudKey(String key) {
   if (key.startsWith('studyr:')) {
@@ -317,7 +322,7 @@ Future<int> syncStudies(String docs) async {
   final localIds = <String>{};
   if (dir.existsSync()) {
     for (final d in dir.listSync().whereType<Directory>()) {
-      localIds.add(d.path.split('/').last);
+      localIds.add(d.path.split(RegExp(r'[/\\]')).where((s) => s.isNotEmpty).last);
     }
   }
 
@@ -345,14 +350,33 @@ Future<int> syncStudies(String docs) async {
 
     final sdir = Directory('$docs/studies/$id')..createSync(recursive: true);
     final metaFile = File('${sdir.path}/meta.json');
+    final editsFile = File('${sdir.path}/edits.json');
     // Keep any results this device already computed: only the setup travels,
-    // so a stale local payload is still this study's payload.
+    // so a stale local payload is still this study's payload unless the
+    // synced setup changed what network was analysed.
     var meta = <String, dynamic>{};
     if (metaFile.existsSync()) {
       try {
         meta = jsonDecode(metaFile.readAsStringSync()) as Map<String, dynamic>;
       } catch (_) {}
     }
+    final hasPayload = File('${sdir.path}/engine_out.json').existsSync();
+    final newEditsJson = jsonEncode(theirs.edits);
+    var oldEditsJson = '[]';
+    if (editsFile.existsSync()) {
+      try {
+        oldEditsJson = jsonEncode(jsonDecode(editsFile.readAsStringSync()));
+      } catch (_) {}
+    }
+    final networkChanged = hasPayload &&
+        meta.isNotEmpty &&
+        (((meta['study_m'] as num?)?.toDouble() ?? 2000) != theirs.studyM ||
+            (meta['include_private'] == true) != theirs.includePrivate ||
+            (meta['exclude_motorways'] == true) != theirs.excludeMotorways ||
+            ((meta['graph_variant'] as String?) ?? 'vehicular') != theirs.graphVariant ||
+            ((meta['exclude_shadow_footways'] as bool?) ?? true) !=
+                theirs.excludeShadowFootways ||
+            oldEditsJson != newEditsJson);
     meta.addAll({
       'lat': theirs.lat,
       'lon': theirs.lon,
@@ -370,14 +394,19 @@ Future<int> syncStudies(String docs) async {
       if (theirs.regionName != null) 'region_name': theirs.regionName,
       if (theirs.name != null && theirs.name!.isNotEmpty) 'name': theirs.name,
       'updated': theirs.updated.toIso8601String(),
+      if (networkChanged) 'engine_build': 0,
     });
     // `saved` means "when this was computed". A study that arrived here has not
     // been computed on this device, so it only gets one if it had none.
     meta.putIfAbsent('saved', () => theirs.updated.toIso8601String());
     meta.putIfAbsent('gates', () => 0);
-    meta['from_cloud'] = !File('${sdir.path}/engine_out.json').existsSync();
-    metaFile.writeAsStringSync(jsonEncode(meta));
-    File('${sdir.path}/edits.json').writeAsStringSync(jsonEncode(theirs.edits));
+    meta['from_cloud'] = !hasPayload;
+    final metaTmp = File('${sdir.path}/meta.json.tmp')
+      ..writeAsStringSync(jsonEncode(meta));
+    metaTmp.renameSync(metaFile.path);
+    final editsTmp = File('${sdir.path}/edits.json.tmp')
+      ..writeAsStringSync(newEditsJson);
+    editsTmp.renameSync(editsFile.path);
     if (mine == null) arrived++;
   }
   return arrived;

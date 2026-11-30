@@ -190,7 +190,17 @@ Region? _stubFromCells(Directory d) {
   );
 }
 
+bool _safeRegionId(String id) =>
+    id.isNotEmpty &&
+    id.length <= 80 &&
+    !id.startsWith('.') &&
+    !id.contains('..') &&
+    !id.contains('/') &&
+    !id.contains(r'\') &&
+    RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(id);
+
 void deleteRegion(String docs, String id) {
+  if (!_safeRegionId(id)) return;
   final d = Directory('${regionsDir(docs)}/$id');
   if (d.existsSync()) d.deleteSync(recursive: true);
 }
@@ -557,13 +567,18 @@ class RegionProgress {
 /// has none yet. Fixed at creation — renaming changes the manifest only, so
 /// resuming and the studies inside never lose track of it.
 String regionIdFor(String name, double lat, double lon) {
-  final fromName = name.trim().replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_').toLowerCase();
-  if (fromName.replaceAll('_', '').isNotEmpty) return fromName;
+  var fromName = name.trim().replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_').toLowerCase();
+  fromName = fromName.replaceAll(RegExp(r'\.+'), '_').replaceAll(RegExp(r'^[_.-]+'), '');
+  if (fromName.length > 64) fromName = fromName.substring(0, 64);
+  if (fromName.replaceAll('_', '').isNotEmpty && _safeRegionId(fromName)) {
+    return fromName;
+  }
   return 'r_${lat.toStringAsFixed(2)}_${lon.toStringAsFixed(2)}';
 }
 
 /// Rename a region (P11): the manifest's name only; the folder id stays.
 void renameRegion(String docs, String id, String name) {
+  if (!_safeRegionId(id)) return;
   final f = File('${regionsDir(docs)}/$id/region.json');
   if (!f.existsSync() || name.trim().isEmpty) return;
   final m = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
@@ -637,6 +652,7 @@ Future<Region> downloadRegion({
         bytes: nBytes,
         complete: isComplete,
         failed: nFailed,
+        squares: isComplete && (prev == null || prev.squares == 1) ? 1 : (prev?.squares ?? 0),
       );
   var timestamp = prev?.timestamp ?? 'unknown';
   manifest.writeAsStringSync(jsonEncode(
@@ -685,12 +701,13 @@ Future<Region> downloadRegion({
         sample.clear();
       }
     }
-    if (tile.ways.isNotEmpty) {
+    if (tile.ways.isNotEmpty || tile.relations.isNotEmpty) {
       final payload = jsonEncode({
         'source': 'overpass',
         'timestamp': tile.timestamp,
         'nodes': tile.nodes,
         'ways': tile.ways,
+        if (tile.relations.isNotEmpty) 'relations': tile.relations,
       });
       out.writeAsBytesSync(gzip.encode(utf8.encode(payload)));
       bytes += out.lengthSync();

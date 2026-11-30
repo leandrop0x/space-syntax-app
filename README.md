@@ -1,50 +1,51 @@
-# Space Syntax App
+# SpaceSyntaxApp (v2 Release — `1.1.0+47`)
 
-An on-device mobile app (iOS + Android, desktop later) that runs space syntax
-analysis on OpenStreetMap street networks: segment angular NACH / NAIN at radii
-400–5000 m and Rn, computed entirely on the phone, with exports that the space
-syntax research community can verify in depthmapX and QGIS.
+An on-device Space Syntax application for **macOS, Windows, iOS, and Android**
+that runs tulip-1024 angular segment analysis on OpenStreetMap street and
+walkable networks, held to exact numerical agreement with **UCL `depthmapX`
+v0.9.1**.
 
-## Repository layout
+## Highlights in v2 (`1.1.0+47`, Engine Ruleset `1.1`)
+
+- **`depthmapX` Curve & Segment Alignment:** Implements Ramer–Douglas–Peucker
+  GPS-jitter simplification (`3.0 m` vehicular, `1.5 m` walkable; following
+  Kolovou et al., 2017) plus bend and loop splitting so curved streets become
+  straight `depthmapX` segments natively across every platform.
+- **Route-Bounded Metric Radii:** Carries a per-radius coverage bitmask through
+  a cyclic 514-slot tulip-1024 Dial bucket queue (`segmtulip.cpp` semantics),
+  supporting arbitrary numbers of radii and resumable chunked checkpoints.
+- **Vehicular & Walkable Networks:** Analyses both vehicular RCL networks (with
+  optional motorway/expressway/tollway exclusion) and walkable networks
+  (plazas/squares opened via visibility/spine rules, multipolygon inner-courtyard
+  holes respected, footways, steps, and dual carriageways preserved).
+- **Normalised Measures (Hillier & Yang 2012, JOSS 3(2), Appendix 2):**
+  - `NACH_r = log(CH_r + 1) / log(TD_r + 3)`
+  - `NAIN_r = (NC_r + 2)^1.2 / TD_r` (with `NAIN_tk` and `NAIN_mt` exported
+    alongside in CSV/GeoJSON for cross-tool comparison).
+- **Cross-Platform Desktop & Mobile:** Native builds for macOS (universal
+  `arm64 + x86_64`), Windows (`x64`), iOS, and Android (`arm64-v8a`,
+  `armeabi-v7a`, `x86_64`).
+
+## Repository Layout
 
 ```
-docs/     methods-spec.md   — Methods Specification v0.1 (the contract for the
-                              engine; written to be implemented against without
-                              further design decisions; depthmapX is the oracle)
-          methods-spec.pdf  — same, typeset for review
+core/
+  ss-core/   Rust analysis engine (OSM parse, clean, squares, tulip-1024 ASA, export)
+  ss-ffi/    C ABI dynamic/static library for Flutter (macOS, Windows, iOS, Android)
+  ss-cli/    Command-line runner & Overpass fetcher for reproducible research
+  LICENSE    GNU GPLv3+ licence with UCL depthmapX / salalib attribution
 
-design/   space-syntax-mobile-ui.html — 10-screen mockup board (open in browser)
-          space-syntax-mobile-ui.pdf  — same, one screen per page
-          artboards/                  — individual screen sources + canvas layout
-          renders/                    — 2x PNG renders of each screen
-
-tools/    md2pdf.py, shots2pdf.py     — document/render build scripts
+app/         Flutter application (iOS, Android, macOS, Windows)
+docs/        Methods specification, SSS paper draft, and privacy policy
+tools/       Platform build scripts (build-macos.sh, build-ios.sh,
+             build-android.sh, build-windows.ps1) and depthmapX oracle rig
 ```
 
-## Key decisions (frozen 2026-08-20)
+## Licensing & Attribution
 
-- **Mirror depthmapX exactly** — tulip-1024 angular analysis; `depthmapXcli` /
-  salalib is the numerical oracle in CI. See `docs/methods-spec.md` §0, §12.
-- **v1 scope:** vehicular graph only, analysed at all radii (incl. 400–1200 m);
-  pedestrian graph variant (twinned carriageways kept, crossings in) is v1.1.
-- **Cleaning:** fully automatic (roundabouts, twins, slip roads, stubs, gated
-  roads) with a complete audit log; parameters in spec Table 2.
-- **Stack:** shared Rust core (parse / clean / analyse / export) + Flutter UI +
-  MapLibre. Same core targets a CLI and future macOS/Windows/Linux apps.
-- **Exports are the public API:** GeoPackage + DXF + unlinks + CSV + manifest +
-  cleaning log per study, ODbL-attributed.
-- **Benchmark locality:** suburban Metro Manila (not Intramuros); validation
-  also against Space Syntax OpenMapping (GB).
-
-## Next steps
-
-1. depthmapXcli checking rig (staff) — spec §12.1
-2. Rust performance spike: parse → clean → angular choice on a Metro Manila
-   extract, on-device — spec §12.4 budgets
-3. Work package 1 for implementation: spec §5–§7 (topology, cleaning,
-   segmentation) with synthetic fixtures
-
-## Data licensing
-
-Street network data © OpenStreetMap contributors, ODbL 1.0. Exported study
-bundles are derivative databases under ODbL.
+- **Analysis Engine (`core/`):** Licensed under **GNU General Public License
+  v3.0 or later (`GPL-3.0-or-later`)**, crediting Alasdair Turner, Tasos
+  Varoudis, Petros Koutsolampros, and the `depthmapX` development team at
+  University College London (`salalib`). See `core/LICENSE`.
+- **Data:** Street network data © OpenStreetMap contributors, licensed under
+  ODbL 1.0. Satellite imagery © Esri and its data providers.

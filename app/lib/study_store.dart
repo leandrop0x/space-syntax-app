@@ -358,7 +358,7 @@ String savedWhen(DateTime t, DateTime now) {
 }
 
 StudyEntry? readStudy(String dir, {String? liveId}) {
-  final id = dir.split('/').where((s) => s.isNotEmpty).last;
+  final id = dir.split(RegExp(r'[/\\]')).where((s) => s.isNotEmpty).last;
   var meta = readStudyMeta(dir);
   if (meta == null) {
     // A run started before manifests were written first leaves a folder

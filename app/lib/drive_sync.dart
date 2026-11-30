@@ -87,7 +87,10 @@ class DriveCloudBackend implements CloudBackend {
 
   @override
   Future<bool> available() async {
-    if (!_switch().on) return false;
+    if (!_switch().on) {
+      _cache.clear();
+      return false;
+    }
     try {
       return await files.ready();
     } catch (_) {
@@ -167,8 +170,9 @@ class _AuthClient extends http.BaseClient {
   final http.Client _inner = http.Client();
   _AuthClient(this._headers);
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) =>
-      _inner.send(request..headers.addAll(_headers));
+  Future<http.StreamedResponse> send(http.BaseRequest request) => _inner
+      .send(request..headers.addAll(_headers))
+      .timeout(const Duration(seconds: 30));
   @override
   void close() => _inner.close();
 }
@@ -218,13 +222,30 @@ class GoogleDriveFiles implements DriveFiles {
   }
 
   Future<T> _api<T>(Future<T> Function(drive.DriveApi) f) async {
-    final h = await _headers();
-    if (h == null) throw StateError('Drive permission missing');
-    final client = _AuthClient(h);
+    Future<T> attempt() async {
+      final h = await _headers();
+      if (h == null) throw StateError('Drive permission missing');
+      final client = _AuthClient(h);
+      try {
+        return await f(drive.DriveApi(client));
+      } finally {
+        client.close();
+      }
+    }
+
     try {
-      return await f(drive.DriveApi(client));
-    } finally {
-      client.close();
+      return await attempt();
+    } on drive.DetailedApiRequestError catch (e) {
+      if (e.status == 401 && _lastToken != null) {
+        final stale = _lastToken!;
+        _lastToken = null;
+        try {
+          await GoogleSignInPlatform.instance.clearAuthorizationToken(
+              ClearAuthorizationTokenParams(accessToken: stale));
+        } catch (_) {}
+        return await attempt();
+      }
+      rethrow;
     }
   }
 

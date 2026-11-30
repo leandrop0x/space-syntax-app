@@ -17,8 +17,12 @@ import 'dart:ui' show Rect;
 import 'package:archive/archive_io.dart';
 import 'package:share_plus/share_plus.dart';
 
-import 'pipeline.dart' show studyIdOf;
+import 'pipeline.dart' show drainSidecarWrites, studyIdOf;
 import 'study_store.dart' show isRegionStudyId, regionStudyIdFor, studyBoxFromJson;
+
+const _maxTransferEntries = 32;
+const _maxMetaBytes = 10 * 1024 * 1024;
+const _maxUnpackedBytes = 2 * 1024 * 1024 * 1024;
 
 /// A shareable pin: everything needed to set up the same study elsewhere.
 class SharedPin {
@@ -64,11 +68,17 @@ class SharedPin {
     try {
       final m = jsonDecode(text) as Map<String, dynamic>;
       if (m['kind'] != 'space-syntax-pin') return null;
+      final lat = (m['lat'] as num).toDouble();
+      final lon = (m['lon'] as num).toDouble();
+      if (!lat.isFinite || !lon.isFinite || lat.abs() > 85 || lon.abs() > 180) {
+        return null;
+      }
       return SharedPin(
-        lat: (m['lat'] as num).toDouble(),
-        lon: (m['lon'] as num).toDouble(),
+        lat: lat,
+        lon: lon,
         radii: ((m['radii'] as List?) ?? [])
             .map((r) => (r as num).toDouble())
+            .where((r) => r.isFinite && r > 0)
             .toList(),
         includePrivate: m['include_private'] == true,
         excludeMotorways: m['exclude_motorways'] == true,
@@ -102,6 +112,7 @@ Future<String> writeStudyTransfer({
   required String studyId,
   required String outPath,
 }) async {
+  await drainSidecarWrites();
   final dir = Directory('$docs/studies/$studyId');
   if (!dir.existsSync()) {
     throw Exception('That study is not on this device.');
@@ -190,8 +201,28 @@ Future<ImportResult> importFile(String docs, String path) async {
   // time, straight to disk, in _unpackStudy.
   InputFileStream? input;
   try {
+    await drainSidecarWrites();
     input = InputFileStream(path);
     final archive = ZipDecoder().decodeBuffer(input);
+    if (archive.files.length > _maxTransferEntries) {
+      return const ImportResult(
+          ImportKind.unknown, 'That zip has too many files to be a study transfer.');
+    }
+    var totalUnpacked = 0;
+    for (final e in archive.files) {
+      if (e.isSymbolicLink ||
+          e.name.contains('..') ||
+          e.name.contains('\\') ||
+          e.size < 0) {
+        return const ImportResult(
+            ImportKind.unknown, 'That zip contains an unsafe file entry.');
+      }
+      totalUnpacked += e.size;
+      if (totalUnpacked > _maxUnpackedBytes) {
+        return const ImportResult(
+            ImportKind.unknown, 'That study archive exceeds the 2 GB safety limit.');
+      }
+    }
     final regionEntry = archive.files
         .where((e) => e.name.split('/').last == regionStudyManifest)
         .firstOrNull;
@@ -205,10 +236,18 @@ Future<ImportResult> importFile(String docs, String path) async {
     // read the pin out of meta.json to derive the study id
     final metaEntry = regionEntry ??
         archive.files.firstWhere((e) => e.name.endsWith('meta.json'));
+    if (metaEntry.size > _maxMetaBytes) {
+      return const ImportResult(
+          ImportKind.unknown, 'That study manifest is unexpectedly large.');
+    }
     final meta = jsonDecode(utf8.decode(metaEntry.content as List<int>))
         as Map<String, dynamic>;
     final lat = (meta['lat'] as num).toDouble();
     final lon = (meta['lon'] as num).toDouble();
+    if (!lat.isFinite || !lon.isFinite || lat.abs() > 85 || lon.abs() > 180) {
+      return const ImportResult(
+          ImportKind.unknown, 'That study manifest has invalid coordinates.');
+    }
     // A pedestrian bundle must land in its OWN folder — deriving the id
     // from lat/lon alone would put it in the vehicular study's folder at
     // the same pin and overwrite its engine_out.json/results.bin in place.
@@ -222,7 +261,30 @@ Future<ImportResult> importFile(String docs, String path) async {
     final id = box != null
         ? regionStudyIdFor(box, graphVariant)
         : studyIdOf(lat, lon, graphVariant);
-    _unpackStudy(archive, Directory('$docs/studies/$id'));
+    Directory('$docs/studies').createSync(recursive: true);
+    final dest = Directory('$docs/studies/$id');
+    final tmp = Directory('$docs/studies/.$id.import.tmp');
+    final backup = Directory('$docs/studies/.$id.old.tmp');
+    if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    if (backup.existsSync()) backup.deleteSync(recursive: true);
+    try {
+      _unpackStudy(archive, tmp);
+      if (dest.existsSync()) dest.renameSync(backup.path);
+      tmp.renameSync(dest.path);
+      if (backup.existsSync()) backup.deleteSync(recursive: true);
+    } catch (_) {
+      if (!dest.existsSync() && backup.existsSync()) {
+        try {
+          backup.renameSync(dest.path);
+        } catch (_) {}
+      }
+      if (tmp.existsSync()) {
+        try {
+          tmp.deleteSync(recursive: true);
+        } catch (_) {}
+      }
+      rethrow;
+    }
     final label = (meta['name'] as String?) ?? id;
     return ImportResult(ImportKind.study, 'Imported "$label"', studyId: id);
   } catch (e) {
@@ -236,9 +298,12 @@ Future<ImportResult> importFile(String docs, String path) async {
 void _unpackStudy(Archive archive, Directory dest) {
   dest.createSync(recursive: true);
   for (final e in archive.files) {
-    if (!e.isFile) continue;
+    if (!e.isFile || e.isSymbolicLink) continue;
+    if (e.name.contains('..') || e.name.contains('\\')) {
+      throw const FormatException('unsafe archive path');
+    }
     final name = e.name.split('/').last;
-    if (name == 'transfer.json' || name.isEmpty) continue;
+    if (name == 'transfer.json' || name.isEmpty || name.startsWith('.')) continue;
     // one entry at a time, decompressed to disk without holding it whole
     final out = OutputFileStream(
         '${dest.path}/${name == regionStudyManifest ? 'meta.json' : name}');

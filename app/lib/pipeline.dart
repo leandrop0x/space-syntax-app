@@ -214,14 +214,12 @@ Future<String> acquireStudyExtract(StudyParams p,
         : acquireExtract(
             docs: p.docs, lat: p.lat, lon: p.lon, fetchR: p.fetchRadius, onStatus: onStatus);
 
-/// The build whose engine last changed what the numbers MEAN — build 25's
-/// route-bounded radius (spec §8.1a). Stamped into meta.json when results are
-/// saved; a study with results and a lower stamp (or none, which is every
-/// study saved before this field existed) was computed the old way and its
-/// finite-radius numbers need re-running. Bump ONLY when an engine change
-/// makes saved numbers non-comparable, and update the punchlist note when
-/// you do.
-const int engineNumbersBuild = 25;
+/// The build whose engine last changed what the numbers MEAN — build 47's
+/// Kolovou et al. (2017) curve simplification + bend splitting (`ruleset_version`
+/// 1.1), aligning curved streets with depthmapX straight segments. Stamped into
+/// meta.json when results are saved; a study with results and a lower stamp
+/// was computed the old way and needs re-running before exact radius merges.
+const int engineNumbersBuild = 47;
 
 /// Does this saved study predate the current engine numbers? Only studies
 /// that actually hold results can be stale — a pin synced from another device
@@ -423,6 +421,10 @@ Future<void> _drainSidecarWrites() async {
     await Future.wait(List.of(_pendingSidecarWrites));
   }
 }
+
+/// Public barrier for callers that read, zip, rewrite or delete a study folder
+/// without claiming the engine (transfer, rerun, library delete).
+Future<void> drainSidecarWrites() => _drainSidecarWrites();
 
 /// Build the small files the library and the atlas read, off the UI thread.
 ///
@@ -1078,7 +1080,7 @@ class StudyRun extends ChangeNotifier {
     }
     // hold the screen awake: iOS suspends (and then kills) backgrounded apps
     // mid-analysis - the likeliest cause of unexplained field crashes
-    WakelockPlus.enable();
+    unawaited(WakelockPlus.enable().catchError((_) {}));
     stages[i] = StageState.running;
     error = null;
     notifyListeners();
@@ -1215,7 +1217,7 @@ class StudyRun extends ChangeNotifier {
         } catch (_) {}
       }
     } finally {
-      if (!busy) WakelockPlus.disable();
+      if (!busy) unawaited(WakelockPlus.disable().catchError((_) {}));
       notifyListeners();
     }
   }
@@ -1257,6 +1259,7 @@ class StudyRun extends ChangeNotifier {
     try {
       return await _runAnalysisChunks(ckpt, sdir);
     } finally {
+      ContinuedProcessing.onExpiring = null;
       unawaited(ContinuedProcessing.stop());
     }
   }

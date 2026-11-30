@@ -44,9 +44,12 @@ class DeviceBudget {
   });
 
   static Future<DeviceBudget> read() async {
-    // macOS and Android report a real budget too now — without it the Mac was
-    // warning against a phantom 1.2 GB fallback on a 16 GB machine.
-    if (!Platform.isIOS && !Platform.isMacOS && !Platform.isAndroid) {
+    // macOS, Windows and Android report a real budget too now — without it a
+    // desktop warns against a phantom 1.2 GB fallback on a 16+ GB machine.
+    if (!Platform.isIOS &&
+        !Platform.isMacOS &&
+        !Platform.isAndroid &&
+        !Platform.isWindows) {
       return const DeviceBudget(
         availableBytes: 0,
         physicalBytes: 0,
@@ -257,7 +260,7 @@ SizeEstimate assessStudy({
       headline: 'High crash risk on this device',
       detail:
           '$size $needs, so '
-          '${memoryStopWords(isMacOS: Platform.isMacOS, isIOS: Platform.isIOS, isAndroid: Platform.isAndroid)} '
+          '${memoryStopWords(isMacOS: Platform.isMacOS, isIOS: Platform.isIOS, isAndroid: Platform.isAndroid, isWindows: Platform.isWindows)} '
           'before it finishes — likely more than once. Progress is saved as '
           'it goes and you can resume, so you may still get there; each '
           'attempt takes roughly ${minutes.round()} minutes — a planning '
@@ -391,8 +394,9 @@ String memoryStopWords({
   required bool isMacOS,
   required bool isIOS,
   required bool isAndroid,
+  bool isWindows = false,
 }) {
-  if (isMacOS) {
+  if (isMacOS || isWindows) {
     return 'the system will be under heavy memory pressure and may stop the run';
   }
   if (isIOS) return 'iOS will probably stop the run';

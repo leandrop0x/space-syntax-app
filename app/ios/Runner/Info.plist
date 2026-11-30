@@ -46,8 +46,6 @@
 	<string>Scans the code shown by your other device to receive a study.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Sends a finished study straight to your other device on the same Wi-Fi. Nothing goes over the internet.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Centres the map on where you are standing. The app never uses your location in the background, and it is never stored or sent anywhere.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Centres the map on where you are standing, so you can drop a pin or download the area around you. Your location is never stored or sent anywhere.</string>
 	<key>UIApplicationSceneManifest</key>

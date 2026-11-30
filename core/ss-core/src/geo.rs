@@ -55,7 +55,10 @@ impl UtmZone {
         let e2 = F * (2.0 - F);
         let ep2 = e2 / (1.0 - e2);
         let phi = lat.to_radians();
-        let dlam = (lon - self.lon0()).to_radians();
+        // Wrap delta-longitude across the antimeridian so a study near +-180 E/W
+        // (e.g. Taveuni / Fiji, UTM zones 1 and 60) never jumps by 360 degrees.
+        let dlon = ((lon - self.lon0() + 180.0).rem_euclid(360.0)) - 180.0;
+        let dlam = dlon.to_radians();
         let (sin_p, cos_p) = (phi.sin(), phi.cos());
         let n = A / (1.0 - e2 * sin_p * sin_p).sqrt();
         let t = (sin_p / cos_p).powi(2);
@@ -116,7 +119,8 @@ impl UtmZone {
                     * d.powi(5)
                     / 120.0)
                 / cos1;
-        (lat.to_degrees(), lon.to_degrees())
+        let lon_deg = ((lon.to_degrees() + 180.0).rem_euclid(360.0)) - 180.0;
+        (lat.to_degrees(), lon_deg)
     }
 }
 
@@ -202,6 +206,96 @@ pub fn point_seg_dist(p: Pt, a: Pt, b: Pt) -> f64 {
     }
     let t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
     Pt { x: a.x + t * dx, y: a.y + t * dy }.dist(&p)
+}
+
+///Iterative Ramer-Douglas-Peucker simplification for an open polyline.
+fn dp_open(poly: &[Pt], tol: f64) -> Vec<Pt> {
+    let n = poly.len();
+    if n <= 2 || tol <= 0.0 {
+        return poly.to_vec();
+    }
+    let mut keep = vec![false; n];
+    keep[0] = true;
+    keep[n - 1] = true;
+    let mut stack = vec![(0usize, n - 1)];
+    while let Some((lo, hi)) = stack.pop() {
+        if hi <= lo + 1 {
+            continue;
+        }
+        let (a, b) = (poly[lo], poly[hi]);
+        let mut best_d = -1.0f64;
+        let mut best_i = lo;
+        for (i, &p) in poly.iter().enumerate().take(hi).skip(lo + 1) {
+            let d = point_seg_dist(p, a, b);
+            if d > best_d {
+                best_d = d;
+                best_i = i;
+            }
+        }
+        if best_d > tol {
+            keep[best_i] = true;
+            stack.push((lo, best_i));
+            stack.push((best_i, hi));
+        }
+    }
+    (0..n).filter(|&i| keep[i]).map(|i| poly[i]).collect()
+}
+
+/// Kolovou et al. (2017, SSS11) Ramer-Douglas-Peucker simplification before
+/// splitting polylines into straight `depthmapX` segments.
+///
+/// Endpoints `poly[0]` and `poly[last]` are never moved. Closed self-loops
+/// (`poly[0]` == `poly[last]`) are split at their farthest point first and
+/// guaranteed to retain at least 3 distinct corners (4 vertices with closing
+/// point) so a real loop never collapses into two coincident chords.
+pub fn simplify_polyline_dp(poly: &[Pt], tol: f64) -> Vec<Pt> {
+    let n = poly.len();
+    if n <= 2 || tol <= 0.0 {
+        return poly.to_vec();
+    }
+    if poly[0].dist(&poly[n - 1]) <= 1e-6 && n >= 4 {
+        let mut k1 = 1usize;
+        let mut max_d = -1.0f64;
+        for (i, &p) in poly.iter().enumerate().take(n - 1).skip(1) {
+            let d = p.dist(&poly[0]);
+            if d > max_d {
+                max_d = d;
+                k1 = i;
+            }
+        }
+        if max_d <= 1e-6 {
+            return poly.to_vec();
+        }
+        let h1 = dp_open(&poly[..=k1], tol);
+        let h2 = dp_open(&poly[k1..], tol);
+        let mut out = h1;
+        out.extend_from_slice(&h2[1..]);
+        if out.len() < 4 {
+            // Loop is narrower than 2 * tol: retain the vertex farthest from
+            // the diameter chord [poly[0], poly[k1]] so it stays a triangle.
+            let mut k2 = None;
+            let mut best_off = 1e-6f64;
+            for (i, &p) in poly.iter().enumerate().take(n - 1).skip(1) {
+                if i == k1 {
+                    continue;
+                }
+                let d = point_seg_dist(p, poly[0], poly[k1]);
+                if d > best_off {
+                    best_off = d;
+                    k2 = Some(i);
+                }
+            }
+            if let Some(idx) = k2 {
+                out = if idx < k1 {
+                    vec![poly[0], poly[idx], poly[k1], poly[n - 1]]
+                } else {
+                    vec![poly[0], poly[k1], poly[idx], poly[n - 1]]
+                };
+            }
+        }
+        return out;
+    }
+    dp_open(poly, tol)
 }
 
 // --- Squares (S2, spec §2/§10): point-in-polygon and interior-point helpers ---
@@ -387,6 +481,58 @@ mod tests {
         assert!((bearing(o, Pt { x: 0.0, y: 1.0 }) - 0.0).abs() < 1e-9);
         assert!((bearing(o, Pt { x: 1.0, y: 0.0 }) - 90.0).abs() < 1e-9);
         assert!((ang_diff(350.0, 10.0) - 20.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn antimeridian_projection_stays_continuous() {
+        // Fiji / Taveuni straddles +-180 E/W (zone 60 east of +174 E, zone 1
+        // east of -180 W). A study pinned at +179.99 E with a street node 2 km
+        // east at -179.99 W must project ~2.1 km apart, not wrap 360 degrees.
+        let z60 = UtmZone::for_pin(-16.8, 179.99);
+        assert_eq!(z60.zone, 60);
+        let a = z60.project(-16.8, 179.99);
+        let b = z60.project(-16.8, -179.99);
+        let d = a.dist(&b);
+        assert!((d - 2132.0).abs() < 20.0, "antimeridian distance jumped to {d} m");
+        let (lat_b, lon_b) = z60.unproject(b);
+        assert!((lat_b - -16.8).abs() < 1e-6);
+        assert!((lon_b - -179.99).abs() < 1e-6, "unprojected lon={lon_b}");
+    }
+
+    #[test]
+    fn douglas_peucker_removes_jitter_keeps_bends_and_loops() {
+        // 1. Sub-tolerance GPS jitter (1.5 m) on a 200 m straight street collapses to 2 pts
+        let jitter = vec![
+            Pt { x: 0.0, y: 0.0 },
+            Pt { x: 50.0, y: 1.2 },
+            Pt { x: 120.0, y: -1.4 },
+            Pt { x: 200.0, y: 0.0 },
+        ];
+        assert_eq!(simplify_polyline_dp(&jitter, 3.0), vec![jitter[0], jitter[3]]);
+
+        // 2. Genuine 90-degree curve (radius 60 m -> ~17.6 m off chord) retains corners
+        let arc: Vec<Pt> = (0..=8)
+            .map(|i| {
+                let a = i as f64 / 8.0 * std::f64::consts::FRAC_PI_2;
+                Pt { x: 60.0 * a.sin(), y: 60.0 * (1.0 - a.cos()) }
+            })
+            .collect();
+        let simp = simplify_polyline_dp(&arc, 3.0);
+        assert!(simp.len() >= 3, "real curve must retain interior bend(s): {simp:?}");
+        assert_eq!(simp.first(), arc.first());
+        assert_eq!(simp.last(), arc.last());
+
+        // 3. Narrow closed loop (width 2 m < 2 * 3.0 m) still retains >= 4 vertices (triangle)
+        let narrow_loop = vec![
+            Pt { x: 0.0, y: 0.0 },
+            Pt { x: 20.0, y: 1.0 },
+            Pt { x: 40.0, y: 0.0 },
+            Pt { x: 20.0, y: -1.0 },
+            Pt { x: 0.0, y: 0.0 },
+        ];
+        let sl = simplify_polyline_dp(&narrow_loop, 3.0);
+        assert!(sl.len() >= 4, "closed loop must never collapse to 2 chords: {sl:?}");
+        assert_eq!(sl.first(), sl.last());
     }
 }
 

@@ -54,10 +54,12 @@ class JsonScan {
     final start = i;
     var plain = true;
     while (true) {
+      if (i >= b.length) throw const FormatException('unterminated string');
       final c = b[i];
       if (c == 0x22) break;
       if (c == 0x5C) {
         plain = false;
+        if (i + 1 >= b.length) throw const FormatException('unterminated escape');
         i += 2;
         continue;
       }
@@ -96,8 +98,10 @@ class JsonScan {
     if (c == 0x22) {
       i++;
       while (true) {
+        if (i >= b.length) throw const FormatException('unterminated string');
         final d = b[i];
         if (d == 0x5C) {
+          if (i + 1 >= b.length) throw const FormatException('unterminated escape');
           i += 2;
         } else if (d == 0x22) {
           i++;
@@ -111,6 +115,7 @@ class JsonScan {
       // walk nested brackets, stepping over strings
       var depth = 0;
       while (true) {
+        if (i >= b.length) throw const FormatException('unterminated container');
         final d = b[i];
         if (d == 0x22) {
           skip();

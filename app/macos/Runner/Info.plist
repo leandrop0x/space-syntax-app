@@ -24,6 +24,8 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scans the code shown by your other device to receive a study.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Sends a finished study straight to your other device on the same Wi-Fi. Nothing goes over the internet.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSMainNibFile</key>

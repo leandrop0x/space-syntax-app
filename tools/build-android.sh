@@ -43,7 +43,7 @@ export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$(ls -d $ANDROID_HOME/ndk/* 2>/dev/n
 
 # Play ships every ABI: the store slices the bundle per device, so a phone
 # still downloads only its own engine.
-if [ "$1" = "all" ] || [ "$1" = "play" ]; then
+if [ "$1" = "all" ] || [ "$1" = "bundle" ] || [ "$1" = "play" ]; then
   TARGETS=(arm64-v8a armeabi-v7a x86_64)
 else
   TARGETS=(arm64-v8a)
@@ -53,8 +53,7 @@ ARGS=()
 for t in $TARGETS; do ARGS+=(-t $t); done
 ENGINE_CMD=(~/.cargo/bin/cargo ndk $ARGS -o "$ROOT/app/android/app/src/main/jniLibs"
   build --release -p ss-ffi)
-# --no-confirm: build 45 only (the owner approved this upload, 16 Oct); drop it afterwards
-RELEASE_CMD=("$SHOREBIRD" release android --artifact aab --flutter-version "$FLUTTER_PIN" --no-confirm)
+RELEASE_CMD=("$SHOREBIRD" release android --artifact aab --flutter-version "$FLUTTER_PIN")
 
 if [ -n "$DRY_RUN" ]; then
   echo "DRY RUN - nothing is run"
@@ -64,6 +63,10 @@ if [ -n "$DRY_RUN" ]; then
     echo "== app   (in app/)"
     echo "   ${RELEASE_CMD[*]}"
     echo "   output: app/build/app/outputs/bundle/release/app-release.aab"
+  elif [ "$1" = "bundle" ]; then
+    echo "== app   (in app/)"
+    echo "   ~/dev/flutter/bin/flutter build appbundle --release"
+    echo "   output: app/build/app/outputs/bundle/release/app-release.aab"
   else
     echo "== app   (in app/)"
     echo "   ~/dev/flutter/bin/flutter build apk --release"
@@ -72,6 +75,7 @@ if [ -n "$DRY_RUN" ]; then
 fi
 
 echo "== engine ($TARGETS)"
+rm -rf "$ROOT/app/android/app/src/main/jniLibs"
 cd core
 "${ENGINE_CMD[@]}"
 cd "$ROOT"
@@ -105,6 +109,9 @@ if [ "$1" = "play" ]; then
   # same signing as before: Gradle reads the upload key through key.properties
   "${RELEASE_CMD[@]}"
   OUT=build/app/outputs/bundle/release/app-release.aab
+elif [ "$1" = "bundle" ]; then
+  ~/dev/flutter/bin/flutter build appbundle --release
+  OUT=build/app/outputs/bundle/release/app-release.aab
 else
   ~/dev/flutter/bin/flutter build apk --release
   OUT=build/app/outputs/flutter-apk/app-release.apk
@@ -115,7 +122,7 @@ echo "== verify"
 # without it every fetch fails silently, so the build asserts it is present.
 # The two formats need different readers: an APK's manifest is binary XML with
 # a UTF-16 string pool (aapt2 decodes it), an AAB's is protobuf with UTF-8.
-if [ "$1" = "play" ]; then
+if [ "$1" = "play" ] || [ "$1" = "bundle" ]; then
   unzip -p "$OUT" base/manifest/AndroidManifest.xml | strings \
     | grep -q 'android.permission.INTERNET'
 else

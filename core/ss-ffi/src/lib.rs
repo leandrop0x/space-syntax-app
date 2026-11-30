@@ -20,14 +20,13 @@ use ss_core::graph::{BuildStats, Net};
 use ss_core::model::{CleaningSummary, Extract, Gate, GraphVariant, LogRow};
 use ss_core::segment::SegGraph;
 use ss_core::{apply_gates, AppliedGate, StudyConfig};
-use std::cell::RefCell;
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Mutex;
 
-thread_local! {
-    static PANIC_MSG: RefCell<String> = const { RefCell::new(String::new()) };
-}
+/// Process-wide last panic message so a panic on a Rayon worker thread is
+/// captured just as reliably as one on the calling FFI thread.
+static LAST_PANIC: Mutex<String> = Mutex::new(String::new());
 
 fn install_panic_hook() {
     use std::sync::Once;
@@ -35,7 +34,7 @@ fn install_panic_hook() {
     ONCE.call_once(|| {
         std::panic::set_hook(Box::new(|info| {
             let msg = info.to_string();
-            PANIC_MSG.with(|m| *m.borrow_mut() = msg);
+            *LAST_PANIC.lock().unwrap_or_else(|e| e.into_inner()) = msg;
         }));
     });
 }
@@ -94,6 +93,10 @@ struct Session {
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 
+fn lock_session() -> std::sync::MutexGuard<'static, Option<Session>> {
+    SESSION.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn err(e: impl std::fmt::Display) -> String {
     serde_json::json!({ "error": e.to_string() }).to_string()
 }
@@ -104,7 +107,10 @@ fn guarded(f: impl FnOnce() -> Result<String, String>) -> String {
         Ok(Ok(s)) => s,
         Ok(Err(e)) => err(e),
         Err(_) => {
-            let msg = PANIC_MSG.with(|m| m.borrow().clone());
+            // Clear any half-mutated session so the app can recover cleanly on
+            // the next call rather than observing broken state or a poisoned mutex.
+            *lock_session() = None;
+            let msg = LAST_PANIC.lock().unwrap_or_else(|e| e.into_inner()).clone();
             err(format!("engine panic: {msg}"))
         }
     }
@@ -142,6 +148,14 @@ fn parse_cfg(cfg_v: &serde_json::Value) -> Result<StudyConfig, String> {
     // Cleanup preset: conservative (default) or simplified (issue #9).
     if cfg_v["cleanup_preset"].as_str() == Some("simplified") {
         params.preset = ss_core::model::CleanupPreset::Simplified;
+    }
+    if let Some(tol) = cfg_v["simplify_tolerance_m"].as_f64() {
+        if tol.is_finite() {
+            params.simplify_tolerance_m = tol;
+        }
+    }
+    if let Some(b) = cfg_v["oracle_straight"].as_bool() {
+        params.oracle_straight = b;
     }
     let gates: Vec<Gate> = cfg_v["gates"]
         .as_array()
@@ -225,18 +239,11 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
         }
     };
     let mut summary = CleaningSummary::default();
-    let total = build.included_len_m + build.private_excluded_len_m;
-    summary.private_excluded_share =
-        if total > 0.0 { build.private_excluded_len_m / total } else { 0.0 };
-    summary.motorways_excluded_len_m = build.motorway_excluded_len_m;
-    summary.motorways_excluded_unnamed_len_m = build.motorway_excluded_unnamed_len_m;
-    summary.motorways_excluded_top = build
-        .motorway_excluded_top
-        .iter()
-        .map(|(name, len_m)| ss_core::model::MotorwayLeftOut { name: name.clone(), len_m: *len_m })
-        .collect();
-    let mut radii = cfg.radii.clone();
-    radii.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    ss_core::apply_build_stats(&build, &mut summary, &mut Vec::new());
+    let mut radii: Vec<f64> =
+        cfg.radii.iter().copied().filter(|r| r.is_finite() && *r > 0.0).collect();
+    radii.sort_by(|a, b| a.total_cmp(b));
+    radii.dedup();
     if cfg.include_rn {
         radii.push(f64::INFINITY);
     }
@@ -256,7 +263,7 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
         "network_props": lprops,
     })
     .to_string();
-    *SESSION.lock().unwrap() = Some(Session {
+    *lock_session() = Some(Session {
         cfg,
         done_r: Vec::new(),
         published: 0,
@@ -286,16 +293,12 @@ fn stage_load(cfg_json: &str, extract_json: &str) -> Result<String, String> {
 }
 
 fn stage_clean() -> Result<String, String> {
-    let mut guard = SESSION.lock().unwrap();
+    let mut guard = lock_session();
     let s = guard.as_mut().ok_or("no session: run load first")?;
     let net = s.net.as_mut().ok_or("no network in session")?;
     let keep = ss_core::keep_roundabout_points(&s.cfg.edits, s.zone);
     let (log, mut summary) =
         ss_core::clean::clean_with(net, &s.cfg.params, &keep, &s.build.sidewalk_orphan_verts);
-    summary.private_excluded_share = s.summary.private_excluded_share;
-    summary.motorways_excluded_len_m = s.summary.motorways_excluded_len_m;
-    summary.motorways_excluded_top = s.summary.motorways_excluded_top.clone();
-    summary.motorways_excluded_unnamed_len_m = s.summary.motorways_excluded_unnamed_len_m;
     s.log = log;
     // analyst corrections, then gates, then close the topology - a manual
     // link must be able to rescue a fragment before components are dropped
@@ -336,6 +339,15 @@ fn stage_clean() -> Result<String, String> {
     let _ = ss_core::edits::apply_edits(net, &s.cfg.edits, s.zone, &mut s.log, &mut summary,
         ss_core::edits::EditPhase::Gates, s.cfg.params.extend_max_m);
     s.gates_applied = apply_gates(net, &s.cfg.gates, s.zone, &mut s.log, &mut summary);
+    ss_core::apply_build_stats(&s.build, &mut summary, &mut s.log);
+    net.simplify_and_split_bends(&s.cfg.params);
+    if s.build.square_outcomes.iter().any(|o| o.area_m2 >= 200.0) {
+        let mids: Vec<ss_core::geo::Pt> = net
+            .alive_edges()
+            .map(|(_, e)| ss_core::geo::point_along(&e.poly, e.len() / 2.0))
+            .collect();
+        ss_core::classify_square_outcomes(&mids, &s.build.square_outcomes, &mut summary, &mut s.log);
+    }
     s.summary = summary;
     let edges = net.alive_edges().count();
     let gates_out: Vec<serde_json::Value> = s
@@ -673,15 +685,20 @@ fn checkpoint_read(
         Ok(out)
     };
     let h = u64s(7)?;
+    // Validate on u64 BEFORE casting `as usize` so a corrupt header on a
+    // 32-bit target (armeabi-v7a) cannot wrap 2^32 + 1 down to 1.
+    if h[1] == 0 || h[1] > 64 || h[0] == 0 || h[0] > 50_000_000 || h[2] > h[0] {
+        return Err(rej("the saved file is damaged", 0.0));
+    }
     let (n, nr, no) = (h[0] as usize, h[1] as usize, h[2] as usize);
     let (graph_fp, origins_fp) = (h[3], h[4]);
     let (sample, seed) = (f64::from_bits(h[5]), h[6]);
-    // a corrupt header must not make us allocate the moon
-    if nr == 0 || nr > 64 || n == 0 || n > 50_000_000 || no > n {
+    let radii: Vec<f64> = u64s(nr)?.into_iter().map(f64::from_bits).collect();
+    let raw_done = u64s(nr)?;
+    if raw_done.iter().any(|&d| d > h[2]) {
         return Err(rej("the saved file is damaged", 0.0));
     }
-    let radii: Vec<f64> = u64s(nr)?.into_iter().map(f64::from_bits).collect();
-    let done: Vec<usize> = u64s(nr)?.into_iter().map(|d| d as usize).collect();
+    let done: Vec<usize> = raw_done.into_iter().map(|d| d as usize).collect();
     let progress = if no == 0 {
         0.0
     } else {
@@ -829,7 +846,7 @@ fn fp_hex(fp: u64) -> String {
 }
 
 fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
-    let mut guard = SESSION.lock().unwrap();
+    let mut guard = lock_session();
     let s = guard.as_mut().ok_or("no session: run load first")?;
     let opts: serde_json::Value = serde_json::from_str(opts_json).unwrap_or_default();
     let ckpt_path = opts["checkpoint_path"].as_str().unwrap_or("");
@@ -1092,7 +1109,7 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
 }
 
 fn stage_analyze() -> Result<String, String> {
-    let mut guard = SESSION.lock().unwrap();
+    let mut guard = lock_session();
     let s = guard.as_mut().ok_or("no session: run load first")?;
     if s.analysis.is_none() {
         let net = s.net.as_ref().ok_or("no network: run clean first")?;
@@ -1168,8 +1185,13 @@ fn write_results_bin(
         w.write_all(l.as_bytes()).map_err(err)?;
     }
     let wstr = |w: &mut std::io::BufWriter<std::fs::File>, s: &str| -> Result<(), String> {
-        w.write_all(&(s.len() as u16).to_le_bytes()).map_err(err)?;
-        w.write_all(s.as_bytes()).map_err(err)
+        let mut end = s.len().min(u16::MAX as usize);
+        while end > 0 && !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        let slice = &s[..end];
+        w.write_all(&(slice.len() as u16).to_le_bytes()).map_err(err)?;
+        w.write_all(slice.as_bytes()).map_err(err)
     };
     for (i, sg) in seg.segs.iter().enumerate() {
         wstr(&mut w, &sg.id)?;
@@ -1178,8 +1200,9 @@ fn write_results_bin(
         // same roundings as the JSON payload, so the two never disagree
         w.write_all(&((sg.len * 10.0).round() / 10.0).to_le_bytes()).map_err(err)?;
         w.write_all(&[in_study[i] as u8]).map_err(err)?;
-        w.write_all(&(sg.poly.len() as u16).to_le_bytes()).map_err(err)?;
-        for p in &sg.poly {
+        let n_pts = sg.poly.len().min(u16::MAX as usize);
+        w.write_all(&(n_pts as u16).to_le_bytes()).map_err(err)?;
+        for p in sg.poly.iter().take(n_pts) {
             let (lat, lon) = zone.unproject(*p);
             w.write_all(&((lon * 1e6).round() / 1e6).to_le_bytes()).map_err(err)?;
             w.write_all(&((lat * 1e6).round() / 1e6).to_le_bytes()).map_err(err)?;
@@ -1233,7 +1256,21 @@ fn publish_partial(
     narrow.td.copy_from_slice(&acc.td[..done_radii * n]);
     narrow.ch.copy_from_slice(&acc.ch[..done_radii * n]);
     let radii = &s.radii[..done_radii];
-    let analysis = ss_core::analyze::finalize(narrow, radii, n);
+    let mut analysis = ss_core::analyze::finalize(narrow, radii, n);
+    if s.origins.len() < n {
+        let mut ran = vec![false; n];
+        for &o in &s.origins {
+            ran[o as usize] = true;
+        }
+        for r in analysis.per_radius.iter_mut() {
+            for i in 0..n {
+                if !ran[i] {
+                    r.node_count[i] = f64::NAN;
+                    r.total_depth[i] = f64::NAN;
+                }
+            }
+        }
+    }
     let in_study = ss_core::export::study_flags(&seg.segs, &s.cfg.study_area(s.zone));
 
     let mut header = serde_json::Map::new();
@@ -1285,7 +1322,7 @@ fn publish_partial(
 }
 
 fn stage_normalize(opts_json: &str) -> Result<String, String> {
-    let mut guard = SESSION.lock().unwrap();
+    let mut guard = lock_session();
     let s = guard.as_mut().ok_or("no session: run load first")?;
     let seg = s.seg.as_ref().ok_or("no segments: run analyze first")?;
     let analysis = s.analysis.as_ref().ok_or("no analysis: run analyze first")?;
@@ -1483,7 +1520,7 @@ fn route_coords(
 /// graph, so it reflects the same cleaning, corrections and gates the
 /// analysis used. Spec §8.5.
 fn stage_route(opts_json: &str) -> Result<String, String> {
-    let mut guard = SESSION.lock().unwrap();
+    let mut guard = lock_session();
     let s = guard.as_mut().ok_or("no session: run the analysis first")?;
     if s.seg.is_none() {
         let net = s.net.as_ref().ok_or("no network: run cleanup first")?;
@@ -1569,7 +1606,7 @@ pub unsafe extern "C" fn ss_route(opts: *const c_char) -> *mut c_char {
 #[no_mangle]
 pub unsafe extern "C" fn ss_stage_free() -> *mut c_char {
     ret(guarded(|| {
-        *SESSION.lock().unwrap() = None;
+        *lock_session() = None;
         Ok("{\"ok\":true}".to_string())
     }))
 }
@@ -1591,7 +1628,7 @@ pub unsafe extern "C" fn ss_run_study(
         let cfg_v: serde_json::Value = serde_json::from_str(&cfg).unwrap_or_default();
         let opts = serde_json::json!({"export_dir": cfg_v["export_dir"]}).to_string();
         let out = stage_normalize(&opts);
-        *SESSION.lock().unwrap() = None;
+        *lock_session() = None;
         out
     }))
 }
@@ -2220,8 +2257,92 @@ mod tests {
 
     #[test]
     fn panics_are_trapped() {
+        let _guard = PIPELINE.lock().unwrap_or_else(|e| e.into_inner());
         let out = guarded(|| -> Result<String, String> { panic!("boom {}", 42) });
         assert!(out.contains("engine panic"), "{out}");
         assert!(out.contains("boom"), "{out}");
+    }
+
+    #[test]
+    fn ffi_pedestrian_squares_and_sampled_partial_publish_parity() {
+        let _guard = PIPELINE.lock().unwrap_or_else(|e| e.into_inner());
+        // 1. Pedestrian square fixture through FFI emits R-AREA marks & summary
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let pts = [
+            (1, 0.0, 0.0),
+            (2, 40.0, 0.0),
+            (3, 40.0, 40.0),
+            (4, 0.0, 40.0),
+            (5, -300.0, 0.0),
+            (6, 300.0, 40.0),
+        ];
+        let nodes: Vec<serde_json::Value> = pts
+            .iter()
+            .map(|&(id, x, y)| {
+                let (la, lo) = ll(x, y);
+                serde_json::json!({"id": id, "lat": la, "lon": lo})
+            })
+            .collect();
+        let extract = serde_json::json!({
+            "source": "fixture", "timestamp": "-", "pin_lat": lat0, "pin_lon": lon0,
+            "fetch_radius_m": 800.0,
+            "nodes": nodes,
+            "ways": [
+                {"id": 100, "nodes": [1, 2, 3, 4, 1], "tags": {"highway": "pedestrian", "area": "yes"}},
+                {"id": 101, "nodes": [5, 1], "tags": {"highway": "footway", "name": "WestWalk"}},
+                {"id": 102, "nodes": [3, 6], "tags": {"highway": "footway", "name": "EastWalk"}}
+            ],
+            "relations": []
+        })
+        .to_string();
+        let cfg = serde_json::json!({
+            "pin_lat": lat0, "pin_lon": lon0, "study_radius_m": 200.0,
+            "radii": [200.0], "include_rn": false, "graph_variant": "pedestrian",
+        })
+        .to_string();
+        stage_load(&cfg, &extract).unwrap();
+        let clean_out: serde_json::Value = serde_json::from_str(&stage_clean().unwrap()).unwrap();
+        assert_eq!(clean_out["summary"]["squares_found"], 1, "{clean_out}");
+        assert_eq!(clean_out["summary"]["square_entries_joined"], 2, "{clean_out}");
+        assert_eq!(clean_out["summary"]["squares_through"], 1, "{clean_out}");
+        let marks = clean_out["marks"].as_array().unwrap();
+        assert!(marks.iter().any(|m| m["rule"] == "R-AREA"), "R-AREA marks missing: {marks:?}");
+        *lock_session() = None;
+
+        // 2. Sampled partial publish masks unrun buffer segments to null (NaN), never 0
+        let grid_ex = fixture("grid");
+        let dir = tmp_dir("sampled_partial_parity");
+        let pp = dir.join("partial.json");
+        let scfg = serde_json::json!({
+            "pin_lat": 14.42, "pin_lon": 121.02, "study_radius_m": 120.0,
+            "radii": [200.0], "include_rn": true,
+            "radii_per_pass": 1,
+            "choice_sample": 0.3, "choice_sample_seed": 42,
+        })
+        .to_string();
+        stage_load(&scfg, &grid_ex).unwrap();
+        stage_clean().unwrap();
+        let mut saw_partial = false;
+        loop {
+            let v = chunk(serde_json::json!({"count": 5, "payload_path": pp}));
+            if v["radii_published"].as_u64().unwrap_or(0) > 0 {
+                saw_partial = true;
+                let partial_doc: serde_json::Value =
+                    serde_json::from_str(&std::fs::read_to_string(&pp).unwrap()).unwrap();
+                let segs = partial_doc["segments"].as_array().unwrap();
+                assert!(
+                    segs.iter().any(|s| s["props"]["NC_R200"].is_null() && s["props"]["TD_R200"].is_null()),
+                    "unrun buffer segments in partial publish must have null NC/TD, not 0"
+                );
+            }
+            if v["complete"] == true {
+                break;
+            }
+        }
+        assert!(saw_partial);
+        *lock_session() = None;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

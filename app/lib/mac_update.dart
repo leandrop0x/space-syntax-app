@@ -64,15 +64,18 @@ Future<String?> _fetchManifestHttp() async {
   HttpClient? client;
   try {
     client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
-    final req = await client.getUrl(Uri.parse(_manifestUrl));
-    final resp = await req.close();
+    final req = await client
+        .getUrl(Uri.parse(_manifestUrl))
+        .timeout(const Duration(seconds: 15));
+    final resp = await req.close().timeout(const Duration(seconds: 15));
     if (resp.statusCode != 200) {
-      await resp.drain<void>();
+      await resp.drain<void>().timeout(const Duration(seconds: 5));
       return null;
     }
     final bytes = <int>[];
-    await for (final c in resp) {
+    await for (final c in resp.timeout(const Duration(seconds: 15))) {
       bytes.addAll(c);
+      if (bytes.length > 65536) return null;
     }
     return utf8.decode(bytes);
   } catch (_) {
@@ -122,6 +125,10 @@ bool isTrustedDownloadUrl(String url) {
   }
   return uri.scheme == 'https' &&
       uri.host == 'github.com' &&
+      !uri.hasPort &&
+      uri.userInfo.isEmpty &&
+      !uri.pathSegments.contains('..') &&
+      !uri.pathSegments.contains('.') &&
       uri.path.startsWith('/leandrop0x/ss-extracts/');
 }
 
@@ -174,11 +181,11 @@ Future<UpdateInfo?> checkForUpdate(
           _throttle) {
     return null;
   }
+  final raw = await fetchManifest();
+  if (raw == null) return null;
   _saveState(docsDir,
       lastChecked: now().millisecondsSinceEpoch,
       skippedBuild: state.skippedBuild);
-  final raw = await fetchManifest();
-  if (raw == null) return null;
   final info = parseManifest(raw);
   if (info == null) return null;
   final own = ownBuild ?? readOwnBuildNumber();

@@ -1,5 +1,11 @@
 //! Tulip angular segment analysis — spec §8.
 //!
+//! SPDX-License-Identifier: GPL-3.0-or-later
+//! Derived from UCL `depthmapX` / `salalib` (`salalib/segmmodules/segmtulip.cpp`),
+//! Copyright (C) 2000-2010 University College London, Alasdair Turner,
+//! Copyright (C) 2011-2012 Tasos Varoudis, and contributors (Petros
+//! Koutsolampros, Christian Sailer), licensed under GNU GPLv3+.
+//!
 //! This is a port of salalib's `SegmentTulip::run` (depthmapX v0.9.1,
 //! `salalib/segmmodules/segmtulip.cpp`), not an independent implementation of
 //! the same idea. What forced the port was the radius.
@@ -127,7 +133,11 @@ impl Trav {
             depth: vec![0; ns * nr],
             prev: vec![NONE; ns * nr],
             flags: vec![LEAF; ns * nr],
-            bins: vec![Vec::new(); angular_bins as usize],
+            // Dial's bucket queue requires `max_weight + 1` buckets: an exact
+            // 180.0-degree reversal has `c.bin == angular_bins` (513 for
+            // tulip-1024), which would wrap `(currentbin + 513) % 513` back to
+            // `currentbin` (+0 depth!) if only `angular_bins` buckets existed.
+            bins: vec![Vec::new(); angular_bins as usize + 1],
             touched: Vec::new(),
             reached: vec![Vec::new(); nr],
         }
@@ -449,8 +459,19 @@ pub fn run_origin_range_capped(
 
 pub fn run(g: &SegGraph, radii: &[f64]) -> AnalysisOutput {
     let n = g.segs.len();
-    let acc = run_origin_range(g, radii, 0, n);
-    finalize(acc, radii, n)
+    if radii.len() <= MAX_RADII {
+        let acc = run_origin_range(g, radii, 0, n);
+        return finalize(acc, radii, n);
+    }
+    let mut full = Acc::new(n, radii.len());
+    let mut off = 0;
+    while off < radii.len() {
+        let end = (off + MAX_RADII).min(radii.len());
+        let grp = run_origin_range(g, &radii[off..end], 0, n);
+        merge_group(&mut full, &grp, off, n);
+        off = end;
+    }
+    finalize(full, radii, n)
 }
 
 /// Fold a group accumulator (computed over the radius slice starting at
@@ -489,7 +510,7 @@ where
     let n = g.segs.len();
     let nr = radii.len();
     assert!(nr <= MAX_RADII, "at most {MAX_RADII} radii: the coverage mask is 32 bits");
-    debug_assert!(
+    assert!(
         radii.windows(2).all(|w| w[0] <= w[1]),
         "radii must be ascending with Rn last"
     );
@@ -781,8 +802,16 @@ pub fn route_metric(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
     }
 
     const EPS: f64 = 1e-9;
-    if from >= g.segs.len() || to >= g.segs.len() || from == to {
+    if from >= g.segs.len() || to >= g.segs.len() {
         return None;
+    }
+    if from == to {
+        return Some(Route {
+            segs: vec![from],
+            entry_ends: vec![0],
+            turns: 0.0,
+            length_m: g.segs[from].len,
+        });
     }
     let ns = g.segs.len() * 2;
     let mut dist = vec![f64::INFINITY; ns];
@@ -1169,5 +1198,42 @@ mod tests {
         let dep = depth_from(&g, 0);
         assert_eq!(dep[0], 0.0);
         assert!((dep[2] - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn exact_180_degree_turn_costs_full_reversal_not_zero() {
+        // Two segments meeting at (100,0) and both heading west toward (0,0)
+        // and (20,0): arriving at (100,0) from seg 0 and leaving along seg 1
+        // is an exact 180.0-degree hairpin (`c.bin == 513`), which must cost
+        // 513/256 turns rather than wrapping modulo 513 to 0.
+        let verts = vec![
+            Pt { x: 0.0, y: 0.0 },
+            Pt { x: 100.0, y: 0.0 },
+            Pt { x: 20.0, y: 0.0 },
+        ];
+        let polys = vec![vec![0, 1], vec![1, 2]];
+        let pts = vec![vec![verts[0], verts[1]], vec![verts[1], verts[2]]];
+        let net = net_from(verts, polys, pts);
+        let g = segment::build(&net, &Params::default());
+        let out = run(&g, &[f64::INFINITY]);
+        let td = out.per_radius[0].total_depth[0];
+        assert!(
+            (td - 513.0 / 256.0).abs() < 1e-12,
+            "exact 180-deg hairpin must cost 513/256 turns, got {td}"
+        );
+    }
+
+    #[test]
+    fn run_auto_batches_more_than_32_radii_and_same_segment_metric_route_works() {
+        let g = grid3();
+        let mut radii: Vec<f64> = (1..=35).map(|k| k as f64 * 25.0).collect();
+        radii.push(f64::INFINITY);
+        let out = run(&g, &radii);
+        assert_eq!(out.per_radius.len(), 36);
+        let single_rn = run(&g, &[f64::INFINITY]);
+        assert_eq!(out.per_radius[35].choice, single_rn.per_radius[0].choice);
+        let mr = route_metric(&g, 0, 0).expect("same-segment metric route exists");
+        assert_eq!(mr.segs, vec![0]);
+        assert_eq!(mr.turns, 0.0);
     }
 }

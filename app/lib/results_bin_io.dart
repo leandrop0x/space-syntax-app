@@ -67,10 +67,13 @@ RawResultsBin readResultsBinRaw(Uint8List bytes) {
     return s;
   }
 
-  if (str(4) != 'SSRB' || u32() != 1) {
+  if (bytes.lengthInBytes < 16 || str(4) != 'SSRB' || u32() != 1) {
     throw const FormatException('results.bin: unknown format');
   }
   final nSeg = u32(), nRad = u32();
+  if (nRad > 64 || nSeg > 50000000 || nSeg * (17 + nRad * 40) > bytes.lengthInBytes) {
+    throw const FormatException('results.bin: damaged header');
+  }
   final radii = [for (var r = 0; r < nRad; r++) str(u8())];
   final segs = <RawSeg>[];
   for (var i = 0; i < nSeg; i++) {

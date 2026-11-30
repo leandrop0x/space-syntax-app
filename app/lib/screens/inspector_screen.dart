@@ -101,7 +101,25 @@ class _InspectorScreenState extends State<InspectorScreen> {
         maxY = math.max(maxY, p.dy);
       }
     }
+    if (!minX.isFinite || !minY.isFinite) {
+      return const Rect.fromLTRB(-500, -500, 500, 500);
+    }
+    if (maxX - minX < 1.0) {
+      minX -= 50;
+      maxX += 50;
+    }
+    if (maxY - minY < 1.0) {
+      minY -= 50;
+      maxY += 50;
+    }
     return Rect.fromLTRB(minX, minY, maxX, maxY);
+  }
+
+  @override
+  void dispose() {
+    _transform.dispose();
+    _tiles.dispose();
+    super.dispose();
   }
 
   /// screen -> local metres -> lat/lon (display projection; spec §2)
@@ -609,7 +627,10 @@ class _InspectorPainter extends CustomPainter {
   Offset _localOf(double lat, double lon) =>
       Offset(merc.mercX(lon) - pinMx, merc.mercY(lat) - pinMy);
 
-  static _Fit fitFor(Rect b, Size size) {
+  static _Fit fitFor(Rect rawB, Size size) {
+    final b = (!rawB.left.isFinite || rawB.width <= 0 || rawB.height <= 0)
+        ? const Rect.fromLTRB(-500, -500, 500, 500)
+        : rawB;
     final scale = 0.92 * math.min(size.width / b.width, size.height / b.height);
     final origin = Offset(
       (size.width - b.width * scale) / 2,
@@ -809,6 +830,14 @@ class _InspectorPainter extends CustomPainter {
                 ..color = const Color(0xFFE8A28A)
                 ..style = PaintingStyle.stroke
                 ..strokeWidth = 2.0 / z);
+        case 'keep_roundabout':
+          final r = 6.0 / z;
+          final pen = Paint()
+            ..color = const Color(0xFFC792EA)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0 / z;
+          canvas.drawCircle(p, r, pen);
+          canvas.drawCircle(p, r * 0.35, Paint()..color = const Color(0xFFC792EA));
       }
     }
     if (pendingLink != null) {

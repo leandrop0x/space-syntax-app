@@ -8,11 +8,16 @@ import 'package:geolocator/geolocator.dart';
 
 /// Where the person turns location back on, in the words of their own device
 /// (the iPhone path is not the Android one).
-String locationSettingsPath({required bool isAndroid, required bool isMacOS}) {
+String locationSettingsPath({
+  required bool isAndroid,
+  required bool isMacOS,
+  bool isWindows = false,
+}) {
   if (isAndroid) return 'Settings > Apps > SpaceSyntaxApp > Permissions > Location.';
   if (isMacOS) {
     return 'System Settings > Privacy & Security > Location Services > SpaceSyntaxApp.';
   }
+  if (isWindows) return 'Settings > Privacy & security > Location.';
   return 'Settings > SpaceSyntaxApp > Location.';
 }
 
@@ -28,7 +33,7 @@ Future<(double lat, double lon)> currentLatLon() async {
   }
   if (p == LocationPermission.denied || p == LocationPermission.deniedForever) {
     throw Exception(
-        'Location not allowed. ${locationSettingsPath(isAndroid: Platform.isAndroid, isMacOS: Platform.isMacOS)}');
+        'Location not allowed. ${locationSettingsPath(isAndroid: Platform.isAndroid, isMacOS: Platform.isMacOS, isWindows: Platform.isWindows)}');
   }
   try {
     final pos = await Geolocator.getCurrentPosition(

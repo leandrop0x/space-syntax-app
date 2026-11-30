@@ -69,6 +69,7 @@ pub struct AppliedGate {
 pub struct StudyResult {
     pub zone: UtmZone,
     pub gates: Vec<AppliedGate>,
+    pub dead_ends: Vec<(f64, f64)>,
     pub segs: Vec<segment::Segment>,
     pub analysis: analyze::AnalysisOutput,
     pub in_study: Vec<bool>,
@@ -139,6 +140,17 @@ pub fn apply_gates(
                     }
                     acc += seg;
                 }
+                let dedupe = |v: Vec<Pt>| -> Vec<Pt> {
+                    let mut clean: Vec<Pt> = Vec::with_capacity(v.len());
+                    for pt in v {
+                        if clean.last().map(|l| l.dist(&pt) > 1e-6).unwrap_or(true) {
+                            clean.push(pt);
+                        }
+                    }
+                    clean
+                };
+                p1 = dedupe(p1);
+                p2 = dedupe(p2);
                 // two coincident but DISCONNECTED vertices at the cut
                 let va = net.verts.len();
                 net.verts.push(cut);
@@ -209,26 +221,16 @@ pub fn run_study_file(
     Ok((run_study_on(net, build, cfg, zone), meta))
 }
 
-fn run_study_on(
-    net: graph::Net,
-    build: graph::BuildStats,
-    cfg: &StudyConfig,
-    zone: UtmZone,
-) -> StudyResult {
-    let mut net = net;
-    let keep = keep_roundabout_points(&cfg.edits, zone);
-    let (mut log, mut summary) =
-        clean::clean_with(&mut net, &cfg.params, &keep, &build.sidewalk_orphan_verts);
-    // structural corrections (links/unlinks) can rescue stranded fragments,
-    // so they run before the largest-component filter; gates run after it so
-    // the areas they cut off stay visible as unreachable network
-    edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
-        edits::EditPhase::Structural, cfg.params.extend_max_m);
-    let study = cfg.study_area(zone);
-    clean::finalize_topology(&mut net, &cfg.params, &study, &mut summary);
-    edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
-        edits::EditPhase::Gates, cfg.params.extend_max_m);
-    let applied_gates = apply_gates(&mut net, &cfg.gates, zone, &mut log, &mut summary);
+/// Copy every build-time exclusion and square statistic from `BuildStats`
+/// onto `CleaningSummary`, and append `BuildStats::square_log` onto `log`.
+/// Shared by `run_study_on` and `ss-ffi` so the CLI, the app's Cleanup screen,
+/// `engine_out.json`, `results.bin`, `manifest.json` and the PDF Atlas all
+/// report identical numbers and marks.
+pub fn apply_build_stats(
+    build: &graph::BuildStats,
+    summary: &mut CleaningSummary,
+    log: &mut Vec<LogRow>,
+) {
     let total = build.included_len_m + build.private_excluded_len_m;
     summary.private_excluded_share =
         if total > 0.0 { build.private_excluded_len_m / total } else { 0.0 };
@@ -254,36 +256,31 @@ fn run_study_on(
     summary.squares_too_small = build.squares_too_small;
     summary.squares_s4_nothing_found = build.squares_s4_nothing_found;
     log.extend(build.square_log.iter().cloned());
-    // Rig only: adopt depthmapX's segment definition so a validation run
-    // compares identical networks rather than two different models of one.
-    if cfg.params.oracle_straight {
-        net.split_at_bends();
-    }
-    let g = segment::build(&net, &cfg.params);
+}
 
-    // Step 2d #1: classify every square >= 200 m^2 by OUTCOME — a kept
-    // segment's TRUE midpoint (arc-length half, not just any vertex or
-    // endpoint) inside its own ring, exact point-in-polygon, read from the
-    // FINAL segments after welding and the piece filter have both already
-    // run. `square_opened` is only ever logged here, confirmed; a square
-    // that stays void logs `square_open_failed` with Pass 3's own reason
-    // for what it tried (or why it never tried at all).
-    // P30: each segment's midpoint once, indexed by grid cell; a midpoint can
-    // only be inside a ring if it lies in the ring's bounding box, so each
-    // square tests only the midpoints there instead of every segment. The
-    // test and the yes/no answer are the original ones.
-    let mids: Vec<geo::Pt> = if build.square_outcomes.iter().any(|o| o.area_m2 >= 200.0) {
-        g.segs.iter().map(|s| geo::point_along(&s.poly, s.len / 2.0)).collect()
-    } else {
-        Vec::new()
-    };
+/// Step 2d #1: classify every square >= 200 m^2 by OUTCOME on the final
+/// segment midpoints (`mids`), recording `squares_through` / `squares_void`
+/// and logging `square_opened` / `square_open_failed`. Shared by `run_study_on`
+/// and `ss-ffi::stage_clean`.
+pub fn classify_square_outcomes(
+    mids: &[geo::Pt],
+    outcomes: &[squares::SquareOutcome],
+    summary: &mut CleaningSummary,
+    log: &mut Vec<LogRow>,
+) {
+    if !outcomes.iter().any(|o| o.area_m2 >= 200.0) {
+        return;
+    }
     const MCELL: f64 = 100.0;
     let mut mid_cells: std::collections::HashMap<(i64, i64), Vec<usize>> =
         std::collections::HashMap::new();
     for (i, m) in mids.iter().enumerate() {
-        mid_cells.entry(((m.x / MCELL).floor() as i64, (m.y / MCELL).floor() as i64)).or_default().push(i);
+        mid_cells
+            .entry(((m.x / MCELL).floor() as i64, (m.y / MCELL).floor() as i64))
+            .or_default()
+            .push(i);
     }
-    for outcome in build.square_outcomes.iter().filter(|o| o.area_m2 >= 200.0) {
+    for outcome in outcomes.iter().filter(|o| o.area_m2 >= 200.0) {
         let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
         for q in &outcome.ring {
             x0 = x0.min(q.x);
@@ -296,7 +293,10 @@ fn run_study_on(
             'cells: for cx in (x0 / MCELL).floor() as i64..=(x1 / MCELL).floor() as i64 {
                 for cy in (y0 / MCELL).floor() as i64..=(y1 / MCELL).floor() as i64 {
                     for &i in mid_cells.get(&(cx, cy)).map(|v| v.as_slice()).unwrap_or(&[]) {
-                        if geo::point_in_polygon(mids[i], &outcome.ring) {
+                        let m = mids[i];
+                        if geo::point_in_polygon(m, &outcome.ring)
+                            && !outcome.inners.iter().any(|h| geo::point_in_polygon(m, h))
+                        {
                             through = true;
                             break 'cells;
                         }
@@ -346,15 +346,62 @@ fn run_study_on(
             });
         }
     }
+}
 
-    let mut radii = cfg.radii.clone();
-    radii.sort_by(|a, b| a.partial_cmp(b).unwrap());
+fn run_study_on(
+    net: graph::Net,
+    build: graph::BuildStats,
+    cfg: &StudyConfig,
+    zone: UtmZone,
+) -> StudyResult {
+    let mut net = net;
+    let keep = keep_roundabout_points(&cfg.edits, zone);
+    let (mut log, mut summary) =
+        clean::clean_with(&mut net, &cfg.params, &keep, &build.sidewalk_orphan_verts);
+    // structural corrections (links/unlinks) can rescue stranded fragments,
+    // so they run before the largest-component filter; gates run after it so
+    // the areas they cut off stay visible as unreachable network
+    edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
+        edits::EditPhase::Structural, cfg.params.extend_max_m);
+    let study = cfg.study_area(zone);
+    clean::finalize_topology(&mut net, &cfg.params, &study, &mut summary);
+    edits::apply_edits(&mut net, &cfg.edits, zone, &mut log, &mut summary,
+        edits::EditPhase::Gates, cfg.params.extend_max_m);
+    let applied_gates = apply_gates(&mut net, &cfg.gates, zone, &mut log, &mut summary);
+    apply_build_stats(&build, &mut summary, &mut log);
+    net.simplify_and_split_bends(&cfg.params);
+    let dead_ends: Vec<(f64, f64)> = (0..net.verts.len())
+        .filter(|&v| net.adj[v].len() == 1)
+        .map(|v| zone.unproject(net.verts[v]))
+        .collect();
+    let g = segment::build(&net, &cfg.params);
+    let mids: Vec<geo::Pt> = if build.square_outcomes.iter().any(|o| o.area_m2 >= 200.0) {
+        g.segs.iter().map(|s| geo::point_along(&s.poly, s.len / 2.0)).collect()
+    } else {
+        Vec::new()
+    };
+    classify_square_outcomes(&mids, &build.square_outcomes, &mut summary, &mut log);
+
+    let mut radii: Vec<f64> =
+        cfg.radii.iter().copied().filter(|r| r.is_finite() && *r > 0.0).collect();
+    radii.sort_by(|a, b| a.total_cmp(b));
+    radii.dedup();
     if cfg.include_rn {
         radii.push(f64::INFINITY);
     }
     let analysis = analyze::run(&g, &radii);
     let in_study = export::study_flags(&g.segs, &study);
-    StudyResult { zone, gates: applied_gates, segs: g.segs, analysis, in_study, log, summary, build }
+    StudyResult {
+        zone,
+        gates: applied_gates,
+        dead_ends,
+        segs: g.segs,
+        analysis,
+        in_study,
+        log,
+        summary,
+        build,
+    }
 }
 
 #[cfg(test)]
@@ -705,13 +752,67 @@ mod tests {
         };
         let res = run_study(&ex, &cfg);
         assert_eq!(res.summary.duplicates_removed, 1, "log: {:?}", res.log);
-        // the crescent's geometry survives (may be ring-merged with b-c)
-        let max_len = res
-            .segs
-            .iter()
-            .map(|s| crate::geo::polyline_len(&s.poly))
-            .fold(0.0f64, f64::max);
-        assert!(max_len > 150.0, "crescent geometry kept, max seg len {max_len}");
+        // the crescent's geometry survives (ring-merged with b-c at degree-2 c,
+        // then split into 3 straight triangle legs: a-b 100m + b-c 100m + crescent ~156m > 350m)
+        assert!(res.segs.iter().any(|s| s.way_ids.contains(&4)), "crescent way 4 survives");
+        let total_len: f64 = res.segs.iter().map(|s| s.len).sum();
+        assert!(total_len > 350.0, "crescent geometry kept, total network len {total_len}");
+    }
+
+    #[test]
+    fn curved_streets_simplify_jitter_and_split_bends_like_depthmapx() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let ll = |x: f64, y: f64| -> (f64, f64) { (lat0 + y / 111_320.0, lon0 + x / 111_320.0) };
+        let mut add_node = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            let (lat, lon) = ll(x, y);
+            nodes.push(RawNode { id: nid, lat, lon });
+            nid
+        };
+        // Straight street with 1.5 m GPS jitter (< 3 m tolerance) -> 1 segment, 0 turns
+        let s0 = add_node(0.0, 0.0, &mut nodes);
+        let s1 = add_node(80.0, 1.5, &mut nodes);
+        let s2 = add_node(160.0, -1.2, &mut nodes);
+        let s3 = add_node(240.0, 0.0, &mut nodes);
+        // Genuine 90-degree curve continuing from s3 (~29 m off chord) -> multiple straight legs
+        let mut arc = vec![s3];
+        for k in 1..=6 {
+            let a = k as f64 / 6.0 * std::f64::consts::FRAC_PI_2;
+            arc.push(add_node(240.0 + 100.0 * a.sin(), 100.0 * (1.0 - a.cos()), &mut nodes));
+        }
+        let ways = vec![
+            RawWay { id: 1, nodes: vec![s0, s1, s2, s3], tags: tags(&[("highway", "residential"), ("name", "JitterStraight")]) },
+            RawWay { id: 2, nodes: arc, tags: tags(&[("highway", "residential"), ("name", "RealCurve")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(),
+            timestamp: "-".into(),
+            pin_lat: lat0,
+            pin_lon: lon0,
+            fetch_radius_m: 800.0,
+            nodes,
+            ways,
+            relations: vec![],
+        };
+        let cfg = StudyConfig {
+            pin_lat: lat0,
+            pin_lon: lon0,
+            study_radius_m: 500.0,
+            study_box: None,
+            radii: vec![],
+            include_rn: true,
+            gates: vec![],
+            edits: vec![],
+            params: Params::default(),
+        };
+        let res = run_study(&ex, &cfg);
+        assert!(res.segs.iter().all(|s| s.poly.len() == 2), "every segment is straight");
+        assert!(res.segs.len() >= 3, "curve splits into straight segments: {}", res.segs.len());
+        let rn = res.analysis.per_radius.last().unwrap();
+        assert!(rn.total_depth[0] > 0.5, "curve accumulates real angular depth: {}", rn.total_depth[0]);
     }
 
     /// R6.4c: a 3 m digitisation gap between two street ends is healed into a

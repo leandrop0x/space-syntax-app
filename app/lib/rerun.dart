@@ -10,6 +10,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'acquire.dart';
+import 'cloud_sync.dart';
 import 'device_budget.dart';
 import 'models.dart';
 import 'nain.dart';
@@ -17,6 +18,9 @@ import 'pipeline.dart';
 import 'radii_merge.dart';
 import 'results_bin_io.dart';
 import 'study_store.dart';
+
+String _studyIdFromDir(String dir) =>
+    dir.split(RegExp(r'[/\\]')).where((s) => s.isNotEmpty).last;
 
 /// What a Re-run… choice asks a study to do. Move-pin is NOT here — it does
 /// not act on an existing study's results, it creates a new one (move_pin.dart).
@@ -227,7 +231,11 @@ Future<StudyResults> recomputeAll(
   final out = await runFullPipeline(p, extractPath, gates, onProgress: onProgress);
   final header = jsonDecode(out) as Map<String, dynamic>;
   saveStudy(p, gates, null,
-      graphFp: header['graph_fp'] as String?, originsFp: header['origins_fp'] as String?);
+      epsg: (header['epsg'] as num?)?.toInt() ?? (meta['epsg'] as num?)?.toInt(),
+      graphFp: header['graph_fp'] as String?,
+      originsFp: header['origins_fp'] as String?);
+  final mine = localStudy(docs, p.studyId);
+  if (mine != null) unawaited(CloudSync.push(mine));
   unawaited(_rebuildSidecars(studyDir));
   return _rerunResults(studyDir, lat, lon, p.graphVariant);
 }
@@ -269,8 +277,12 @@ Future<StudyResults> runAsVariant(
   final out = await runFullPipeline(p, extractPath, gates, onProgress: onProgress);
   final header = jsonDecode(out) as Map<String, dynamic>;
   saveStudy(p, gates, null,
+      epsg: (header['epsg'] as num?)?.toInt() ?? (meta['epsg'] as num?)?.toInt(),
       name: newName.isEmpty ? null : newName,
-      graphFp: header['graph_fp'] as String?, originsFp: header['origins_fp'] as String?);
+      graphFp: header['graph_fp'] as String?,
+      originsFp: header['origins_fp'] as String?);
+  final mine = localStudy(docs, p.studyId);
+  if (mine != null) unawaited(CloudSync.push(mine));
   unawaited(_rebuildSidecars(p.studyDir));
   return _rerunResults(p.studyDir, lat, lon, graphVariant);
 }
@@ -389,12 +401,15 @@ Future<StudyResults> addRadii(
         unwanted.isEmpty ? addedBinFull : dropRadii(addedBinFull, unwanted);
     final merged = unionRadii(oldBin, addedBin);
 
+    await drainSidecarWrites();
     final oldHeader = readEngineOutHeader('$studyDir/engine_out.json');
     writeMergedStudy(studyDir, merged, oldHeader);
     updateStudyMeta(studyDir, {
       'radii': [...existing, ...add],
       'updated': DateTime.now().toUtc().toIso8601String(),
     });
+    final mine = localStudy(docs, _studyIdFromDir(studyDir));
+    if (mine != null) unawaited(CloudSync.push(mine));
     unawaited(_rebuildSidecars(studyDir));
     return await _rerunResults(
         studyDir, lat, lon, (meta['graph_variant'] as String?) ?? 'vehicular');
@@ -407,6 +422,7 @@ Future<StudyResults> addRadii(
 /// bookkeeping, the same reason it can never be wrong the way a computed
 /// value could be.
 Future<StudyResults> removeRadiiFromStudy(String studyDir, List<double> drop) async {
+  await drainSidecarWrites();
   final meta = _readMeta(studyDir);
   final lat = (meta['lat'] as num).toDouble(), lon = (meta['lon'] as num).toDouble();
   final oldBin = readResultsBinRaw(File('$studyDir/results.bin').readAsBytesSync());
@@ -419,6 +435,9 @@ Future<StudyResults> removeRadiiFromStudy(String studyDir, List<double> drop) as
     'radii': keep,
     'updated': DateTime.now().toUtc().toIso8601String(),
   });
+  final docsDir = Directory(studyDir).parent.parent.path;
+  final mine = localStudy(docsDir, _studyIdFromDir(studyDir));
+  if (mine != null) unawaited(CloudSync.push(mine));
   unawaited(_rebuildSidecars(studyDir));
   return _rerunResults(
       studyDir, lat, lon, (meta['graph_variant'] as String?) ?? 'vehicular');

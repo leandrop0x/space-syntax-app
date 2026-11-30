@@ -6,10 +6,59 @@
 // before a build ships.
 
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' show Rect;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:foreground/atlas_data.dart';
 import 'package:foreground/atlas_pdf.dart';
+import 'package:foreground/mercator.dart' as merc;
 
 void main() {
+  test('ATL3 binary sidecar round-trips for non-multiple-of-4 segment counts', () {
+    final tmp = Directory.systemTemp.createTempSync('atlas_bin_test');
+    try {
+      for (final n in [5, 6, 7]) {
+        final studyDir = '${tmp.path}/s_$n';
+        Directory(studyDir).createSync(recursive: true);
+        final xs = Float32List.fromList([for (var i = 0; i < 2 * n; i++) i * 10.0]);
+        final ys = Float32List.fromList([for (var i = 0; i < 2 * n; i++) i * 5.0]);
+        final start = Int32List.fromList([for (var i = 0; i < n; i++) 2 * i]);
+        final count = Int32List.fromList(List<int>.filled(n, 2));
+        final inStudy = Uint8List.fromList(List<int>.filled(n, 1));
+        final vals = Float32List(n); // all zeros -> tied minimum
+        const lat = 14.5547, lon = 121.0244;
+        final src = AtlasData(
+          xs: xs,
+          ys: ys,
+          start: start,
+          count: count,
+          inStudy: inStudy,
+          values: vals,
+          keys: const ['CH_R400'],
+          radii: const ['400'],
+          bounds: const Rect.fromLTRB(0, 0, 100, 100),
+          pinLat: lat,
+          pinLon: lon,
+          pinMx: merc.mercX(lon),
+          pinMy: merc.mercY(lat),
+          inStudyCount: n,
+          cleaning: {'note': 'x' * n}, // non-4-aligned metadata length too
+        );
+        src.writeBinary(studyDir);
+        // No engine_out.json exists here: loadFor MUST succeed directly from atlas.bin
+        final back = AtlasData.loadFor(studyDir, lat, lon);
+        expect(back.segmentCount, n);
+        expect(back.inStudyCount, n);
+        expect(back.xs, xs);
+        expect(back.ys, ys);
+        // Tied zeros must stay in class 0 (deep blue), never jump to high class
+        expect(back.quantileClasses('CH_R400'), List<int>.filled(n, 0));
+      }
+    } finally {
+      tmp.deleteSync(recursive: true);
+    }
+  });
+
   test('atlas builds from a real study payload', () async {
     final dir = Platform.environment['ATLAS_DIR'] ?? '/tmp/ssatlas';
     final payload = '$dir/engine_out.json';

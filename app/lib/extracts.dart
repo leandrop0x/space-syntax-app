@@ -48,6 +48,7 @@ Future<String?> fetchStaticExtract({
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   final nodes = <int, Map<String, dynamic>>{};
   final ways = <int, Map<String, dynamic>>{};
+  final relations = <int, Map<String, dynamic>>{};
   String timestamp = 'unknown';
   String source = 'static-extracts';
   var done = 0;
@@ -57,7 +58,7 @@ Future<String?> fetchStaticExtract({
       try {
         final req = await client
             .getUrl(Uri.parse('${_baseFor(cell.lat)}/${cell.name}.json.gz'));
-        final resp = await req.close();
+        final resp = await req.close().timeout(const Duration(seconds: 30));
         if (resp.statusCode == 404) {
           // No file for this cell = genuinely empty area (sea, lake, out of
           // coverage edge). Not an error — skip it.
@@ -67,8 +68,9 @@ Future<String?> fetchStaticExtract({
         }
         if (resp.statusCode != 200) return false;
         final bytes = <int>[];
-        await for (final c in resp) {
+        await for (final c in resp.timeout(const Duration(seconds: 30))) {
           bytes.addAll(c);
+          if (bytes.length > 64 * 1024 * 1024) return false;
         }
         final v = jsonDecode(utf8.decode(gzip.decode(bytes)))
             as Map<String, dynamic>;
@@ -79,6 +81,9 @@ Future<String?> fetchStaticExtract({
         }
         for (final w in (v['ways'] as List)) {
           ways[(w['id'] as num).toInt()] = w as Map<String, dynamic>;
+        }
+        for (final r in ((v['relations'] as List?) ?? const [])) {
+          relations[(r['id'] as num).toInt()] = r as Map<String, dynamic>;
         }
         nonEmpty++;
         done++;
@@ -108,5 +113,6 @@ Future<String?> fetchStaticExtract({
     'fetch_radius_m': radiusM,
     'nodes': nodes.values.toList(),
     'ways': ways.values.toList(),
+    if (relations.isNotEmpty) 'relations': relations.values.toList(),
   });
 }

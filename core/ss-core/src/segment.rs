@@ -53,8 +53,9 @@ impl SegGraph {
     }
 }
 
-/// FNV-1a over way ids + rounded endpoints: deterministic across runs (R7.3).
-fn seg_id(way_ids: &[i64], a: Pt, b: Pt) -> String {
+/// FNV-1a over way ids + rounded endpoints (+ midpoint on bent/closed lines):
+/// deterministic across runs (R7.3).
+fn seg_id(way_ids: &[i64], poly: &[Pt], a: Pt, b: Pt) -> String {
     let mut h: u64 = 0xcbf29ce484222325;
     let mut eat = |v: i64| {
         for byte in v.to_le_bytes() {
@@ -69,6 +70,12 @@ fn seg_id(way_ids: &[i64], a: Pt, b: Pt) -> String {
     eat((a.y * 10.0).round() as i64);
     eat((b.x * 10.0).round() as i64);
     eat((b.y * 10.0).round() as i64);
+    if poly.len() > 2 || a.dist(&b) < 1e-3 {
+        let len: f64 = poly.windows(2).map(|w| w[0].dist(&w[1])).sum();
+        let mid = point_along(poly, len / 2.0);
+        eat((mid.x * 10.0).round() as i64);
+        eat((mid.y * 10.0).round() as i64);
+    }
     format!("{:016x}", h)
 }
 
@@ -91,6 +98,7 @@ fn departure_bearing(poly: &[Pt], end: u8, len: f64) -> f64 {
 /// cost = floor(x * 256.5) / 256. Note the deliberate 256.5-in / 256-out
 /// asymmetry — it is the oracle's convention, not a bug here.
 pub fn tulip_cost(theta_deg: f64, bins: u32) -> f64 {
+    let bins = bins.max(4);
     let t = (bins / 2 + 1) as f64;
     tulip_bin(theta_deg, bins) as f64 / ((t - 1.0) * 0.5)
 }
@@ -100,20 +108,27 @@ pub fn tulip_cost(theta_deg: f64, bins: u32) -> f64 {
 /// (513 for tulip-1024), so `floor(x * 256.5)` -- x in right-angle units, so a
 /// square corner is 256 bins and a full reversal 513.
 pub fn tulip_bin(theta_deg: f64, bins: u32) -> u32 {
+    let bins = bins.max(4);
     let t = (bins / 2 + 1) as f64;
     let x = theta_deg / 90.0;
     (x * t * 0.5).floor().max(0.0) as u32
 }
 
 pub fn build(net: &Net, params: &Params) -> SegGraph {
+    let tulip_bins = params.tulip_bins.max(4);
     let alive: Vec<usize> = net.alive_edges().map(|(i, _)| i).collect();
     let mut seg_of_edge = vec![usize::MAX; net.edges.len()];
     let mut segs = Vec::with_capacity(alive.len());
+    let mut seen_ids: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for (si, &ei) in alive.iter().enumerate() {
         let e = &net.edges[ei];
         seg_of_edge[ei] = si;
+        let base_id = seg_id(&e.way_ids, &e.poly, e.poly[0], *e.poly.last().unwrap());
+        let cnt = seen_ids.entry(base_id.clone()).or_insert(0);
+        *cnt += 1;
+        let id = if *cnt == 1 { base_id } else { format!("{base_id}_{cnt}") };
         segs.push(Segment {
-            id: seg_id(&e.way_ids, e.poly[0], *e.poly.last().unwrap()),
+            id,
             poly: e.poly.clone(),
             len: e.len(),
             name: e.name.clone(),
@@ -152,8 +167,8 @@ pub fn build(net: &Net, params: &Params) -> SegGraph {
                 }
                 // arriving along i (heading = reverse of departure), leaving along j
                 let theta = ang_diff((bi + 180.0) % 360.0, bj);
-                let cost = tulip_cost(theta, params.tulip_bins);
-                let bin = tulip_bin(theta, params.tulip_bins);
+                let cost = tulip_cost(theta, tulip_bins);
+                let bin = tulip_bin(theta, tulip_bins);
                 // exiting si at the end that touches v == incid[i].1
                 conns[si][incid[i].1 as usize]
                     .push(Conn { seg: sj, end: ej_end, ang: cost, bin });
@@ -169,7 +184,7 @@ pub fn build(net: &Net, params: &Params) -> SegGraph {
             side.sort_by(|a, b| a.seg.cmp(&b.seg).then(a.end.cmp(&b.end)));
         }
     }
-    SegGraph { segs, conns, angular_bins: params.tulip_bins / 2 + 1 }
+    SegGraph { segs, conns, angular_bins: tulip_bins / 2 + 1 }
 }
 
 #[cfg(test)]

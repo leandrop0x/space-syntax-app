@@ -47,10 +47,10 @@ Space syntax represents a street network as a configuration of spaces whose rela
 
 Two of the applied graph-theory centralities are reported per segment: closeness, as angular total depth and node count, and betweenness, as angular choice (Hillier et al., 1993). depthmapX approximates continuous angular cost through the *tulip* discretisation, in which turn costs are quantised into a whole number of bins so that the shortest-path search may use a bucket queue rather than a priority queue. Tulip-1024 is the discipline's default and is what this study uses throughout.
 
-Hillier, Yang and Turner (2012) define the normalised forms:
+Hillier, Yang and Turner (2012) define the normalised forms (Appendix 2, equations 2 and 3):
 
 #EQ NACH_r = log(CH_r + 1) / log(TD_r + 3)
-#EQ NAIN_r = NC_r^1.2 / (TD_r + 2)
+#EQ NAIN_r = (NC_r + 2)^1.2 / TD_r
 
 ### 2.2. The metric radius, and what it is taken to mean
 
@@ -58,9 +58,9 @@ Analysis is conventionally reported at a set of metric radii, on the reasoning t
 
 The literature describes the radius as a limit on the extent of analysis. It does not, as far as this study has been able to establish, state whether that limit applies to the destination or to the route by which the destination is reached. Section 4.1 argues that the two readings are different questions with different answers, and that only one of them is what depthmapX computes.
 
-### 2.3. A note on an unresolvable constant
+### 2.3. A note on three NAIN conventions
 
-A reproducibility problem of a different kind is worth recording in passing. The NAIN denominator is given as `TD` in depthmapX's own documentation and as `TD + 2` in the QGIS Space Syntax Toolkit and in Space Syntax's training material. The primary source cannot settle it: the *Journal of Space Syntax* is not presently retrievable, and two 2012 papers by the same authors are cited interchangeably throughout the secondary literature. This study's application therefore exports both columns and names the primary one in its manifest. That a normalisation constant in routine use across the discipline cannot be resolved against a retrievable source is not a small thing, and it is offered here as an observation rather than a complaint.
+A reproducibility problem of a different kind is worth recording in passing. Hillier and Yang (2012, *Journal of Space Syntax* 3(2), Appendix 2, equation 3) state the primary normalised integration formula as `NAIN_r = (NC_r + 2)^1.2 / TD_r` (with no value where `TD_r <= 0`), whereas the paper's main text states `NC_r^1.2 / TD_r`, and the QGIS Space Syntax Toolkit and parts of Space Syntax's training material use `NC_r^1.2 / (TD_r + 2)`. This study's application uses the Appendix 2 formula `(NC_r + 2)^1.2 / TD_r` as its primary `NAIN_r`, exports both companion conventions (`NAIN_tk` and `NAIN_mt`) alongside it for cross-tool comparison, and names all three explicitly in every study manifest.
 
 ## 3. METHODOLOGY
 

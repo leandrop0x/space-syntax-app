@@ -28,9 +28,11 @@ the same thing, not something merely defensible.
 `core/ss-core/src/analyze.rs` says so in its own header.
 
 **The copyleft obligation is therefore not a problem — it is the plan.**
-Release `core/` (at minimum) under **GPLv3**, keep the attribution headers, and
-the derivative-work question answers itself. Nothing is lost: the app is free,
-and an auditable open engine is the whole point of a tool meant to be citable.
+`core/` is licensed under **GPL-3.0-or-later** (`core/Cargo.toml`, `core/LICENSE`),
+with full attribution headers in `core/ss-core/src/analyze.rs` crediting
+Alasdair Turner, Tasos Varoudis, Petros Koutsolampros, and the depthmapX
+development team at UCL. Nothing is lost: the app is free, and an auditable
+open engine is the whole point of a tool meant to be citable.
 
 **One narrow issue remains: GPLv3 and the App Store.** Apple's terms impose
 usage restrictions — device counts, DRM — that GPLv3 §7 does not permit a
@@ -437,9 +439,9 @@ Calibration protocol: run the validation areas (§12.3) across a ± range for ea
 
 ## 7. Segment map construction
 
-- **R7.1 —** Split the cleaned network at every junction node (degree ≠ 2). Each resulting edge is one **segment** with its full polyline geometry and metric length.
+- **R7.1 —** Simplify polyline GPS jitter via Ramer–Douglas–Peucker (`simplify_tolerance_m`: 3.0 m vehicular, 1.5 m pedestrian; `ruleset_version = "1.1"`, following Kolovou et al., 2017) and split retained curve bends into straight two-point segments alongside junction nodes (degree ≠ 2), so curved streets and self-loops decompose into straight segments matching `depthmapX` RCL-to-segment conversion natively.
 - **R7.2 —** Inter-segment angular cost at a shared junction: computed from the incidence bearings of the two segment ends meeting at that node, discretised exactly as salalib's tulip-1024 conversion does. Mirror salalib; do not re-derive.
-- **R7.3 — `segment_id`:** deterministic — `hash(sorted OSM way ids composing the segment, split ordinal)`. Stable across runs on the same extract; carried in every output row.
+- **R7.3 — `segment_id`:** deterministic — `hash(sorted OSM way ids composing the segment, geometry endpoints + midpoint)`. Disambiguated on hash collision; stable across runs on the same extract; carried in every output row.
 
 ---
 

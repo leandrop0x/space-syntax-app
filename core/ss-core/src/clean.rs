@@ -5,7 +5,7 @@
 use crate::geo::{ang_diff, bearing, point_along, project_to_polyline, split_polyline, Pt};
 use crate::graph::{Edge, Net};
 use crate::model::{CleaningSummary, CleanupPreset, GraphVariant, LogRow, Params};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 struct Uf {
     parent: Vec<usize>,
@@ -264,7 +264,21 @@ fn induce_junctions(
                     level: tpl.level,
                     alive: true,
                 };
+                let new_ei = net.edges.len();
+                let (mut x0, mut y0) = (f64::MAX, f64::MAX);
+                let (mut x1, mut y1) = (f64::MIN, f64::MIN);
+                for qp in &new_edge.poly {
+                    x0 = x0.min(qp.x);
+                    y0 = y0.min(qp.y);
+                    x1 = x1.max(qp.x);
+                    y1 = y1.max(qp.y);
+                }
                 net.edges.push(new_edge);
+                for gx in (((x0 - r_max) / cell) as i64)..=(((x1 + r_max) / cell) as i64) {
+                    for gy in (((y0 - r_max) / cell) as i64)..=(((y1 + r_max) / cell) as i64) {
+                        grid.entry((gx, gy)).or_default().push(new_ei);
+                    }
+                }
                 w
             }
         };
@@ -363,9 +377,9 @@ fn log_contract_drops(
 /// pair with near-equal length are digitisation duplicates - keep the shortest.
 /// Distinct-length parallels (real loops, crescents) are kept.
 fn remove_duplicates(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut CleaningSummary) {
-    let mut by_pair: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    let mut by_pair: BTreeMap<(usize, usize, i8), Vec<usize>> = BTreeMap::new();
     for (i, e) in net.alive_edges() {
-        let key = (e.a.min(e.b), e.a.max(e.b));
+        let key = (e.a.min(e.b), e.a.max(e.b), e.level);
         by_pair.entry(key).or_default().push(i);
     }
     for (_, group) in by_pair {
@@ -374,7 +388,7 @@ fn remove_duplicates(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut
         }
         let mut lens: Vec<(f64, usize)> =
             group.iter().map(|&i| (net.edges[i].len(), i)).collect();
-        lens.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        lens.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let min_len = lens[0].0;
         for &(len, i) in &lens[1..] {
             if (len - min_len).abs() <= p.snap_tolerance_m {
@@ -417,8 +431,13 @@ fn heal_endpoints(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut Cl
         if net.adj[v].len() != 1 {
             continue; // only dead-ends get healed
         }
+        let own_edge = &net.edges[net.adj[v][0]];
+        if !own_edge.alive {
+            continue;
+        }
+        let own_level = own_edge.level;
         // welding to the far end of the dangle's own edge would self-loop it
-        let own_other = net.edges[net.adj[v][0]].other(v);
+        let own_other = own_edge.other(v);
         let q = net.verts[v];
         let (cx, cy) = ((q.x / cell) as i64, (q.y / cell) as i64);
         let mut best: Option<(usize, f64)> = None;
@@ -428,8 +447,12 @@ fn heal_endpoints(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut Cl
                     if o == v || o == own_other {
                         continue;
                     }
+                    // vertical level guard: never weld a ground dead-end onto a bridge/tunnel
+                    if !net.adj[o].iter().any(|&ei| net.edges[ei].alive && net.edges[ei].level == own_level) {
+                        continue;
+                    }
                     let d = net.verts[o].dist(&q);
-                    if d <= r && best.map(|(_, bd)| d < bd).unwrap_or(true) {
+                    if d <= r && best.map(|(bo, bd)| d < bd || (d == bd && o < bo)).unwrap_or(true) {
                         best = Some((o, d));
                     }
                 }
@@ -446,7 +469,7 @@ fn heal_endpoints(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut Cl
     if healed.is_empty() {
         return;
     }
-    let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for v in 0..net.verts.len() {
         groups.entry(uf.find(v)).or_default().push(v);
     }
@@ -511,7 +534,7 @@ fn collapse_roundabouts(
             in_ring[e.b] = true;
         }
     }
-    let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for v in 0..n {
         if in_ring[v] {
             let r = uf.find(v);
@@ -660,7 +683,7 @@ fn merge_twins(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut Clean
         uf.union(ea.a, eb.b);
         uf.union(ea.b, eb.a);
     }
-    let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for v in 0..net.verts.len() {
         let r = uf.find(v);
         groups.entry(r).or_default().push(v);
@@ -826,6 +849,15 @@ fn consolidate_junctions(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: 
         let q = net.verts[v];
         grid.entry(((q.x / cell) as i64, (q.y / cell) as i64)).or_default().push(v);
     }
+    let shares_level = |a: usize, b: usize| -> bool {
+        net.adj[a]
+            .iter()
+            .filter(|&&ei| net.edges[ei].alive)
+            .any(|&ea| {
+                let la = net.edges[ea].level;
+                net.adj[b].iter().any(|&eb| net.edges[eb].alive && net.edges[eb].level == la)
+            })
+    };
     let mut uf = Uf::new(net.verts.len());
     for &v in &junctions {
         let q = net.verts[v];
@@ -833,14 +865,14 @@ fn consolidate_junctions(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: 
         for dx in -1..=1 {
             for dy in -1..=1 {
                 for &o in grid.get(&(cx + dx, cy + dy)).map(|g| g.as_slice()).unwrap_or(&[]) {
-                    if o > v && net.verts[o].dist(&q) <= r {
+                    if o > v && net.verts[o].dist(&q) <= r && shares_level(v, o) {
                         uf.union(v, o);
                     }
                 }
             }
         }
     }
-    let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for &v in &junctions {
         groups.entry(uf.find(v)).or_default().push(v);
     }

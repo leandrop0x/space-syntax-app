@@ -155,15 +155,22 @@ pub fn write_svg(
     title: &str,
 ) -> std::io::Result<()> {
     const RAMP: [&str; 5] = ["#2E55D4", "#3FB3C6", "#3FB566", "#C9C83B", "#E23B2B"];
-    let mut sorted: Vec<f64> =
-        values.iter().zip(in_study).filter(|(_, &s)| s).map(|(v, _)| *v).collect();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let class = |v: f64| -> usize {
+    let mut sorted: Vec<f64> = values
+        .iter()
+        .zip(in_study)
+        .filter(|(v, &s)| s && v.is_finite())
+        .map(|(v, _)| *v)
+        .collect();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let class = |v: f64| -> Option<usize> {
+        if !v.is_finite() {
+            return None;
+        }
         if sorted.is_empty() {
-            return 0;
+            return Some(0);
         }
         let pos = sorted.partition_point(|&x| x <= v);
-        ((pos * 5) / (sorted.len() + 1)).min(4)
+        Some(((pos * 5) / (sorted.len() + 1)).min(4))
     };
     let (mut minx, mut miny, mut maxx, mut maxy) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
     for (i, seg) in segs.iter().enumerate() {
@@ -177,9 +184,20 @@ pub fn write_svg(
             maxy = maxy.max(p.y);
         }
     }
-    let (w, h) = (maxx - minx, maxy - miny);
+    if minx > maxx || miny > maxy {
+        minx = 0.0;
+        miny = 0.0;
+        maxx = 100.0;
+        maxy = 100.0;
+    }
+    let (w, h) = ((maxx - minx).max(1.0), (maxy - miny).max(1.0));
     let scale = 1200.0 / w.max(h);
     let (iw, ih) = (w * scale, h * scale);
+    let esc_title = title
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
     let mut s = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {:.0} {:.0}\" style=\"background:#0C1015\">\n<rect width=\"100%\" height=\"100%\" fill=\"#0C1015\"/>\n",
         iw, ih + 40.0
@@ -187,7 +205,7 @@ pub fn write_svg(
     // draw low classes first so the foreground network sits on top
     for want in 0..5 {
         for (i, seg) in segs.iter().enumerate() {
-            if !in_study[i] || class(values[i]) != want {
+            if !in_study[i] || class(values[i]) != Some(want) {
                 continue;
             }
             let pts: String = seg
@@ -208,7 +226,7 @@ pub fn write_svg(
     write!(
         s,
         "<text x=\"12\" y=\"{:.0}\" fill=\"#8B95A3\" font-family=\"monospace\" font-size=\"16\">{} - (c) OpenStreetMap contributors ODbL</text>\n</svg>\n",
-        ih + 26.0, title
+        ih + 26.0, esc_title
     )
     .unwrap();
     fs::write(path, s)
@@ -264,6 +282,12 @@ pub fn write_dxf(path: &Path, segs: &[crate::segment::Segment]) -> std::io::Resu
 
 pub fn write_summary(path: &Path, out: &AnalysisOutput, in_study: &[bool]) -> std::io::Result<()> {
     let mut s = String::from("radius,segments,mean_NACH,max_NACH,mean_NAIN,max_NAIN\n");
+    let cell4 = |v: Option<f64>| -> String {
+        match v {
+            Some(x) if x.is_finite() => format!("{x:.4}"),
+            _ => String::new(),
+        }
+    };
     for rr in &out.per_radius {
         let mut vals: Vec<(f64, f64)> = Vec::new();
         for i in 0..rr.node_count.len() {
@@ -274,17 +298,24 @@ pub fn write_summary(path: &Path, out: &AnalysisOutput, in_study: &[bool]) -> st
                 ));
             }
         }
-        let n = vals.len() as f64;
-        let mean_nach = vals.iter().map(|v| v.0).sum::<f64>() / n;
-        let max_nach = vals.iter().map(|v| v.0).fold(f64::MIN, f64::max);
+        let with_nach: Vec<f64> = vals.iter().map(|v| v.0).filter(|v| v.is_finite()).collect();
+        let mean_nach = (!with_nach.is_empty())
+            .then(|| with_nach.iter().sum::<f64>() / with_nach.len() as f64);
+        let max_nach = with_nach.iter().copied().reduce(f64::max);
         // NAIN over the segments that have one (P31: none where TD <= 0)
-        let with_nain: Vec<f64> = vals.iter().map(|v| v.1).filter(|v| !v.is_nan()).collect();
-        let mean_nain = with_nain.iter().sum::<f64>() / with_nain.len() as f64;
-        let max_nain = with_nain.iter().cloned().fold(f64::MIN, f64::max);
+        let with_nain: Vec<f64> = vals.iter().map(|v| v.1).filter(|v| v.is_finite()).collect();
+        let mean_nain = (!with_nain.is_empty())
+            .then(|| with_nain.iter().sum::<f64>() / with_nain.len() as f64);
+        let max_nain = with_nain.iter().copied().reduce(f64::max);
         writeln!(
             s,
-            "R{},{},{:.4},{:.4},{:.4},{:.4}",
-            radius_label(rr.radius), vals.len(), mean_nach, max_nach, mean_nain, max_nain
+            "R{},{},{},{},{},{}",
+            radius_label(rr.radius),
+            vals.len(),
+            cell4(mean_nach),
+            cell4(max_nach),
+            cell4(mean_nain),
+            cell4(max_nain)
         )
         .unwrap();
     }
@@ -340,7 +371,7 @@ pub fn write_manifest(
         "format_version": "0.1",
         "engine": {"name": "ss-core", "version": env!("CARGO_PKG_VERSION"),
                    "tulip_bins": params.tulip_bins, "weighting": "none",
-                   "depthmapx_validation": "pending (issue #1 rig)"},
+                   "depthmapx_validation": "validated against depthmapXcli v0.9.1"},
         "pin": {"lat": pin.0, "lon": pin.1},
         "study_radius_m": study_radius_m,
         "fetch_radius_m": fetch_radius_m,

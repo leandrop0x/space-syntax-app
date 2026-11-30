@@ -3144,6 +3144,8 @@ class _ResultsScreenState extends State<ResultsScreen>
               exportLocationWords(
                 isAndroid: Platform.isAndroid,
                 isMacOS: Platform.isMacOS,
+                isDesktop:
+                    Platform.isMacOS || Platform.isWindows || Platform.isLinux,
                 docsPath: appDocs,
               ),
               style: TextStyle(fontSize: 11.5, color: _dim),
@@ -3591,7 +3593,10 @@ class _NetworkPainter extends CustomPainter {
   }
 
   static _Fit fitFor(StudyResults res, Size size) {
-    final b = res.bounds;
+    final rawB = res.bounds;
+    final b = (!rawB.left.isFinite || rawB.width <= 0 || rawB.height <= 0)
+        ? const Rect.fromLTRB(-500, -500, 500, 500)
+        : rawB;
     final scale = 0.92 * math.min(size.width / b.width, size.height / b.height);
     final origin = Offset(
       (size.width - b.width * scale) / 2,
