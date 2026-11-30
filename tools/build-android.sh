@@ -54,6 +54,9 @@ for t in $TARGETS; do ARGS+=(-t $t); done
 ENGINE_CMD=(~/.cargo/bin/cargo ndk $ARGS -o "$ROOT/app/android/app/src/main/jniLibs"
   build --release -p ss-ffi)
 RELEASE_CMD=("$SHOREBIRD" release android --artifact aab --flutter-version "$FLUTTER_PIN")
+if [ "$SHOREBIRD_NO_CONFIRM" = "1" ]; then
+  RELEASE_CMD+=(--no-confirm)
+fi
 
 if [ -n "$DRY_RUN" ]; then
   echo "DRY RUN - nothing is run"

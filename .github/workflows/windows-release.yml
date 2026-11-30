@@ -72,7 +72,7 @@ jobs:
           path: parity_check
 
       - name: Verify numerical parity across macOS, Linux, and Windows
-        shell: pwsh
+        shell: bash
         run: |
           python - <<'PY'
           import csv, math, pathlib, sys
