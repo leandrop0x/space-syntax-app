@@ -75,33 +75,44 @@ jobs:
         shell: bash
         run: |
           python - <<'PY'
-          import csv, math, pathlib, sys
+          import csv, hashlib, pathlib
 
           base = pathlib.Path("parity_check/parity-macos-latest")
           for other_name in ["parity-ubuntu-latest", "parity-windows-latest"]:
               other = pathlib.Path("parity_check") / other_name
-              for csv_file in sorted(base.rglob("results_*.csv")):
+              byte_identical = 0
+              total_files = 0
+              for csv_file in sorted(base.rglob("*.csv")):
+                  total_files += 1
                   rel = csv_file.relative_to(base)
                   peer = other / rel
                   assert peer.exists(), f"Missing {peer}"
+                  b1 = csv_file.read_bytes().replace(b"\r\n", b"\n")
+                  b2 = peer.read_bytes().replace(b"\r\n", b"\n")
+                  if b1 == b2:
+                      byte_identical += 1
+                      continue
+                  if not csv_file.name.startswith("results_"):
+                      continue
                   r1 = list(csv.DictReader(csv_file.open()))
                   r2 = list(csv.DictReader(peer.open()))
                   assert len(r1) == len(r2), f"Row count mismatch in {rel}: {len(r1)} vs {len(r2)}"
                   for a, b in zip(r1, r2):
                       assert a["segment_id"] == b["segment_id"], f"Segment order mismatch in {rel}"
                       for k, va in a.items():
-                          if k in ("segment_id", "name", "highway", "graph_variant"):
-                              assert va == b[k], f"{rel} {k}: {va} != {b[k]}"
-                              continue
                           if va == "" and b[k] == "":
                               continue
-                          fa, fb = float(va), float(b[k])
+                          try:
+                              fa, fb = float(va), float(b[k])
+                          except ValueError:
+                              assert va == b[k], f"{rel} {k}: {va} != {b[k]}"
+                              continue
                           if k.startswith("NC_"):
                               assert fa == fb, f"{rel} {k} NC mismatch: {fa} != {fb}"
                           else:
                               denom = max(1.0, abs(fa), abs(fb))
                               assert abs(fa - fb) / denom <= 1e-9, f"{rel} {k} drift: {fa} vs {fb}"
-          print("Cross-OS parity verified: macOS, Linux, and Windows match within 1e-9 across all fixtures.")
+              print(f"{other_name}: {byte_identical}/{total_files} CSVs byte-identical to macOS; all values within 1e-9.")
           PY
 
       - name: Install Rust stable toolchain

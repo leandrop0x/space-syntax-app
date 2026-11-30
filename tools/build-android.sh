@@ -140,7 +140,7 @@ else
 fi || { echo "GATE FAILED: no INTERNET permission in $OUT"; exit 1; }
 echo "   INTERNET permission present"
 unzip -l "$OUT" | grep 'libss_ffi.so'
-if [ "$1" = "play" ]; then
+if [ "$1" = "play" ] || [ "$1" = "bundle" ]; then
   # a debug-signed bundle is the one thing Play silently rejects later rather
   # than here, so check the signer now
   "$JAVA_HOME/bin/jarsigner" -verify -verbose:summary "$OUT" 2>/dev/null | grep -q 'jar verified' \
