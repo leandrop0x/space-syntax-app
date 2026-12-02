@@ -26,6 +26,9 @@ String get appDocs => '$containerRoot/Documents';
 Future<void> initPaths() async {
   if (Platform.isIOS || Platform.isMacOS) {
     containerRoot = Directory.systemTemp.parent.path;
+  } else if (Platform.isLinux) {
+    // ~/.local/share/dev.leandrop0x.foreground -> Documents inside it
+    containerRoot = (await getApplicationSupportDirectory()).path;
   } else {
     // .../<package>/files -> .../<package>
     containerRoot = (await getApplicationSupportDirectory()).parent.path;

@@ -49,7 +49,8 @@ class DeviceBudget {
     if (!Platform.isIOS &&
         !Platform.isMacOS &&
         !Platform.isAndroid &&
-        !Platform.isWindows) {
+        !Platform.isWindows &&
+        !Platform.isLinux) {
       return const DeviceBudget(
         availableBytes: 0,
         physicalBytes: 0,
@@ -260,7 +261,7 @@ SizeEstimate assessStudy({
       headline: 'High crash risk on this device',
       detail:
           '$size $needs, so '
-          '${memoryStopWords(isMacOS: Platform.isMacOS, isIOS: Platform.isIOS, isAndroid: Platform.isAndroid, isWindows: Platform.isWindows)} '
+          '${memoryStopWords(isMacOS: Platform.isMacOS, isIOS: Platform.isIOS, isAndroid: Platform.isAndroid, isWindows: Platform.isWindows, isLinux: Platform.isLinux)} '
           'before it finishes — likely more than once. Progress is saved as '
           'it goes and you can resume, so you may still get there; each '
           'attempt takes roughly ${minutes.round()} minutes — a planning '
@@ -395,8 +396,9 @@ String memoryStopWords({
   required bool isIOS,
   required bool isAndroid,
   bool isWindows = false,
+  bool isLinux = false,
 }) {
-  if (isMacOS || isWindows) {
+  if (isMacOS || isWindows || isLinux) {
     return 'the system will be under heavy memory pressure and may stop the run';
   }
   if (isIOS) return 'iOS will probably stop the run';

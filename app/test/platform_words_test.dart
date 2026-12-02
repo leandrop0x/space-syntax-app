@@ -12,6 +12,11 @@ void main() {
     expect(w(false, true, false), 'iOS will probably stop the run');
     expect(w(false, false, true), 'Android will probably stop the run');
     expect(w(true, false, false), contains('memory pressure'));
+    expect(
+      memoryStopWords(
+          isMacOS: false, isIOS: false, isAndroid: false, isLinux: true),
+      contains('memory pressure'),
+    );
     expect(w(false, false, false), isNot(contains('iOS')));
     expect(w(false, false, true), isNot(contains('iOS')));
   });
@@ -24,6 +29,10 @@ void main() {
     expect(p(true, false), contains('Permissions'));
     expect(p(true, false), isNot(equals(p(false, false))));
     expect(p(false, true), contains('Privacy & Security'));
+    expect(
+      locationSettingsPath(isAndroid: false, isMacOS: false, isLinux: true),
+      contains('Location Services'),
+    );
   });
 
   test('a study under 1 km reads in metres, not "0 km"', () {

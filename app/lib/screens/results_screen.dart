@@ -1196,7 +1196,7 @@ class _ResultsScreenState extends State<ResultsScreen>
     if (widget.onReRun == null) return;
     final other = res.isPedestrian ? 'vehicular' : 'pedestrian';
     if (!await _confirmWalkableCap(other, sibling: true)) return;
-    WakelockPlus.enable();
+    WakelockPlus.enable().catchError((_) {});
     setState(() {
       recomputing = true;
       recomputeProgress = '';
@@ -1272,7 +1272,7 @@ class _ResultsScreenState extends State<ResultsScreen>
             .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
       }
     } finally {
-      WakelockPlus.disable();
+      WakelockPlus.disable().catchError((_) {});
       if (mounted) setState(() => recomputing = false);
     }
   }
@@ -1458,7 +1458,7 @@ class _ResultsScreenState extends State<ResultsScreen>
 
   Future<void> _runRerun(RerunRequest req) async {
     if (widget.onReRun == null) return;
-    WakelockPlus.enable(); // gate reruns run minutes on big studies
+    WakelockPlus.enable().catchError((_) {}); // gate reruns run minutes on big studies
     setState(() {
       recomputing = true;
       recomputeProgress = '';
@@ -1485,7 +1485,7 @@ class _ResultsScreenState extends State<ResultsScreen>
             .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
       }
     } finally {
-      WakelockPlus.disable();
+      WakelockPlus.disable().catchError((_) {});
       if (mounted) setState(() => recomputing = false);
     }
   }

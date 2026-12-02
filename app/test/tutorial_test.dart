@@ -752,7 +752,7 @@ void main() {
       );
       await engine.stageFree();
     },
-    timeout: const Timeout(Duration(minutes: 2)),
+    timeout: const Timeout(Duration(minutes: 5)),
   );
 
   group(

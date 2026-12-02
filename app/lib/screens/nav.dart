@@ -210,7 +210,7 @@ class _WindowTitleState extends State<WindowTitle> {
   static final _stack = <_WindowTitleState>[];
 
   void _apply() {
-    if (!Platform.isMacOS && !Platform.isWindows) return;
+    if (!Platform.isMacOS && !Platform.isWindows && !Platform.isLinux) return;
     _window.invokeMethod('setTitle', widget.title).catchError((_) => null);
   }
 

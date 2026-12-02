@@ -134,3 +134,34 @@ jobs:
           name: SpaceSyntaxApp-windows-x64
           path: app/build/windows/SpaceSyntaxApp-*-windows-x64.zip
           if-no-files-found: error
+
+  linux-app:
+    name: Build & Verify Linux x64 App
+    needs: engine-parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK3 & Linux desktop prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build, test, and package SpaceSyntaxApp for Linux x64
+        run: ./tools/build-linux.sh
+
+      - name: Upload Linux x64 portable tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpaceSyntaxApp-linux-x64
+          path: dist/linux/SpaceSyntaxApp-*-linux-x64.tar.gz*
+          if-no-files-found: error
