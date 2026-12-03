@@ -124,7 +124,7 @@ MovedStudyPlan planMovedStudy(String docs, String oldDir, double newLat, double 
         radii: radii,
         hasRn: (meta['include_rn'] as bool?) ?? true,
         graphVariant: graphVariant);
-    areaLine = walkableAreaLine(carriedStudyM, radii, 'it covers now');
+    areaLine = walkableAreaLine(carriedStudyM, radii, 'currently covers');
     studyM = walkableStudyArea(carriedStudyM, radii);
     radii = capWalkableRadii(radii);
   }

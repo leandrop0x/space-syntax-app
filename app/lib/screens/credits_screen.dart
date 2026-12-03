@@ -177,27 +177,35 @@ class CreditsScreen extends StatelessWidget {
   }
 
   Widget _header() => Row(children: [
-        const BackHome(),
-        const SizedBox(width: 14),
-        // Expanded: wraps rather than overflowing a narrow phone
+        const BackHome(showHome: false),
+        const SizedBox(width: 12),
         const Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Standing on shoulders',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                    fontSize: 20, fontWeight: FontWeight.w600, color: _text)),
-            Text('the research, software and data behind this app',
+                    fontSize: 19, fontWeight: FontWeight.w600, color: _text)),
+            Text('The research, software & data behind this app',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: _dim)),
           ]),
         ),
-        // P29: the tutorial, re-opened — it walks through the ideas these
-        // papers set out, on a study of its own
+        const SizedBox(width: 8),
         Builder(
-          builder: (context) => TextButton.icon(
+          builder: (context) => OutlinedButton.icon(
             key: const ValueKey('credits-tutorial'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _text,
+              side: const BorderSide(color: _border),
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            ),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => const TutorialFlow(fromCredits: true))),
-            icon: const Icon(Icons.school_outlined, size: 18, color: _accent),
-            label: const Text('Tutorial', style: TextStyle(color: _text)),
+            icon: const Icon(Icons.school_outlined, size: 16, color: _accent),
+            label: const Text('Tutorial', style: TextStyle(fontSize: 12.5)),
           ),
         ),
       ]);

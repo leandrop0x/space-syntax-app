@@ -174,7 +174,13 @@ String get _cmd => Platform.isMacOS || Platform.isIOS ? '⌘' : 'Ctrl+';
 class BackHome extends StatelessWidget {
   final VoidCallback? onBack;
   final bool enabled;
-  const BackHome({super.key, this.onBack, this.enabled = true});
+  final bool showHome;
+  const BackHome({
+    super.key,
+    this.onBack,
+    this.enabled = true,
+    this.showHome = true,
+  });
 
   @override
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
@@ -183,12 +189,14 @@ class BackHome extends StatelessWidget {
           tooltip: 'Back (Esc)',
           onTap: enabled ? (onBack ?? () => Navigator.of(context).maybePop()) : null,
         ),
-        const SizedBox(width: 8),
-        RoundNavButton(
-          icon: Icons.home_outlined,
-          tooltip: 'Studies ($_cmd⇧H)',
-          onTap: enabled ? goHome : null,
-        ),
+        if (showHome) ...[
+          const SizedBox(width: 8),
+          RoundNavButton(
+            icon: Icons.home_outlined,
+            tooltip: 'Studies ($_cmd⇧H)',
+            onTap: enabled ? goHome : null,
+          ),
+        ],
       ]);
 }
 

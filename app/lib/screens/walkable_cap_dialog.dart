@@ -37,7 +37,7 @@ Future<bool> confirmWalkableCap(
       ? walkableAreaLine(
           studyM,
           radii,
-          sibling ? 'the vehicular study covers' : 'it covers now',
+          sibling ? 'the vehicular study covers' : 'currently covers',
         )
       : null;
   if (drops.isEmpty && areaLine == null) return true;
@@ -57,21 +57,24 @@ Future<bool> confirmWalkableCap(
             : drops.isEmpty
             ? 'The walkable study covers less'
             : 'Walkable runs stop at 2 km',
-        style: const TextStyle(color: _text, fontSize: 17),
+        style: const TextStyle(color: _text, fontSize: 17, fontWeight: FontWeight.w600),
       ),
-      content: Text(
-        keeps.isEmpty
-            ? 'Walkable studies use radii of 2 km or less, and this study has none.'
-            : drops.isEmpty
-            ? '${areaLine!}${sibling ? ' This study is not changed.' : ' The results this study has now are replaced.'}'
-            : sibling
-            ? 'The walkable study will have ${keeps.join(', ')} only. '
-                  '${drops.join(' and ')} will not be computed: walkable networks '
-                  'use radii up to 2 km, without Rn. This study is not changed.$extra'
-            : 'Recomputing will keep ${keeps.join(', ')} and drop '
-                  '${drops.join(' and ')}: walkable networks now use radii up to '
-                  '2 km, without Rn. The results this study has now are replaced.$extra',
-        style: const TextStyle(color: _dim, fontSize: 13.5, height: 1.4),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Text(
+          keeps.isEmpty
+              ? 'Walkable studies use radii of 2 km or less, and this study has none.'
+              : drops.isEmpty
+              ? '${areaLine!}${sibling ? ' This study is not changed.' : ' The results this study has now are replaced.'}'
+              : sibling
+              ? 'The walkable study will have ${keeps.join(', ')} only. '
+                    '${drops.join(' and ')} will not be computed: walkable networks '
+                    'use radii up to 2 km, without Rn. This study is not changed.$extra'
+              : 'Recomputing will keep ${keeps.join(', ')} and drop '
+                    '${drops.join(' and ')}: walkable networks now use radii up to '
+                    '2 km, without Rn. The results this study has now are replaced.$extra',
+          style: const TextStyle(color: _dim, fontSize: 13.5, height: 1.4),
+        ),
       ),
       actions: [
         TextButton(
@@ -79,11 +82,15 @@ Future<bool> confirmWalkableCap(
           child: const Text('Cancel', style: TextStyle(color: _dim)),
         ),
         if (keeps.isNotEmpty)
-          TextButton(
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: _text,
+              foregroundColor: const Color(0xFF10141A),
+            ),
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(
               sibling ? 'Run it' : 'Recompute',
-              style: const TextStyle(color: _text),
+              style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ),
       ],

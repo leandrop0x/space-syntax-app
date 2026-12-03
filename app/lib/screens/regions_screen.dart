@@ -428,6 +428,26 @@ class _RegionsScreenState extends State<RegionsScreen> {
     _refresh();
   }
 
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  String _humanDate(String raw) {
+    if (raw.isEmpty || raw == 'unknown' || raw == 'date unknown') return raw;
+    final d = raw.split('T').first;
+    final parts = d.split('-');
+    if (parts.length == 3) {
+      final y = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      final day = int.tryParse(parts[2]);
+      if (y != null && m != null && m >= 1 && m <= 12 && day != null) {
+        return '$day\u00A0${_months[m - 1]}\u00A0$y';
+      }
+    }
+    return d.replaceAll('-', '\u2011');
+  }
+
   Widget _badge(String text, Color color) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
         decoration: BoxDecoration(
@@ -436,8 +456,11 @@ class _RegionsScreenState extends State<RegionsScreen> {
           borderRadius: BorderRadius.circular(6),
         ),
         child: Text(text,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-                fontSize: 9.5, letterSpacing: 1.2, color: color, fontFamily: 'monospace')),
+                fontSize: 9.5, letterSpacing: 1.0, color: color, fontFamily: 'monospace')),
       );
 
   Widget _card(Region r, {bool selected = false}) {
@@ -445,8 +468,9 @@ class _RegionsScreenState extends State<RegionsScreen> {
     final progress = _resuming[r.id];
     final onDisk = cellFilesIn(_docs, r.id);
     final inside = _pins.where((p) => r.contains(p.lat, p.lon)).toList();
-    final vintage = r.timestamp == 'unknown' ? 'unknown' : r.timestamp.split('T').first;
-    final created = r.created.isEmpty ? 'date unknown' : r.created.split('T').first;
+    final vintage =
+        r.timestamp == 'unknown' ? 'unknown' : _humanDate(r.timestamp);
+    final created = r.created.isEmpty ? '' : _humanDate(r.created);
     final accent = r.complete ? _green : _amber;
     return Container(
       padding: const EdgeInsets.all(12),
@@ -458,7 +482,9 @@ class _RegionsScreenState extends State<RegionsScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Tooltip(
-            message: r.complete ? 'Drop a pin in this region' : 'Finish the download to use it',
+            message: r.complete
+                ? 'Drop a pin in this region'
+                : 'Finish the download to use it',
             child: InkWell(
               onTap: r.complete ? () => _newStudy(r) : null,
               borderRadius: BorderRadius.circular(10),
@@ -475,7 +501,8 @@ class _RegionsScreenState extends State<RegionsScreen> {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Icon(Icons.public, size: 16, color: accent),
                 const SizedBox(width: 6),
@@ -484,8 +511,11 @@ class _RegionsScreenState extends State<RegionsScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w600, color: _text)),
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: _text)),
                 ),
+                const SizedBox(width: 6),
                 if (busy)
                   _badge('RESUMING', _teal)
                 else if (r.stub)
@@ -496,37 +526,71 @@ class _RegionsScreenState extends State<RegionsScreen> {
                   _badge('SQUARES', _green)
                 else
                   _badge('NO SQUARES', _amber),
+                if (!busy)
+                  SizedBox(
+                    width: 28,
+                    height: 26,
+                    child: PopupMenuButton<String>(
+                      padding: EdgeInsets.zero,
+                      tooltip: 'Region options',
+                      icon: const Icon(Icons.more_horiz, size: 18, color: _dim),
+                      onSelected: (v) {
+                        if (v == 'rename') _rename(r);
+                        if (v == 'delete') _delete(r);
+                      },
+                      itemBuilder: (_) => [
+                        if (!r.stub)
+                          const PopupMenuItem(
+                            value: 'rename',
+                            child: Text('Rename',
+                                style: TextStyle(color: _text, fontSize: 14)),
+                          ),
+                        const PopupMenuItem(
+                          value: 'delete',
+                          child: Text('Delete…',
+                              style: TextStyle(color: _amber, fontSize: 14)),
+                        ),
+                      ],
+                    ),
+                  ),
               ]),
               const SizedBox(height: 4),
               Text(
-                  '${r.widthKm.round()} x ${r.heightKm.round()} km - '
-                  '$onDisk${r.complete || r.stub ? '' : ' of ${r.cells}'} cells - '
+                  '${r.widthKm.round()} × ${r.heightKm.round()} km · '
+                  '$onDisk${r.complete || r.stub ? '' : ' of ${r.cells}'} cells · '
                   '${(r.bytes / 1e6).toStringAsFixed(0)} MB',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12, color: _dim)),
-              Text('OSM $vintage - downloaded $created',
+              Text(
+                  created.isEmpty || created == vintage
+                      ? 'OSM $vintage'
+                      : 'OSM $vintage · saved $created',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12, color: _dim)),
               const SizedBox(height: 4),
               Text(
                   inside.isEmpty
-                      ? 'No studies inside it yet'
+                      ? 'No studies inside yet'
                       : '${inside.length} ${inside.length == 1 ? 'study' : 'studies'} inside: '
                           '${inside.take(3).map((p) => p.label).join(', ')}'
                           '${inside.length > 3 ? ', +${inside.length - 3}' : ''}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: _text, height: 1.4)),
-              if (r.stub)
-                const Padding(
-                  padding: EdgeInsets.only(top: 4),
-                  child: Text(
-                      'Downloaded before the app kept a record of the intended area - '
-                      'only the cells on disk are known. Download it again to get a full, '
-                      'resumable region.',
-                      style: TextStyle(fontSize: 11.5, color: _dim, height: 1.4)),
-                ),
+                  style:
+                      const TextStyle(fontSize: 12, color: _text, height: 1.35)),
             ]),
           ),
         ]),
+        if (r.stub)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+                'Downloaded before region manifests were kept — only the cells on '
+                'disk are known. Download again to make it resumable.',
+                style: TextStyle(fontSize: 11.5, color: _dim, height: 1.4)),
+          ),
         const SizedBox(height: 8),
         if (busy) ...[
           LinearProgressIndicator(
@@ -541,64 +605,76 @@ class _RegionsScreenState extends State<RegionsScreen> {
           Text(
               progress == null
                   ? 'Starting…'
-                  : '${progress.done} / ${progress.total} cells - '
-                      '${(progress.bytes / 1e6).toStringAsFixed(1)} MB - ${progress.message}',
+                  : '${progress.done} / ${progress.total} cells · '
+                      '${(progress.bytes / 1e6).toStringAsFixed(1)} MB · ${progress.message}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12, color: _dim)),
         ] else
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            // "Update squares" alongside "New study here" (and, on an
-            // incomplete region, "Resume") no longer reliably fits a phone
-            // card in one Row — Wrap lets it drop to a second line instead
-            // of overflowing, the way the Spacer-based layout could not.
-            Expanded(
-              child: Wrap(spacing: 4, runSpacing: 4, children: [
-                TextButton.icon(
-                  onPressed: r.complete ? () => _newStudy(r) : null,
-                  style: TextButton.styleFrom(
-                      foregroundColor: _text, disabledForegroundColor: _dim),
-                  icon: const Icon(Icons.push_pin_outlined, size: 16),
-                  label: const Text('New study here', style: TextStyle(fontSize: 13)),
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            if (r.complete && !r.stub)
+              FilledButton.tonalIcon(
+                key: ValueKey('analyse-region-${r.id}'),
+                onPressed: () => _analyseRegion(r),
+                style: FilledButton.styleFrom(
+                  backgroundColor: _teal.withValues(alpha: 0.16),
+                  foregroundColor: _teal,
+                  side: BorderSide(color: _teal.withValues(alpha: 0.45)),
+                  visualDensity: VisualDensity.compact,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 ),
-                // P26: the whole region, walkable, radii up to 2 km
-                if (r.complete && !r.stub)
-                  TextButton.icon(
-                    key: ValueKey('analyse-region-${r.id}'),
-                    onPressed: () => _analyseRegion(r),
-                    style: TextButton.styleFrom(foregroundColor: _green),
-                    icon: const Icon(Icons.directions_walk, size: 16),
-                    label: const Text('Analyse this region - walkable, up to 2 km',
-                        style: TextStyle(fontSize: 13)),
-                  ),
-                if (!r.complete)
-                  TextButton.icon(
-                    onPressed: () => r.stub
-                        ? _openDownloader(lat: r.centreLat, lon: r.centreLon)
-                        : _resume(r),
-                    style: TextButton.styleFrom(foregroundColor: _amber),
-                    icon: const Icon(Icons.download_outlined, size: 16),
-                    label: Text(r.stub ? 'Download again' : 'Resume',
-                        style: const TextStyle(fontSize: 13)),
-                  ),
-                if (r.complete && r.squares == 0)
-                  TextButton.icon(
-                    onPressed: () => _topUpSquares(r),
-                    style: TextButton.styleFrom(foregroundColor: _teal),
-                    icon: const Icon(Icons.crop_square, size: 16),
-                    label: const Text('Update squares', style: TextStyle(fontSize: 13)),
-                  ),
-              ]),
-            ),
-            if (!r.stub)
-              IconButton(
-                tooltip: 'Rename',
-                icon: const Icon(Icons.drive_file_rename_outline, size: 18, color: _dim),
-                onPressed: () => _rename(r),
+                icon: const Icon(Icons.directions_walk, size: 16),
+                label: const Text('Analyse region',
+                    maxLines: 1,
+                    softWrap: false,
+                    style:
+                        TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
               ),
-            IconButton(
-              tooltip: 'Delete',
-              icon: const Icon(Icons.delete_outline, size: 18, color: _dim),
-              onPressed: () => _delete(r),
+            OutlinedButton.icon(
+              onPressed: r.complete ? () => _newStudy(r) : null,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _text,
+                disabledForegroundColor: _dim,
+                side: const BorderSide(color: _border),
+                visualDensity: VisualDensity.compact,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              ),
+              icon: const Icon(Icons.push_pin_outlined, size: 15),
+              label: const Text('New study',
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(fontSize: 12.5)),
             ),
+            if (!r.complete)
+              TextButton.icon(
+                onPressed: () => r.stub
+                    ? _openDownloader(lat: r.centreLat, lon: r.centreLon)
+                    : _resume(r),
+                style: TextButton.styleFrom(
+                  foregroundColor: _amber,
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.download_outlined, size: 16),
+                label: Text(r.stub ? 'Download again' : 'Resume',
+                    maxLines: 1,
+                    softWrap: false,
+                    style: const TextStyle(fontSize: 12.5)),
+              ),
+            if (r.complete && r.squares == 0)
+              TextButton.icon(
+                onPressed: () => _topUpSquares(r),
+                style: TextButton.styleFrom(
+                  foregroundColor: _teal,
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.crop_square, size: 15),
+                label: const Text('Update squares',
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(fontSize: 12.5)),
+              ),
           ]),
       ]),
     );

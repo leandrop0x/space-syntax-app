@@ -1356,9 +1356,9 @@ class StudyRun extends ChangeNotifier {
         final which = to - from < nr && to > from
             ? 'radii ${_radiusWords(from)}${to - from > 1 ? '-${_radiusWords(to - 1)}' : ''}: '
             : '';
-        final saved = lastSave == null ? '' : ' - saved ${_ago(lastSave!)}';
-        final eta = liveEtaMinutes == null ? '' : ' - about ${etaWords(liveEtaMinutes!)} left';
-        notes[2] = '$which$pd / $passTotal origins - '
+        final saved = lastSave == null ? '' : ' · saved ${_ago(lastSave!)}';
+        final eta = liveEtaMinutes == null ? '' : ' · ${etaWords(liveEtaMinutes!)} left';
+        notes[2] = '$which$pd / $passTotal origins · '
             '${(100 * progress).toStringAsFixed(0)}%$eta$saved';
       }
       // cheap; a no-op off iOS, and the system only shows it once the

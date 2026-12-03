@@ -783,103 +783,134 @@ class _PipelineScreenState extends State<PipelineScreen> {
     final enabled = !run.busy && (i == 0 || run.stages[i - 1] == StageState.done);
     final s = run.stages[i];
     final stopping = i == 2 && run.stopRequested;
+    final noteText = run.notes[i].isEmpty ? subtitles[i] : run.notes[i];
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
         color: _surface,
-        border: Border.all(color: s == StageState.failed ? const Color(0xFFE23B2B) : _border),
+        border: Border.all(
+            color: s == StageState.failed ? const Color(0xFFE23B2B) : _border),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Row(children: [
-        Container(
-          width: 30,
-          height: 30,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: s == StageState.done ? const Color(0xFF3FB566) : const Color(0xFF1E252E),
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: s == StageState.done
-              ? const Icon(Icons.check, size: 16, color: _bg)
-              : Text('${i + 1}',
-                  style: const TextStyle(
-                      fontSize: 13, fontFamily: 'monospace', color: Color(0xFFB8C2CE))),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(titles[i],
-                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: _text)),
-            Text(run.notes[i].isEmpty ? subtitles[i] : run.notes[i],
-                style: TextStyle(
-                    fontSize: 11.5,
-                    color: run.notes[i].isEmpty ? _dim : const Color(0xFF9AA5B2),
-                    fontFamily: run.notes[i].isEmpty ? null : 'monospace')),
-            if (i == 2 && run.subStep.isNotEmpty && s != StageState.idle) ...[
-              const SizedBox(height: 3),
-              Text(run.subStep,
-                  style: const TextStyle(
-                      fontSize: 11, fontStyle: FontStyle.italic, color: _green)),
-            ],
-            if (i == 2 && s == StageState.running && run.anTotal > 0) ...[
-              const SizedBox(height: 6),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: LinearProgressIndicator(
-                  value: run.progress,
-                  minHeight: 3,
-                  backgroundColor: const Color(0xFF1E252E),
-                  color: const Color(0xFF3FB3C6),
-                ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Container(
+              width: 28,
+              height: 28,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: s == StageState.done
+                    ? const Color(0xFF3FB566)
+                    : s == StageState.running
+                        ? const Color(0xFF3FB3C6)
+                        : const Color(0xFF1E252E),
+                borderRadius: BorderRadius.circular(8),
               ),
-            ],
-          ]),
-        ),
-        const SizedBox(width: 8),
-        SizedBox(
-          height: 38,
-          child: s == StageState.running
-              ? (i == 2
-                  // Stop saves first: nothing done is lost, and the study
-                  // continues from the Library whenever you like
-                  ? OutlinedButton(
+              child: s == StageState.done
+                  ? const Icon(Icons.check, size: 15, color: _bg)
+                  : Text('${i + 1}',
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: 'monospace',
+                          color: s == StageState.running
+                              ? _bg
+                              : const Color(0xFFB8C2CE))),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(titles[i],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: _text)),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              height: 34,
+              child: s == StageState.running
+                  ? (i == 2
+                      ? OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _text,
+                            side: const BorderSide(color: _border),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(17)),
+                          ),
+                          onPressed: stopping ? null : run.requestStop,
+                          child: Text(stopping ? 'Saving…' : 'Stop',
+                              style: const TextStyle(
+                                  fontSize: 12.5, fontWeight: FontWeight.w600)),
+                        )
+                      : const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                          child: SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Color(0xFF3FB3C6))),
+                        ))
+                  : OutlinedButton(
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: _dim,
-                        side: const BorderSide(color: _border),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(19)),
+                        foregroundColor: s == StageState.done ? _dim : _bg,
+                        backgroundColor:
+                            s == StageState.done ? Colors.transparent : _text,
+                        side: BorderSide(
+                            color: s == StageState.done ? _border : _text),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(17)),
                       ),
-                      onPressed: stopping ? null : run.requestStop,
-                      child: Text(stopping ? 'Saving…' : 'Stop',
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    )
-                  : const Padding(
-                      padding: EdgeInsets.all(8),
-                      child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: _dim)),
-                    ))
-              : OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: s == StageState.done ? _dim : _bg,
-                    backgroundColor: s == StageState.done ? Colors.transparent : _text,
-                    side: BorderSide(color: s == StageState.done ? _border : _text),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(19)),
-                  ),
-                  onPressed: !enabled ? null : () => run.runStage(i),
-                  child: Text(
-                      s == StageState.done
-                          ? 'Re-run'
-                          : s == StageState.failed
-                              ? 'Retry'
-                              : i == 2 && readCheckpointInfo(run.checkpointPath)?.usable == true
-                                  ? 'Continue'
-                                  : 'Run',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                ),
-        ),
-      ]),
+                      onPressed: !enabled ? null : () => run.runStage(i),
+                      child: Text(
+                          s == StageState.done
+                              ? 'Re-run'
+                              : s == StageState.failed
+                                  ? 'Retry'
+                                  : i == 2 &&
+                                          readCheckpointInfo(run.checkpointPath)
+                                                  ?.usable ==
+                                              true
+                                      ? 'Continue'
+                                      : 'Run',
+                          style: const TextStyle(
+                              fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    ),
+            ),
+          ]),
+          const SizedBox(height: 6),
+          Text(noteText,
+              style: TextStyle(
+                  fontSize: 12,
+                  height: 1.35,
+                  color: run.notes[i].isEmpty ? _dim : const Color(0xFFAEB8C5),
+                  fontFeatures: const [FontFeature.tabularFigures()])),
+          if (i == 2 && run.subStep.isNotEmpty && s != StageState.idle) ...[
+            const SizedBox(height: 3),
+            Text(run.subStep,
+                style: const TextStyle(
+                    fontSize: 11.5, fontStyle: FontStyle.italic, color: _green)),
+          ],
+          if (i == 2 && s == StageState.running && run.anTotal > 0) ...[
+            const SizedBox(height: 7),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: run.progress,
+                minHeight: 4,
+                backgroundColor: const Color(0xFF1E252E),
+                color: const Color(0xFF3FB3C6),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

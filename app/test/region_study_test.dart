@@ -869,22 +869,18 @@ void main() {
           find.textContaining('within 2 km of the region'),
           findsOneWidget,
         );
-        // step 3b / P30: the measured time is said before the run, plainly,
-        // and the old "11 minutes to clean" is gone
+        // step 3b / P30: compact estimate card + info tooltip, and the old
+        // "11 minutes to clean" is gone
         expect(
           find.byKey(const ValueKey('region-cleaning-note')),
           findsOneWidget,
         );
-        expect(find.textContaining('11 minutes'), findsNothing);
         expect(
-          find.textContaining('Preparing the network now takes seconds'),
+          find.byKey(const ValueKey('region-estimate')),
           findsOneWidget,
         );
-        expect(find.textContaining('took about 4 minutes for the whole run on a Mac'),
-            findsOneWidget);
-        expect(find.textContaining('A phone is slower, and has not been measured'),
-            findsOneWidget);
-        expect(find.textContaining('12'), findsWidgets);
+        expect(find.textContaining('11 minutes'), findsNothing);
+        expect(find.textContaining('12k streets'), findsOneWidget);
         // drop 2 km: the band narrows to the new largest radius
         await t.tap(find.byKey(const ValueKey('region-radius-2000')));
         await t.pump();

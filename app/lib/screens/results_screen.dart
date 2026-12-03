@@ -869,52 +869,60 @@ class _ResultsScreenState extends State<ResultsScreen>
   /// right-click for rename, replace, dimming and delete.
   Widget _frameChip(StudyFrame f) {
     final on = activeFrame?.name == f.name;
-    return GestureDetector(
-      onTap: () => _jumpTo(f),
-      onSecondaryTap: () => _frameMenu(f),
-      onLongPress: () => _frameMenu(f),
-      child: Container(
-        height: 40,
-        padding: EdgeInsets.only(left: 14, right: on ? 4 : 14),
-        decoration: BoxDecoration(
-          color: on ? _text : _surface.withValues(alpha: 0.92),
-          border: Border.all(color: on ? _text : _border),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (f.clip != null) ...[
-              Icon(
-                f.clip == FrameClip.circle
-                    ? Icons.circle_outlined
-                    : Icons.crop_square,
-                size: 13,
-                color: on ? _bg : _dim,
-              ),
-              const SizedBox(width: 6),
-            ],
-            Text(
-              f.name,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: on ? _bg : const Color(0xFFB8C2CE),
-              ),
-            ),
-            if (on)
-              Tooltip(
-                message: 'Leave this frame',
-                child: InkWell(
-                  onTap: () => setState(() => activeFrame = null),
-                  borderRadius: BorderRadius.circular(14),
-                  child: const Padding(
-                    padding: EdgeInsets.all(6),
-                    child: Icon(Icons.close, size: 15, color: _bg),
+    return Tooltip(
+      message: f.name,
+      child: GestureDetector(
+        onTap: () => _jumpTo(f),
+        onSecondaryTap: () => _frameMenu(f),
+        onLongPress: () => _frameMenu(f),
+        child: Container(
+          height: 38,
+          constraints: const BoxConstraints(maxWidth: 230),
+          padding: EdgeInsets.only(left: 12, right: on ? 4 : 12),
+          decoration: BoxDecoration(
+            color: on ? _text : _surface.withValues(alpha: 0.92),
+            border: Border.all(color: on ? _text : _border),
+            borderRadius: BorderRadius.circular(19),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (f.clip != null) ...[
+                Icon(
+                  f.clip == FrameClip.circle
+                      ? Icons.circle_outlined
+                      : Icons.crop_square,
+                  size: 13,
+                  color: on ? _bg : _dim,
+                ),
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: Text(
+                  f.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: on ? _bg : const Color(0xFFB8C2CE),
                   ),
                 ),
               ),
-          ],
+              if (on)
+                Tooltip(
+                  message: 'Leave this frame',
+                  child: InkWell(
+                    onTap: () => setState(() => activeFrame = null),
+                    borderRadius: BorderRadius.circular(14),
+                    child: const Padding(
+                      padding: EdgeInsets.all(6),
+                      child: Icon(Icons.close, size: 15, color: _bg),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -1546,11 +1554,16 @@ class _ResultsScreenState extends State<ResultsScreen>
             children: [
               Expanded(
                 child: Text(
-                  'Foreground network',
+                  on
+                      ? 'Foreground · $measure ≥ ${_fmtMetric(measure, threshold)}'
+                      : 'Foreground network',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: on ? _text : _dim,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
@@ -1558,10 +1571,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                 height: 26,
                 child: Switch(
                   value: on,
-                  activeThumbColor: const Color(0xFFE23B2B),
                   onChanged: (v) => set(() {
-                    // start near the top of the range: the interesting question is
-                    // what survives a demanding threshold, not a permissive one
                     threshold = v ? lo + (hi - lo) * 0.75 : null;
                   }),
                 ),
@@ -1569,20 +1579,12 @@ class _ResultsScreenState extends State<ResultsScreen>
             ],
           ),
           if (on) ...[
-            Text(
-              '$measure at or above ${threshold!.toStringAsFixed(2)}',
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontFamily: 'monospace',
-                color: _text,
-              ),
-            ),
             SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackHeight: 2,
-                activeTrackColor: const Color(0xFFE23B2B),
+                activeTrackColor: const Color(0xFF3FB3C6),
                 inactiveTrackColor: const Color(0xFF2A323C),
-                thumbColor: const Color(0xFFE23B2B),
+                thumbColor: _text,
                 overlayShape: SliderComponentShape.noOverlay,
               ),
               child: Slider(
@@ -1592,39 +1594,44 @@ class _ResultsScreenState extends State<ResultsScreen>
                 onChanged: (v) => set(() => threshold = v),
               ),
             ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    persistent
-                        ? '$kept segments clear it at every radius'
-                        : '$kept segments clear it at R$radius',
-                    style: const TextStyle(fontSize: 11, color: _dim),
-                  ),
-                ),
-              ],
+            Text(
+              persistent
+                  ? '${_thousandsInt(kept)} segments clear threshold at every radius'
+                  : '${_thousandsInt(kept)} segments clear threshold at R$radius',
+              style: const TextStyle(fontSize: 11, color: _dim),
             ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                _chip(
-                  'Every radius',
-                  persistent,
-                  () => set(() => persistent = true),
-                ),
-                const SizedBox(width: 6),
-                _chip(
-                  'This radius',
-                  !persistent,
-                  () => set(() => persistent = false),
-                ),
-              ],
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: const Color(0xFF10141A),
+                border: Border.all(color: _border),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _fgScopeTab(
+                      'Every radius',
+                      persistent,
+                      () => set(() => persistent = true),
+                    ),
+                  ),
+                  Expanded(
+                    child: _fgScopeTab(
+                      'This radius',
+                      !persistent,
+                      () => set(() => persistent = false),
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 6),
             Text(
               persistent
-                  ? 'Streets that stay important at every scale - the structure that does not depend on where you draw the boundary.'
-                  : 'Streets important at this radius only.',
+                  ? 'Streets that stay prominent across every analysed scale.'
+                  : 'Streets prominent at R$radius only.',
               style: const TextStyle(fontSize: 10.5, color: _dim, height: 1.35),
             ),
           ],
@@ -1930,18 +1937,27 @@ class _ResultsScreenState extends State<ResultsScreen>
           ),
         ),
         Positioned(
-          left: 16,
-          bottom: selected == null ? barTotal + 12 : 200,
-          child: _anchor('legend', _legend()),
+          left: 14,
+          bottom: selected == null
+              ? (legendOpen ? barTotal + 58 : barTotal + 12)
+              : barTotal + 162,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: legendOpen
+                  ? MediaQuery.sizeOf(context).width - 28.0
+                  : math.max(150.0, MediaQuery.sizeOf(context).width - 205.0),
+            ),
+            child: _anchor('legend', _legend()),
+          ),
         ),
         Positioned(
           right: 12,
-          bottom: selected == null ? barTotal + 12 : 200,
-          child: _anchor('satellite', _satSlider(width: 110)),
+          bottom: selected == null ? barTotal + 12 : barTotal + 162,
+          child: _anchor('satellite', _satSlider(width: 104)),
         ),
         Positioned(
           right: 12,
-          bottom: selected == null ? barTotal + 76 : 256,
+          bottom: selected == null ? barTotal + 62 : barTotal + 212,
           child: _attribution(),
         ),
         if (selected != null)
@@ -1955,7 +1971,7 @@ class _ResultsScreenState extends State<ResultsScreen>
           Positioned(
             left: 0,
             right: 0,
-            bottom: selected == null ? barTotal + 8 : 250,
+            bottom: selected == null ? barTotal + 8 : barTotal + 168,
             child: _pathBanner(),
           ),
         // last, so nothing can cover it: the actions stay reachable even with a
@@ -1971,7 +1987,7 @@ class _ResultsScreenState extends State<ResultsScreen>
 
   Widget _buildWide(BuildContext context) {
     final w = MediaQuery.of(context).size.width;
-    final sidebarW = math.min(380.0, math.max(300.0, w * 0.32));
+    final sidebarW = math.min(380.0, math.max(312.0, w * 0.32));
     return SafeArea(
       child: Row(
         children: [
@@ -1981,10 +1997,7 @@ class _ResultsScreenState extends State<ResultsScreen>
               decoration: const BoxDecoration(
                 border: Border(right: BorderSide(color: _border)),
               ),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              // The controls scroll and the study's footer stays put: seven
-              // legend rows and a detail card no longer fit a short window
-              // under a Spacer without overflowing.
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1996,73 +2009,78 @@ class _ResultsScreenState extends State<ResultsScreen>
                           Row(
                             children: [
                               const BackHome(),
-                              const SizedBox(width: 12),
+                              const SizedBox(width: 8),
                               Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    LayoutBuilder(
-                                      builder: (context, constraints) => Wrap(
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        spacing: 6,
-                                        children: [
-                                          ConstrainedBox(
-                                            // Wrap gives each child its own
-                                            // intrinsic width rather than sharing
-                                            // space the way Flexible/Expanded do —
-                                            // bounding it here is what keeps a long
-                                            // name truncating instead of overflowing
-                                            // whatever room the badge leaves.
-                                            constraints: BoxConstraints(
-                                              maxWidth: res.isPedestrian
-                                                  ? math.max(
-                                                      0,
-                                                      constraints.maxWidth - 76,
-                                                    )
-                                                  : constraints.maxWidth,
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Tooltip(
+                                          message: showNames
+                                              ? 'Hide street names'
+                                              : 'Show street names',
+                                          child: _circleButton(
+                                            showNames
+                                                ? Icons.label
+                                                : Icons.label_off,
+                                            () => setState(
+                                              () => showNames = !showNames,
                                             ),
-                                            child: Text(
-                                              (widget.studyName?.trim() ?? '')
-                                                      .isEmpty
-                                                  ? 'Study results'
-                                                  : widget.studyName!.trim(),
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 17,
-                                                fontWeight: FontWeight.w600,
-                                                color: _text,
-                                              ),
+                                            active: showNames,
+                                          ),
+                                        ),
+                                        if (widget.onReRun != null ||
+                                            widget.onMovePin != null) ...[
+                                          const SizedBox(width: 6),
+                                          Tooltip(
+                                            message: 'Re-run or adjust study',
+                                            child: _circleButton(
+                                              Icons.history,
+                                              _showRerunSheet,
                                             ),
                                           ),
-                                          if (res.isPedestrian)
-                                            _walkableBadge(),
                                         ],
-                                      ),
+                                        const SizedBox(width: 6),
+                                        _exportButton(),
+                                      ],
                                     ),
-                                    Text(
-                                      widget.place,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontFamily: 'monospace',
-                                        color: _dim,
-                                      ),
-                                    ),
-                                  ],
+                                  ),
                                 ),
                               ),
-                              _circleButton(
-                                showNames ? Icons.label : Icons.label_off,
-                                () => setState(() => showNames = !showNames),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            (widget.studyName?.trim() ?? '').isEmpty
+                                ? 'Study results'
+                                : widget.studyName!.trim(),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 17.5,
+                              fontWeight: FontWeight.w600,
+                              color: _text,
+                              height: 1.2,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                widget.place,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontFamily: 'monospace',
+                                  color: _dim,
+                                ),
                               ),
-                              if (widget.onReRun != null ||
-                                  widget.onMovePin != null) ...[
-                                const SizedBox(width: 8),
-                                _circleButton(Icons.history, _showRerunSheet),
-                              ],
-                              const SizedBox(width: 8),
-                              _shareButton(),
+                              if (res.isPedestrian) _walkableBadge(),
                             ],
                           ),
                           const SizedBox(height: 16),
@@ -2200,30 +2218,50 @@ class _ResultsScreenState extends State<ResultsScreen>
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      key: const ValueKey('results-cleanup-report'),
-                      onPressed: _showCleaningSheet,
-                      icon: const Icon(
-                        Icons.cleaning_services_outlined,
-                        size: 16,
-                        color: _dim,
-                      ),
-                      label: const Text(
-                        'Cleanup report',
-                        style: TextStyle(fontSize: 12.5, color: _text),
-                      ),
+                  Container(
+                    padding: const EdgeInsets.only(top: 8),
+                    decoration: const BoxDecoration(
+                      border: Border(top: BorderSide(color: _border)),
                     ),
-                  ),
-                  Text(
-                    '${res.inStudyCount} segments in study area\n${gates.length} gates - '
-                    '${res.isPedestrian ? 'walkable' : 'vehicular'} graph - tulip 1024',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontFamily: 'monospace',
-                      color: _dim,
-                      height: 1.5,
+                    child: Row(
+                      children: [
+                        TextButton.icon(
+                          key: const ValueKey('results-cleanup-report'),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: _showCleaningSheet,
+                          icon: const Icon(
+                            Icons.cleaning_services_outlined,
+                            size: 15,
+                            color: _dim,
+                          ),
+                          label: const Text(
+                            'Cleanup report',
+                            style: TextStyle(fontSize: 12, color: _text),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${_thousandsInt(res.inStudyCount)} segs · '
+                            '${res.isPedestrian ? 'Walkable' : 'Vehicular'}'
+                            '${gates.isNotEmpty ? ' · ${gates.length} gates' : ''}',
+                            textAlign: TextAlign.right,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: _dim,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -2354,11 +2392,6 @@ class _ResultsScreenState extends State<ResultsScreen>
         ],
       ),
     ),
-  );
-
-  Widget _shareButton() => _circleButton(
-    _sharing ? Icons.hourglass_top : Icons.ios_share,
-    _sharing ? () {} : _showShareMenu,
   );
 
   void _showShareMenu() {
@@ -3049,8 +3082,62 @@ class _ResultsScreenState extends State<ResultsScreen>
     ),
   );
 
+  static String _thousandsInt(int n) {
+    final s = '$n';
+    final b = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+      b.write(s[i]);
+    }
+    return b.toString();
+  }
+
+  static String _fmtMetric(String m, double? v) {
+    if (v == null || v.isNaN || !v.isFinite) return '—';
+    if (m == 'NC') return _thousandsInt(v.round());
+    if (m == 'CH' || m == 'TD') {
+      return v >= 1000 ? _thousandsInt(v.round()) : v.toStringAsFixed(1);
+    }
+    return v.toStringAsFixed(3);
+  }
+
+  static String _streetTitle(SegmentResult s) {
+    final n = s.name?.trim();
+    if (n != null && n.isNotEmpty) return n;
+    final hw = s.highway.replaceAll('_', ' ');
+    return 'Unnamed $hw';
+  }
+
+  Widget _fgScopeTab(String label, bool sel, VoidCallback onTap) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(13),
+    child: Container(
+      height: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: sel ? _text : Colors.transparent,
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
+            color: sel ? _bg : const Color(0xFFB8C2CE),
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget _detailCard(SegmentResult s) {
     final pct = res.percentile(s, key);
+    final isBuffer = !s.inStudy;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -3066,34 +3153,48 @@ class _ResultsScreenState extends State<ResultsScreen>
             children: [
               Expanded(
                 child: Text(
-                  s.name ?? '(unnamed ${s.highway})',
+                  _streetTitle(s),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 15.5,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: _text,
                   ),
                 ),
               ),
+              const SizedBox(width: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE8A28A),
+                  color: isBuffer
+                      ? const Color(0xFF232C36)
+                      : const Color(0xFFE8A28A),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  '${pct.toStringAsFixed(0)}th pct',
-                  style: const TextStyle(
+                  isBuffer ? 'Buffer' : '${pct.toStringAsFixed(0)}th pct',
+                  style: TextStyle(
                     fontSize: 10.5,
                     fontFamily: 'monospace',
-                    color: _bg,
+                    color: isBuffer ? _dim : _bg,
                   ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: () => setState(() => selected = null),
+                borderRadius: BorderRadius.circular(12),
+                child: const Padding(
+                  padding: EdgeInsets.all(2),
+                  child: Icon(Icons.close, size: 16, color: _dim),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 6),
           Text(
-            '$key ${(s.values[key] ?? 0).toStringAsFixed(3)} - ${s.lengthM.toStringAsFixed(0)} m',
+            '$key ${_fmtMetric(measure, s.values[key])} · ${s.lengthM.toStringAsFixed(0)} m',
             style: const TextStyle(
               fontSize: 12,
               fontFamily: 'monospace',
@@ -3118,7 +3219,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                       ),
                     ),
                     Text(
-                      (s.values['${measure}_R$r'] ?? 0).toStringAsFixed(3),
+                      _fmtMetric(measure, s.values['${measure}_R$r']),
                       style: const TextStyle(
                         fontSize: 12.5,
                         fontFamily: 'monospace',
@@ -3488,13 +3589,17 @@ class _ResultsScreenState extends State<ResultsScreen>
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    '$measure - R$radius',
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      fontFamily: 'monospace',
-                      color: _dim,
-                      letterSpacing: 1,
+                  Flexible(
+                    child: Text(
+                      '$measure · R$radius',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontFamily: 'monospace',
+                        color: _dim,
+                        letterSpacing: 0.6,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -3533,8 +3638,10 @@ class _ResultsScreenState extends State<ResultsScreen>
         if (res.isPedestrian) ...[
           const SizedBox(height: 4),
           const Text(
-            'walkable network - squares, footways and paths kept',
-            style: TextStyle(fontSize: 8.5, color: Color(0xFF3FB566)),
+            'Walkable network',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 9, color: Color(0xFF3FB566)),
           ),
         ],
         if (isRegion) ...[
@@ -3542,13 +3649,17 @@ class _ResultsScreenState extends State<ResultsScreen>
           Text(
             _regionNote,
             key: const ValueKey('region-note'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 8.5, color: _dim),
           ),
         ],
         if (activeFrame?.clip != null && widget.studyM != null) ...[
           const SizedBox(height: 4),
           Text(
-            'values valid within ${_distance(widget.studyM!)} of the pin',
+            'Valid within ${_distance(widget.studyM!)} of pin',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 8.5, color: _dim),
           ),
         ],
@@ -3605,35 +3716,39 @@ class _ResultsScreenState extends State<ResultsScreen>
           Padding(
             key: ValueKey('results-legend-row-${r.klass}'),
             padding: const EdgeInsets.only(bottom: 2),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 16,
-                  height: 8,
-                  color: r.klass == noValueClass
-                      ? const Color(noValueHex)
-                      : _ramp[r.klass],
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  r.range,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    fontFamily: 'monospace',
-                    color: _text,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 16,
+                    height: 8,
+                    color: r.klass == noValueClass
+                        ? const Color(noValueHex)
+                        : _ramp[r.klass],
                   ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '${r.count}',
-                  style: const TextStyle(
-                    fontSize: 9.5,
-                    fontFamily: 'monospace',
-                    color: _dim,
+                  const SizedBox(width: 6),
+                  Text(
+                    r.range,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontFamily: 'monospace',
+                      color: _text,
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Text(
+                    '${r.count}',
+                    style: const TextStyle(
+                      fontSize: 9.5,
+                      fontFamily: 'monospace',
+                      color: _dim,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         // P31: which NAIN — the formula this study's values carry
@@ -3662,8 +3777,9 @@ class _ResultsScreenState extends State<ResultsScreen>
 
   Widget _detailSheet(SegmentResult s) {
     final pct = res.percentile(s, key);
+    final isBuffer = !s.inStudy;
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
       decoration: const BoxDecoration(
         color: Color(0xF2161B22),
         border: Border(top: BorderSide(color: _border)),
@@ -3677,26 +3793,31 @@ class _ResultsScreenState extends State<ResultsScreen>
             children: [
               Expanded(
                 child: Text(
-                  s.name ?? '(unnamed ${s.highway})',
+                  _streetTitle(s),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 18,
+                    fontSize: 17,
                     fontWeight: FontWeight.w600,
                     color: _text,
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE8A28A),
+                  color: isBuffer
+                      ? const Color(0xFF232C36)
+                      : const Color(0xFFE8A28A),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  '${pct.toStringAsFixed(0)}th pct',
-                  style: const TextStyle(
+                  isBuffer ? 'Buffer' : '${pct.toStringAsFixed(0)}th pct',
+                  style: TextStyle(
                     fontSize: 11,
                     fontFamily: 'monospace',
-                    color: _bg,
+                    color: isBuffer ? _dim : _bg,
                   ),
                 ),
               ),
@@ -3709,17 +3830,17 @@ class _ResultsScreenState extends State<ResultsScreen>
           ),
           const SizedBox(height: 6),
           Text(
-            '$key ${(s.values[key] ?? 0).toStringAsFixed(3)} - ${s.lengthM.toStringAsFixed(0)} m - '
-            '${res.isPedestrian ? 'walkable' : 'vehicular'} graph',
+            '$key ${_fmtMetric(measure, s.values[key])} · ${s.lengthM.toStringAsFixed(0)} m · '
+            '${res.isPedestrian ? 'Walkable' : 'Vehicular'}',
             style: const TextStyle(
-              fontSize: 13,
+              fontSize: 12.5,
               fontFamily: 'monospace',
               color: Color(0xFF9AA5B2),
             ),
           ),
           const SizedBox(height: 8),
           SizedBox(
-            height: 44,
+            height: 42,
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
@@ -3738,7 +3859,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                           ),
                         ),
                         Text(
-                          (s.values['${measure}_R$r'] ?? 0).toStringAsFixed(3),
+                          _fmtMetric(measure, s.values['${measure}_R$r']),
                           style: const TextStyle(
                             fontSize: 13,
                             fontFamily: 'monospace',

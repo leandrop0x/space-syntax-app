@@ -138,24 +138,30 @@ Future<AtlasChoice?> chooseAtlas(
       final tooBig = bytes > _ceiling;
       final empty = (measures.isEmpty && !foregroundOnly) || picked.isEmpty;
 
-      Widget chip(String label, bool on, VoidCallback tap, {Key? key}) => InkWell(
-            key: key,
-            onTap: tap,
-            borderRadius: BorderRadius.circular(6),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-              decoration: BoxDecoration(
-                color: on ? _text : _surface,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: on ? _text : _border),
-              ),
-              child: Text(label,
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: on ? _bg : _dim)),
+      Widget chip(String label, bool on, VoidCallback tap, {Key? key}) {
+        final pill = InkWell(
+          key: key,
+          onTap: tap,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 280),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            decoration: BoxDecoration(
+              color: on ? _text : _surface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: on ? _text : _border),
             ),
-          );
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: on ? _bg : _dim)),
+          ),
+        );
+        return label.length > 26 ? Tooltip(message: label, child: pill) : pill;
+      }
 
       return SafeArea(
         child: SingleChildScrollView(
@@ -288,19 +294,29 @@ Future<AtlasChoice?> chooseAtlas(
               ],
             ],
             const Divider(color: _border, height: 22),
+            if (tooBig) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '$pages pages, about ${_size(bytes)} — too large to build in one file. '
+                  'Choose fewer measures and export the rest in a second pass.',
+                  style: const TextStyle(color: _warn, fontSize: 12, height: 1.35),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
             Row(children: [
               Expanded(
                 child: Text(
                   empty
                       ? 'Pick at least one measure and one radius'
                       : tooBig
-                          ? '$pages pages, about ${_size(bytes)} - too large to '
-                              'build. Take fewer measures and export again for '
-                              'the rest.'
-                          : '$pages pages, about ${_size(bytes)}'
-                              '${heavy ? ' - this will take a while' : ''}',
+                          ? 'Reduce selection below ${_size(_ceiling)}'
+                          : '$pages pages · ~${_size(bytes)}'
+                              '${heavy ? ' · large file' : ''}',
                   style: TextStyle(
-                      color: empty || heavy ? _warn : _dim, fontSize: 12),
+                      color: empty || heavy || tooBig ? _warn : _dim,
+                      fontSize: 12),
                 ),
               ),
               const SizedBox(width: 10),
@@ -323,7 +339,8 @@ Future<AtlasChoice?> chooseAtlas(
                           foregroundOnly: foregroundOnly,
                           frame: activeView?.frame,
                         )),
-                child: const Text('Build'),
+                child: const Text('Build',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
               ),
             ]),
           ]),

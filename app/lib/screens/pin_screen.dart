@@ -560,41 +560,55 @@ class _PinScreenState extends State<PinScreen> {
   Widget _buildCompact() => Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: SingleChildScrollView(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ..._header(),
-                    _search(),
-                    const SizedBox(height: 12),
-                    SizedBox(height: 240, child: _mapView()),
-                    const SizedBox(height: 12),
-                    ..._controls(),
-                  ]),
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ..._header(),
+                        _search(),
+                        const SizedBox(height: 10),
+                        SizedBox(height: 190, child: _mapView()),
+                        const SizedBox(height: 12),
+                        ..._controls(),
+                      ]),
+                ),
+              ),
+              _runFooter(compact: true),
+            ],
           ),
         ),
       );
 
-  /// iPad / landscape: controls rail on the left, the map owns the canvas.
+  /// iPad / landscape: controls rail on the left with pinned footer, map on the right.
   Widget _buildWide() => Row(children: [
         SizedBox(
           width: sidePanelWidth,
           child: Container(
             decoration: const BoxDecoration(
                 border: Border(right: BorderSide(color: _border))),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-            child: SingleChildScrollView(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ..._header(),
-                    _search(),
-                    const SizedBox(height: 16),
-                    ..._controls(),
-                  ]),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ..._header(),
+                          _search(),
+                          const SizedBox(height: 14),
+                          ..._controls(),
+                        ]),
+                  ),
+                ),
+                _runFooter(compact: false),
+              ],
             ),
           ),
         ),
@@ -602,20 +616,32 @@ class _PinScreenState extends State<PinScreen> {
       ]);
 
   List<Widget> _header() => const [
-        SizedBox(height: 4),
-        // this screen had no way back at all on a Mac — no swipe, no button
-        BackHome(),
-        SizedBox(height: 16),
-        Text('ANALYSIS ORIGIN',
-            style: TextStyle(
-                fontSize: 11,
-                letterSpacing: 1.6,
-                fontFamily: 'monospace',
-                color: Color(0xFF6E7987))),
-        SizedBox(height: 8),
-        Text('Drop a pin',
-            style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
-        SizedBox(height: 16),
+        Row(children: [
+          BackHome(),
+          SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('ANALYSIS ORIGIN',
+                    style: TextStyle(
+                        fontSize: 10.5,
+                        letterSpacing: 1.5,
+                        fontFamily: 'monospace',
+                        color: Color(0xFF6E7987))),
+                SizedBox(height: 2),
+                Text('Drop a pin',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                        color: _text)),
+              ],
+            ),
+          ),
+        ]),
+        SizedBox(height: 12),
       ];
 
   /// P24: find a street, square or place and put the crosshair on it.
@@ -791,6 +817,7 @@ class _PinScreenState extends State<PinScreen> {
       initialLon: double.tryParse(lonCtl.text) ?? 121.0237,
       tiles: tiles,
       regions: _regions,
+      rounded: rounded,
       onMoved: (lat, lon) {
         latCtl.text = lat.toStringAsFixed(5);
         lonCtl.text = lon.toStringAsFixed(5);
@@ -798,10 +825,8 @@ class _PinScreenState extends State<PinScreen> {
         _scheduleSuggestion();
       },
     );
-    final stack = Stack(children: [
+    return Stack(children: [
       Positioned.fill(child: map),
-      // zoom buttons: a mouse has no pinch, and the scroll wheel is not
-      // something everyone discovers
       Positioned(
         right: 10,
         top: 10,
@@ -817,7 +842,6 @@ class _PinScreenState extends State<PinScreen> {
         child: _locateButton(),
       ),
     ]);
-    return rounded ? stack : ClipRRect(borderRadius: BorderRadius.zero, child: stack);
   }
 
   Widget _locateButton() => Tooltip(
@@ -855,10 +879,44 @@ class _PinScreenState extends State<PinScreen> {
         const Text('Drag the map to place the pin - the fields follow. West and south are negative (Chicago: 41.88, -87.63)',
             style: TextStyle(fontSize: 11, color: Color(0xFF6E7987))),
         _regionStatus(),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
+        const Text('Network', style: TextStyle(fontSize: 13, color: _dim)),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: _surface,
+            border: Border.all(color: _border),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Row(children: [
+            Expanded(
+              child: _segmentTab(
+                'Streets for vehicles',
+                graphVariant == 'vehicular',
+                () => setState(() => graphVariant = 'vehicular'),
+              ),
+            ),
+            Expanded(
+              child: _segmentTab(
+                'Everything walkable',
+                graphVariant == 'pedestrian',
+                () => setState(() => graphVariant = 'pedestrian'),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 6),
+        Text(
+            isPedestrian
+                ? 'Squares, footways, paths and steps are kept as walking space; both carriageways of a divided road are kept.'
+                : 'Road network only — footways, paths and squares are left out.',
+            style: const TextStyle(fontSize: 12, color: _dim, height: 1.35)),
+        _squaresWarning(),
+        const SizedBox(height: 14),
         const Text('Ranges of analysis (metric radii)',
             style: TextStyle(fontSize: 13, color: _dim)),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final r in PinScreen.allRadii)
             if (!isPedestrian || r <= walkableMaxRadiusM)
@@ -878,148 +936,248 @@ class _PinScreenState extends State<PinScreen> {
               'lets a walkable analysis cover a whole region.',
               style: TextStyle(fontSize: 11.5, color: _dim, height: 1.3)),
         ],
-        const SizedBox(height: 16),
-        const Text('Network', style: TextStyle(fontSize: 13, color: _dim)),
-        const SizedBox(height: 10),
-        Row(children: [
-          Expanded(
-              child: _chip('Streets for vehicles', graphVariant == 'vehicular',
-                  () => setState(() => graphVariant = 'vehicular'))),
-          const SizedBox(width: 8),
-          Expanded(
-              child: _chip('Everything walkable', graphVariant == 'pedestrian',
-                  () => setState(() => graphVariant = 'pedestrian'))),
-        ]),
-        const SizedBox(height: 6),
-        Text(
-            isPedestrian
-                ? 'Squares, footways, paths and steps are kept as walking space; both carriageways of a divided road are kept.'
-                : "Today's road network only — footways, paths and squares are left out.",
-            style: const TextStyle(fontSize: 12, color: _dim, height: 1.35)),
-        if (isPedestrian) ...[
-          const SizedBox(height: 12),
-          Row(children: [
-            const Expanded(
-                child: Text('Treat footways that shadow a street as its sidewalk',
-                    style: TextStyle(fontSize: 14, color: _text))),
-            Switch(
-              value: excludeShadowFootways,
-              activeThumbColor: const Color(0xFF3FB566),
-              onChanged: (v) => setState(() => excludeShadowFootways = v),
-            ),
-          ]),
-          const SizedBox(height: 6),
-          const Text(
-              'An untagged footway running close beside a kept street for most of its length is that '
-              "street's own sidewalk, not an independent path - on by default.",
-              style: TextStyle(fontSize: 11.5, color: _dim, height: 1.3)),
-        ],
-        _squaresWarning(),
-        const SizedBox(height: 14),
-        Row(children: [
-          const Expanded(
-              child: Text('Include gated / private roads',
-                  style: TextStyle(fontSize: 14.5, color: _text))),
-          Switch(
-            value: includePrivate,
-            activeThumbColor: const Color(0xFF3FB566),
-            onChanged: (v) => setState(() => includePrivate = v),
-          ),
-        ]),
-        // P33: vehicular only — a walkable network already leaves them out
-        if (!isPedestrian) ...[
-          const SizedBox(height: 10),
-          Row(children: [
-            const Expanded(
-                child: Text(motorwaySwitchWords,
-                    key: ValueKey('pin-exclude-motorways-label'),
-                    style: TextStyle(fontSize: 14.5, color: _text))),
-            Switch(
-              key: const ValueKey('pin-exclude-motorways'),
-              value: excludeMotorways,
-              activeThumbColor: const Color(0xFF3FB566),
-              onChanged: (v) => setState(() => excludeMotorways = v),
-            ),
-          ]),
-          const SizedBox(height: 4),
-          const Text(
-              'Motorway and motorway_link, or any way tagged motorroad, expressway or toll. '
-              'Plain trunk roads stay - off by default.',
-              style: TextStyle(fontSize: 11.5, color: _dim, height: 1.3)),
-        ],
-        const SizedBox(height: 6),
-        Text(
-            radii.isEmpty
-                ? 'Select at least one range'
-                : 'Downloads a ${(fetchR / 1000).toStringAsFixed(0)} km map - results reported within ${(studyM / 1000).toStringAsFixed(1)} km of the pin${isPedestrian ? '' : ' - Rn included'}',
-            style: const TextStyle(fontSize: 12.5, color: _dim, fontFamily: 'monospace')),
-        if (_estimate != null) ...[
-          const SizedBox(height: 8),
-          Builder(builder: (_) {
-            final e = _estimate!;
-            final (bg, fg) = switch (e.verdict) {
-              Verdict.ok => (const Color(0x143FB566), const Color(0xFF7BE38B)),
-              Verdict.tight => (const Color(0x1AE8A28A), const Color(0xFFE8A28A)),
-              Verdict.tooBig => (const Color(0x1AE23B2B), const Color(0xFFE23B2B)),
-            };
-            return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                color: bg,
-                border: Border.all(color: fg),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(children: [
-                Icon(
-                    e.verdict == Verdict.ok
-                        ? Icons.check_circle_outline
-                        : e.verdict == Verdict.tight
-                            ? Icons.schedule
-                            : Icons.block,
-                    size: 15,
-                    color: fg),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text('${e.headline} - ${e.detail}',
-                      style: const TextStyle(fontSize: 11.5, color: _text, height: 1.35)),
-                ),
-              ]),
-            );
-          }),
-          if (_estimateCaveat != null) ...[
-            const SizedBox(height: 6),
-            Text(_estimateCaveat!,
-                style: const TextStyle(fontSize: 11, color: _dim, height: 1.35)),
-          ],
-        ],
         const SizedBox(height: 12),
-        if (running) ...[
-          Row(children: [
-            const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2, color: _dim)),
-            const SizedBox(width: 10),
-            Expanded(
-                child: Text(status, style: const TextStyle(fontSize: 13, color: _dim))),
-          ]),
-          const SizedBox(height: 14),
-        ],
-        SizedBox(
-          width: double.infinity,
-          height: 52,
-          child: FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: _text,
-              foregroundColor: _bg,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-            ),
-            onPressed: running || radii.isEmpty ? null : _run,
-            child: const Text('Run analysis',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        Container(
+          decoration: BoxDecoration(
+            color: _surface,
+            border: Border.all(color: _border),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            children: [
+              _switchRow(
+                label: 'Include gated / private roads',
+                value: includePrivate,
+                onChanged: (v) => setState(() => includePrivate = v),
+              ),
+              if (!isPedestrian) ...[
+                const Divider(height: 1, color: _border),
+                _switchRow(
+                  label: motorwaySwitchWords,
+                  labelKey: const ValueKey('pin-exclude-motorways-label'),
+                  switchKey: const ValueKey('pin-exclude-motorways'),
+                  tooltip:
+                      'Excludes motorway and motorway_link, plus ways tagged motorroad, expressway or toll. Plain trunk roads stay.',
+                  value: excludeMotorways,
+                  onChanged: (v) => setState(() => excludeMotorways = v),
+                ),
+              ],
+              if (isPedestrian) ...[
+                const Divider(height: 1, color: _border),
+                _switchRow(
+                  label: 'Treat footways that shadow a street as its sidewalk',
+                  tooltip:
+                      'An untagged footway running close beside a kept street for most of its length is merged as that street\'s sidewalk.',
+                  value: excludeShadowFootways,
+                  onChanged: (v) => setState(() => excludeShadowFootways = v),
+                ),
+              ],
+            ],
           ),
         ),
+        const SizedBox(height: 10),
+        if (radii.isEmpty)
+          const Text('Select at least one range',
+              style: TextStyle(fontSize: 12.5, color: Color(0xFFE8A28A)))
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _metaPill('Map: ${(fetchR / 1000).toStringAsFixed(0)} km'),
+              _metaPill('Valid: ≤ ${(studyM / 1000).toStringAsFixed(1)} km'),
+              if (!isPedestrian) _metaPill('Includes Rn'),
+            ],
+          ),
+        const SizedBox(height: 8),
       ];
+
+  Widget _segmentTab(String label, bool sel, VoidCallback onTap) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(19),
+        child: Container(
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: sel ? _text : Colors.transparent,
+            borderRadius: BorderRadius.circular(19),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
+                color: sel ? _bg : const Color(0xFFB8C2CE),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _switchRow({
+    required String label,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+    Key? labelKey,
+    Key? switchKey,
+    String? tooltip,
+  }) =>
+      InkWell(
+        onTap: () => onChanged(!value),
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(children: [
+            Expanded(
+              child: Row(children: [
+                Flexible(
+                  child: Text(label,
+                      key: labelKey,
+                      style: const TextStyle(
+                          fontSize: 13.5, color: _text, height: 1.25)),
+                ),
+                if (tooltip != null)
+                  Tooltip(
+                    message: tooltip,
+                    child: const Padding(
+                      padding: EdgeInsets.only(left: 6),
+                      child: Icon(Icons.info_outline, size: 15, color: _dim),
+                    ),
+                  ),
+              ]),
+            ),
+            const SizedBox(width: 8),
+            Switch(
+              key: switchKey,
+              value: value,
+              onChanged: onChanged,
+            ),
+          ]),
+        ),
+      );
+
+  Widget _metaPill(String text) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: _surface,
+          border: Border.all(color: _border),
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: Text(text,
+            style: const TextStyle(
+                fontSize: 11.5,
+                color: _dim,
+                fontFeatures: [FontFeature.tabularFigures()])),
+      );
+
+  Widget _runFooter({required bool compact}) {
+    final e = _estimate;
+    return Container(
+      padding: EdgeInsets.fromLTRB(20, 10, 20, compact ? 14 : 16),
+      decoration: const BoxDecoration(
+        color: _bg,
+        border: Border(top: BorderSide(color: _border)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (e != null) ...[
+            Builder(builder: (_) {
+              final (bg, fg) = switch (e.verdict) {
+                Verdict.ok => (const Color(0x143FB566), const Color(0xFF7BE38B)),
+                Verdict.tight =>
+                  (const Color(0x1AE8A28A), const Color(0xFFE8A28A)),
+                Verdict.tooBig =>
+                  (const Color(0x1AE23B2B), const Color(0xFFE23B2B)),
+              };
+              final tip = [
+                e.detail,
+                ?_estimateCaveat,
+              ].join('\n\n');
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                decoration: BoxDecoration(
+                  color: bg,
+                  border: Border.all(color: fg.withValues(alpha: 0.65)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(children: [
+                  Icon(
+                      e.verdict == Verdict.ok
+                          ? Icons.check_circle_outline
+                          : e.verdict == Verdict.tight
+                              ? Icons.schedule
+                              : Icons.block,
+                      size: 15,
+                      color: fg),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${e.headline} · ~${(e.segments / 1000).toStringAsFixed(e.segments >= 10000 ? 0 : 1)}k streets · ~${(e.peakBytes / 1e6).round()} MB RAM',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12,
+                          color: _text,
+                          height: 1.3,
+                          fontFeatures: [FontFeature.tabularFigures()]),
+                    ),
+                  ),
+                  Tooltip(
+                    message: tip,
+                    child: const Padding(
+                      padding: EdgeInsets.only(left: 6),
+                      child: Icon(Icons.info_outline, size: 15, color: _dim),
+                    ),
+                  ),
+                ]),
+              );
+            }),
+          ],
+          if (running) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(children: [
+                const SizedBox(
+                    width: 15,
+                    height: 15,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Color(0xFF3FB3C6))),
+                const SizedBox(width: 10),
+                Expanded(
+                    child: Text(status,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12.5, color: _dim))),
+              ]),
+            ),
+          ],
+          SizedBox(
+            height: 50,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: _text,
+                foregroundColor: _bg,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(25)),
+              ),
+              onPressed: running || radii.isEmpty ? null : _run,
+              child: const Text('Run analysis',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   /// What the study is called, before anything is computed (P11).
   Widget _nameField() => Column(

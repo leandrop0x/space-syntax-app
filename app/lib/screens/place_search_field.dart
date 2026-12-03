@@ -45,6 +45,9 @@ class PlaceSearchField extends StatefulWidget {
 class PlaceSearchFieldState extends State<PlaceSearchField> {
   final _ctl = TextEditingController();
   final _focus = FocusNode();
+  final _link = LayerLink();
+  final _portal = OverlayPortalController();
+  final _tapGroup = Object();
   PlaceIndex? _index;
   bool _apple = false;
   List<PlaceEntry> _local = const [];
@@ -59,12 +62,13 @@ class PlaceSearchFieldState extends State<PlaceSearchField> {
   @override
   void initState() {
     super.initState();
+    _portal.show();
     AppleSearch.available().then((a) {
       if (mounted) setState(() => _apple = a);
     });
     _focus.addListener(() {
       if (_focus.hasFocus) _loadIndex();
-      setState(() {});
+      if (mounted) setState(() {});
     });
   }
 
@@ -155,85 +159,145 @@ class PlaceSearchFieldState extends State<PlaceSearchField> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      TextField(
-        key: const ValueKey('place-search'),
-        controller: _ctl,
-        focusNode: _focus,
-        onChanged: _changed,
-        textInputAction: TextInputAction.search,
-        style: const TextStyle(color: _text, fontSize: 14),
-        decoration: InputDecoration(
-          prefixIcon: const Icon(Icons.search, size: 18, color: _dim),
-          hintText: 'Find a street, square or place',
-          hintStyle: const TextStyle(color: _dim, fontSize: 13),
-          isDense: true,
-          suffixIcon: _ctl.text.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'Clear',
-                  icon: const Icon(Icons.close, size: 16, color: _dim),
-                  onPressed: () {
-                    _ctl.clear();
-                    _changed('');
-                  },
-                ),
-        ),
-      ),
-      if (_open)
-        Container(
-          key: const ValueKey('place-search-results'),
-          margin: const EdgeInsets.only(top: 6),
-          constraints: const BoxConstraints(maxHeight: 320),
-          decoration: BoxDecoration(
-            color: _surface,
-            border: Border.all(color: _border),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            children: [
-              _section('ON THIS DEVICE',
-                  'from your downloaded maps - nothing leaves the device',
-                  key: const ValueKey('place-search-local')),
-              if (_index == null)
-                _note('Reading your downloaded maps…')
-              else if (_ctl.text.trim().length < 2)
-                _note('Type at least two letters')
-              else if (_local.isEmpty)
-                _note('No street or square by that name in your downloaded maps')
-              else
-                for (final e in _local)
-                  _row(
-                    e.kind == 'square' ? Icons.crop_square : Icons.signpost_outlined,
-                    e.name,
-                    e.source,
-                    () => _pick(e.lat, e.lon, e.name),
-                  ),
-              if (_apple) ...[
-                const Divider(height: 14, color: _border),
-                _section('APPLE MAPS', 'what you type here is sent to Apple',
-                    key: const ValueKey('place-search-apple')),
-                if (_appleWaiting)
-                  _note('Asking Apple Maps…')
-                else if (_appleHits.isEmpty)
-                  _note(_ctl.text.trim().length < 2
-                      ? 'Type at least two letters'
-                      : 'No suggestions from Apple Maps')
-                else
-                  for (final s in _appleHits)
-                    _row(
-                      Icons.place_outlined,
-                      s.title,
-                      _resolving == s.title ? 'finding it…' : s.subtitle,
-                      () => _pickApple(s),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final fieldWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width - 48;
+        final borderRadius = BorderRadius.circular(12);
+        return CompositedTransformTarget(
+          link: _link,
+          child: OverlayPortal(
+            controller: _portal,
+            overlayChildBuilder: (overlayCtx) {
+              if (!_open) return const SizedBox.shrink();
+              return Positioned(
+                width: fieldWidth,
+                child: CompositedTransformFollower(
+                  link: _link,
+                  showWhenUnlinked: false,
+                  targetAnchor: Alignment.bottomLeft,
+                  followerAnchor: Alignment.topLeft,
+                  offset: const Offset(0, 6),
+                  child: TapRegion(
+                    groupId: _tapGroup,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: Container(
+                        key: const ValueKey('place-search-results'),
+                        constraints: const BoxConstraints(maxHeight: 320),
+                        decoration: BoxDecoration(
+                          color: _surface,
+                          border: Border.all(color: _border),
+                          borderRadius: borderRadius,
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x80000000),
+                              blurRadius: 18,
+                              offset: Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: ListView(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          children: [
+                            _section(
+                              'ON THIS DEVICE',
+                              'from your downloaded maps - nothing leaves the device',
+                              key: const ValueKey('place-search-local'),
+                            ),
+                            if (_index == null)
+                              _note('Reading your downloaded maps…')
+                            else if (_ctl.text.trim().length < 2)
+                              _note('Type at least two letters')
+                            else if (_local.isEmpty)
+                              _note('No street or square by that name in your downloaded maps')
+                            else
+                              for (final e in _local)
+                                _row(
+                                  e.kind == 'square'
+                                      ? Icons.crop_square
+                                      : Icons.signpost_outlined,
+                                  e.name,
+                                  e.source,
+                                  () => _pick(e.lat, e.lon, e.name),
+                                ),
+                            if (_apple) ...[
+                              const Divider(height: 14, color: _border),
+                              _section(
+                                'APPLE MAPS',
+                                'what you type here is sent to Apple',
+                                key: const ValueKey('place-search-apple'),
+                              ),
+                              if (_appleWaiting)
+                                _note('Asking Apple Maps…')
+                              else if (_appleHits.isEmpty)
+                                _note(_ctl.text.trim().length < 2
+                                    ? 'Type at least two letters'
+                                    : 'No suggestions from Apple Maps')
+                              else
+                                for (final s in _appleHits)
+                                  _row(
+                                    Icons.place_outlined,
+                                    s.title,
+                                    _resolving == s.title ? 'finding it…' : s.subtitle,
+                                    () => _pickApple(s),
+                                  ),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
-              ],
-            ],
+                  ),
+                ),
+              );
+            },
+            child: TextField(
+              key: const ValueKey('place-search'),
+              controller: _ctl,
+              focusNode: _focus,
+              groupId: _tapGroup,
+              onChanged: _changed,
+              textInputAction: TextInputAction.search,
+              style: const TextStyle(color: _text, fontSize: 14),
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: _surface,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: borderRadius,
+                  borderSide: const BorderSide(color: _border),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: borderRadius,
+                  borderSide: const BorderSide(color: _teal, width: 1.3),
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: borderRadius,
+                  borderSide: const BorderSide(color: _border),
+                ),
+                prefixIcon: const Icon(Icons.search, size: 18, color: _dim),
+                hintText: 'Find a street, square or place',
+                hintStyle: const TextStyle(color: _dim, fontSize: 13),
+                isDense: true,
+                suffixIcon: _ctl.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear',
+                        icon: const Icon(Icons.close, size: 16, color: _dim),
+                        onPressed: () {
+                          _ctl.clear();
+                          _changed('');
+                        },
+                      ),
+              ),
+            ),
           ),
-        ),
-    ]);
+        );
+      },
+    );
   }
 
   Widget _section(String title, String sub, {Key? key}) => Padding(

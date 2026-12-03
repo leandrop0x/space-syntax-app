@@ -570,10 +570,92 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                 }
               },
             ),
+          if (!isHeldTutorialStudy(e.meta) && e.status != StudyStatus.running)
+            ListTile(
+              key: const ValueKey('library-study-delete'),
+              leading: const Icon(Icons.delete_outline, color: _amber),
+              title: const Text('Delete study…',
+                  style: TextStyle(color: _amber, fontSize: 15)),
+              subtitle: const Text('Remove from this device',
+                  style: TextStyle(color: _dim, fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _deleteStudy(e);
+              },
+            ),
           const SizedBox(height: 8),
         ])),
       ),
     );
+  }
+
+  Future<void> _deleteStudy(StudyEntry e) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _surface,
+        title: Text('Delete "${e.title}"?',
+            style: const TextStyle(color: _text, fontSize: 17)),
+        content: const Text(
+          'Removes this study and its saved results from this device. '
+          'Synced pins in iCloud or Google Drive are untouched.',
+          style: TextStyle(color: _dim, fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel', style: TextStyle(color: _dim))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Delete', style: TextStyle(color: _amber))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final d = Directory(e.dir);
+      if (d.existsSync()) d.deleteSync(recursive: true);
+    } catch (err) {
+      _snack('$err');
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _importMenu() async {
+    final how = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: _surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 8),
+          ListTile(
+            leading: const Icon(Icons.folder_open_outlined, color: _text),
+            title: const Text('Import file…',
+                style: TextStyle(color: _text, fontSize: 15)),
+            subtitle: const Text('Open a .zip study bundle or .sspin pin file',
+                style: TextStyle(color: _dim, fontSize: 12)),
+            onTap: () => Navigator.pop(ctx, 'file'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.wifi_tethering, color: _text),
+            title: const Text('Receive nearby (same Wi-Fi)',
+                style: TextStyle(color: _text, fontSize: 15)),
+            subtitle: const Text('Scan QR or enter pairing code from another device',
+                style: TextStyle(color: _dim, fontSize: 12)),
+            onTap: () => Navigator.pop(ctx, 'nearby'),
+          ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (how == null || !mounted) return;
+    if (how == 'nearby') {
+      await _receiveNearby();
+    } else {
+      await _import();
+    }
   }
 
   void _snack(String msg) {
@@ -1211,6 +1293,25 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
     await _openResults(e);
   }
 
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  String _humanDate(String raw) {
+    final d = raw.split('T').first;
+    final parts = d.split('-');
+    if (parts.length == 3) {
+      final y = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      final day = int.tryParse(parts[2]);
+      if (y != null && m != null && m >= 1 && m <= 12 && day != null) {
+        return '$day\u00A0${_months[m - 1]}\u00A0$y';
+      }
+    }
+    return d.replaceAll('-', '\u2011');
+  }
+
   Widget _viewToggle(IconData icon, bool gridValue, String tip) {
     final on = _grid == gridValue;
     return Tooltip(
@@ -1222,14 +1323,14 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
         },
         borderRadius: BorderRadius.circular(14),
         child: Container(
-          width: 36,
-          height: 32,
+          width: 40,
+          height: 38,
           decoration: BoxDecoration(
             color: on ? const Color(0xFF232C36) : _surface,
             border: Border.all(color: on ? const Color(0xFF3A4552) : _border),
             borderRadius: BorderRadius.circular(14),
           ),
-          child: Icon(icon, size: 16, color: on ? _text : _dim),
+          child: Icon(icon, size: 17, color: on ? _text : _dim),
         ),
       ),
     );
@@ -1254,19 +1355,25 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
   Widget _badge(String text, Color color) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.15),
+          color: color.withValues(alpha: 0.16),
           border: Border.all(color: color.withValues(alpha: 0.6)),
           borderRadius: BorderRadius.circular(6),
         ),
         child: Text(text,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-                fontSize: 9, letterSpacing: 1.1, color: color, fontFamily: 'monospace')),
+                fontSize: 9,
+                letterSpacing: 1.0,
+                color: color,
+                fontFamily: 'monospace')),
       );
 
   /// One study as a little map. The picture is the point: a grid of coordinates
   /// tells you nothing, a grid of networks is recognisable at a glance.
   Widget _gridCard(StudyEntry e) {
-    final saved = e.when.split('T').first;
+    final saved = _humanDate(e.when);
     final named = e.name != null;
     final thumb = StudyThumb.read(e.dir);
     final stale = e.status == StudyStatus.complete && studyNeedsRerun(e.meta, e.dir);
@@ -1274,170 +1381,248 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
         e.status == StudyStatus.interrupted || e.status == StudyStatus.running;
     // areaWords, not integer km: a 500 m study read "0 km"
     final km = areaWords(e.studyM);
-    return InkWell(
-      onTap: () => _open(e),
-      onLongPress: () => _studyMenu(e),
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: _surface,
-          border: Border.all(color: unfinished ? _stateColor(e).withValues(alpha: 0.6) : _border),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(
-            child: Stack(children: [
-              Positioned.fill(
-                child: Container(
-                  color: const Color(0xFF0C1015),
-                  child: thumb == null
-                      ? Center(
-                          child: Icon(
-                              unfinished ? Icons.hourglass_bottom : Icons.location_on,
-                              color: const Color(0xFF3A4552),
-                              size: 22))
-                      : CustomPaint(
-                          painter: ThumbPainter(thumb, tiles: _tilesFor(thumb))),
-                ),
-              ),
-              if (unfinished)
-                Positioned(
-                  left: 8,
-                  top: 8,
-                  child: _badge(
-                      e.status == StudyStatus.running ? 'RUNNING' : 'INTERRUPTED',
-                      _stateColor(e)),
-                ),
-              if (isHeldTutorialStudy(e.meta) && !unfinished)
-                Positioned(
-                  left: 8,
-                  top: 8,
-                  child: _badge('TUTORIAL - NOT KEPT', _amber),
-                ),
-              if (e.excludeMotorways && !e.isPedestrian)
-                Positioned(
-                  right: 8,
-                  top: 8,
-                  child: _badge('NO MOTORWAYS', _teal),
-                ),
-              if (e.isPedestrian)
-                Positioned(
-                  right: 8,
-                  top: 8,
-                  // P26: a region study is walkable too; REGION says both
-                  // that and that it covers a whole region, not a circle
-                  child: e.isRegion ? _badge('REGION', _teal) : _badge('WALKABLE', _green),
-                ),
-            ]),
+    return GestureDetector(
+      onSecondaryTapUp: (_) => _studyMenu(e),
+      child: InkWell(
+        onTap: () => _open(e),
+        onLongPress: () => _studyMenu(e),
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: _surface,
+            border: Border.all(
+                color: unfinished
+                    ? _stateColor(e).withValues(alpha: 0.6)
+                    : _border),
+            borderRadius: BorderRadius.circular(14),
           ),
-          if (e.status == StudyStatus.running)
-            LinearProgressIndicator(
-              value: StudyRun.active?.progress,
-              minHeight: 2,
-              backgroundColor: _border,
-              color: _teal,
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(
+              child: Stack(children: [
+                Positioned.fill(
+                  child: Container(
+                    color: const Color(0xFF0C1015),
+                    child: thumb == null
+                        ? Center(
+                            child: Icon(
+                                unfinished
+                                    ? Icons.hourglass_bottom
+                                    : Icons.location_on,
+                                color: const Color(0xFF3A4552),
+                                size: 22))
+                        : CustomPaint(
+                            painter:
+                                ThumbPainter(thumb, tiles: _tilesFor(thumb))),
+                  ),
+                ),
+                if (unfinished)
+                  Positioned(
+                    left: 8,
+                    top: 8,
+                    right: 8,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: _badge(
+                          e.status == StudyStatus.running
+                              ? 'RUNNING'
+                              : 'INTERRUPTED',
+                          _stateColor(e)),
+                    ),
+                  ),
+                if (isHeldTutorialStudy(e.meta) && !unfinished)
+                  Positioned(
+                    left: 8,
+                    top: 8,
+                    right: 8,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: _badge('TUTORIAL - NOT KEPT', _amber),
+                    ),
+                  ),
+                if (e.excludeMotorways && !e.isPedestrian)
+                  Positioned(
+                    left: 8,
+                    bottom: 8,
+                    right: 8,
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: _badge('NO MOTORWAYS', _teal),
+                    ),
+                  ),
+                if (e.isPedestrian)
+                  Positioned(
+                    left: 8,
+                    bottom: 8,
+                    right: 8,
+                    // P26: a region study is walkable too; REGION says both
+                    // that and that it covers a whole region, not a circle
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: e.isRegion
+                          ? _badge('REGION', _teal)
+                          : _badge('WALKABLE', _green),
+                    ),
+                  ),
+              ]),
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(e.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: named ? FontWeight.w600 : FontWeight.normal,
-                      fontFamily: named ? null : 'monospace',
-                      color: _text)),
-              const SizedBox(height: 2),
-              Text(
-                  unfinished
-                      ? _stateLine(e)
-                      : e.status == StudyStatus.fromCloud
-                          ? '$km - tap to run'
-                          : stale
-                              ? '$km - re-run needed'
-                              : '$km - $saved',
-                  maxLines: unfinished ? 2 : 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 11,
-                      color: unfinished
-                          ? _stateColor(e)
-                          : e.status == StudyStatus.fromCloud || stale
-                              ? _amber
-                              : _dim)),
-            ]),
-          ),
-        ]),
+            if (e.status == StudyStatus.running)
+              LinearProgressIndicator(
+                value: StudyRun.active?.progress,
+                minHeight: 2,
+                backgroundColor: _border,
+                color: _teal,
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 7, 4, 8),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(e.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight:
+                                    named ? FontWeight.w600 : FontWeight.normal,
+                                fontFamily: named ? null : 'monospace',
+                                color: _text)),
+                        const SizedBox(height: 2),
+                        Text(
+                            unfinished
+                                ? _stateLine(e)
+                                : e.status == StudyStatus.fromCloud
+                                    ? '$km · tap to run'
+                                    : stale
+                                        ? '$km · re-run needed'
+                                        : '$km · $saved',
+                            maxLines: unfinished ? 2 : 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: unfinished
+                                    ? _stateColor(e)
+                                    : e.status == StudyStatus.fromCloud || stale
+                                        ? _amber
+                                        : _dim)),
+                      ]),
+                ),
+                SizedBox(
+                  width: 30,
+                  height: 30,
+                  child: IconButton(
+                    padding: EdgeInsets.zero,
+                    tooltip: 'Study options',
+                    icon: const Icon(Icons.more_horiz, size: 17, color: _dim),
+                    onPressed: () => _studyMenu(e),
+                  ),
+                ),
+              ]),
+            ),
+          ]),
+        ),
       ),
     );
   }
 
   Widget _listCard(StudyEntry e) {
-    final saved = e.when.split('T').first;
+    final saved = _humanDate(e.when);
     final named = e.name != null;
     final stale = e.status == StudyStatus.complete && studyNeedsRerun(e.meta, e.dir);
     final unfinished =
         e.status == StudyStatus.interrupted || e.status == StudyStatus.running;
-    return InkWell(
-      onTap: () => _open(e),
-      onLongPress: () => _studyMenu(e),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: _surface,
-          border: Border.all(color: unfinished ? _stateColor(e).withValues(alpha: 0.6) : _border),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(children: [
-          Icon(unfinished ? Icons.hourglass_bottom : Icons.location_on,
-              color: unfinished ? _stateColor(e) : const Color(0xFFFF5C38), size: 20),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Flexible(
-                    child: Text(e.title,
+    final gates = (e.meta['gates'] as num?)?.toInt() ?? 0;
+    final badges = <Widget>[
+      if (e.isPedestrian)
+        e.isRegion ? _badge('REGION', _teal) : _badge('WALKABLE', _green),
+      if (e.excludeMotorways && !e.isPedestrian) _badge('NO MOTORWAYS', _teal),
+      if (isHeldTutorialStudy(e.meta)) _badge('TUTORIAL - NOT KEPT', _amber),
+    ];
+    final metaParts = e.isRegion
+        ? <String>[
+            e.regionName ?? 'Whole region',
+            'up to ${e.radii.isEmpty ? 2 : (e.radii.reduce(math.max) / 1000).toStringAsFixed(1)} km',
+            saved,
+          ]
+        : <String>[
+            areaWords(e.studyM),
+            if (gates > 0) '$gates gates',
+            if (named) e.coords,
+            saved,
+            if (e.includePrivate) 'private roads',
+            if (e.excludeMotorways) 'no motorways',
+          ];
+    return GestureDetector(
+      onSecondaryTapUp: (_) => _studyMenu(e),
+      child: InkWell(
+        onTap: () => _open(e),
+        onLongPress: () => _studyMenu(e),
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+          decoration: BoxDecoration(
+            color: _surface,
+            border: Border.all(
+                color: unfinished
+                    ? _stateColor(e).withValues(alpha: 0.6)
+                    : _border),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(children: [
+            Icon(unfinished ? Icons.hourglass_bottom : Icons.location_on,
+                color:
+                    unfinished ? _stateColor(e) : const Color(0xFFFF5C38),
+                size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(e.title,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontSize: 15,
-                            fontWeight: named ? FontWeight.w600 : FontWeight.normal,
+                            fontWeight:
+                                named ? FontWeight.w600 : FontWeight.normal,
                             fontFamily: named ? null : 'monospace',
-                            color: _text))),
-                if (e.isPedestrian) ...[
-                  const SizedBox(width: 6),
-                  e.isRegion ? _badge('REGION', _teal) : _badge('WALKABLE', _green),
-                ],
-                if (isHeldTutorialStudy(e.meta)) ...[
-                  const SizedBox(width: 6),
-                  _badge('TUTORIAL - NOT KEPT', _amber),
-                ],
-              ]),
-              const SizedBox(height: 3),
-              Text(
-                  e.isRegion
-                      ? '${e.regionName ?? 'Whole region'} - walkable, up to '
-                          '${e.radii.isEmpty ? 2 : (e.radii.reduce(math.max) / 1000).toStringAsFixed(1)} km - $saved'
-                      : '${areaWords(e.studyM)} - ${e.meta['gates'] ?? 0} gates - '
-                          '${named ? '${e.coords} - ' : ''}$saved'
-                          '${e.includePrivate ? ' - private roads in' : ''}'
-                          '${e.excludeMotorways ? ' - motorways out' : ''}',
-                  style: const TextStyle(fontSize: 12, color: _dim)),
-              if (unfinished) ...[
-                const SizedBox(height: 3),
-                Text(_stateLine(e),
-                    style: TextStyle(fontSize: 11.5, color: _stateColor(e))),
-              ],
-              if (stale) ...[
-                const SizedBox(height: 3),
-                const Text('Computed before the radius fix - re-run needed',
-                    style: TextStyle(fontSize: 11.5, color: _amber)),
-              ],
-            ]),
-          ),
-          const Icon(Icons.chevron_right, color: _dim, size: 18),
-        ]),
+                            color: _text)),
+                    if (badges.isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      Wrap(spacing: 6, runSpacing: 4, children: badges),
+                    ],
+                    const SizedBox(height: 4),
+                    Text(metaParts.join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: _dim)),
+                    if (unfinished) ...[
+                      const SizedBox(height: 3),
+                      Text(_stateLine(e),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 11.5, color: _stateColor(e))),
+                    ],
+                    if (stale) ...[
+                      const SizedBox(height: 3),
+                      const Text('Computed before the radius fix · re-run needed',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, color: _amber)),
+                    ],
+                  ]),
+            ),
+            IconButton(
+              tooltip: 'Study options',
+              icon: const Icon(Icons.more_horiz, color: _dim, size: 19),
+              onPressed: () => _studyMenu(e),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -1506,6 +1691,8 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
           Padding(
             padding: const EdgeInsets.only(top: 6, left: 28),
             child: Text('sha256 ${info.sha256}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                     fontSize: 10.5, color: _dim, fontFamily: 'monospace')),
           ),
@@ -1548,8 +1735,9 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                 style: const TextStyle(
                     fontSize: 13.5, fontWeight: FontWeight.w600, color: _text)),
             Text(
-                '${_stateLine(e)}${more > 0 ? ' - $more more interrupted below' : ''}',
+                '${_stateLine(e)}${more > 0 ? ' · $more more interrupted below' : ''}',
                 maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 11.5, color: _dim, height: 1.3)),
           ]),
         ),
@@ -1598,7 +1786,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                       padding: const EdgeInsets.only(right: 8),
                       child: RoundNavButton(
                         icon: Icons.public,
-                        tooltip: 'Map regions (${Platform.isMacOS ? '⌘' : ''}R)',
+                        tooltip: 'Map regions (${Platform.isMacOS ? '⌘' : 'Ctrl+'}R)',
                         onTap: () => Navigator.of(context)
                             .push(MaterialPageRoute(builder: (_) => const RegionsScreen()))
                             .then((_) => setState(() {})),
@@ -1608,16 +1796,8 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                       padding: const EdgeInsets.only(right: 8),
                       child: RoundNavButton(
                         icon: Icons.file_download_outlined,
-                        tooltip: 'Import a study or a pin',
-                        onTap: _import,
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: RoundNavButton(
-                        icon: Icons.wifi_tethering,
-                        tooltip: 'Receive a study from a nearby device',
-                        onTap: _receiveNearby,
+                        tooltip: 'Import study or pin',
+                        onTap: _importMenu,
                       ),
                     ),
                     RoundNavButton(
@@ -1627,7 +1807,9 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                           MaterialPageRoute(builder: (_) => const CreditsScreen())),
                     ),
                   ]),
-                  Text('${studies.length} saved - on this device - hold a study for options',
+                  Text('${studies.length} saved on this device',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 13, color: _dim)),
                   if (Platform.isAndroid) _driveRow(),
                   _continueBanner(studies),
@@ -1639,7 +1821,8 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                         onTap: _pickSort,
                         borderRadius: BorderRadius.circular(14),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          height: 38,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
                           decoration: BoxDecoration(
                             color: _surface,
                             border: Border.all(color: _border),
@@ -1676,7 +1859,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                                       : 2,
                                   crossAxisSpacing: 10,
                                   mainAxisSpacing: 10,
-                                  childAspectRatio: 0.82,
+                                  childAspectRatio: wide ? 1.04 : 0.86,
                                 ),
                                 itemBuilder: (_, i) => _gridCard(studies[i]),
                               )

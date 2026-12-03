@@ -41,6 +41,7 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
   late final _latCtl = TextEditingController(text: _lat.toStringAsFixed(4));
   late final _lonCtl = TextEditingController(text: _lon.toStringAsFixed(4));
   bool _downloading = false;
+  bool _stopping = false;
   bool _locating = false;
   RegionProgress? _progress;
   late final TileProvider _tiles =
@@ -97,6 +98,7 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
         : typed;
     setState(() {
       _downloading = true;
+      _stopping = false;
       _progress = null;
     });
     var ok = false;
@@ -110,6 +112,7 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
         north: n,
         east: e,
         suggestName: typed.isEmpty,
+        shouldStop: () => _stopping,
         onNamed: (named) {
           if (mounted) setState(() => _nameCtl.text = named);
         },
@@ -122,8 +125,10 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(r.complete
                 ? '"${r.name}" is ready to use offline'
-                : '"${r.name}": ${r.failed} of ${r.cells} cells could not be fetched - '
-                    'Resume from the Regions page to try them again')));
+                : _stopping
+                    ? '"${r.name}" paused and saved — Resume anytime from Regions'
+                    : '"${r.name}": ${r.failed} of ${r.cells} cells could not be fetched · '
+                        'Resume from Regions to retry')));
       }
     } catch (err) {
       if (mounted) {
@@ -134,6 +139,7 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
       if (mounted) {
         setState(() {
           _downloading = false;
+          _stopping = false;
           _progress = null;
         });
       }
@@ -163,21 +169,22 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
     );
   }
 
-  /// Phone: one column, the map a strip above the controls (unchanged).
+  /// Phone: one scrollable column so smaller viewports and open keyboards never overflow.
   Widget _compact() => Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 620),
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _header(),
-              const SizedBox(height: 12),
-              _search(),
-              const SizedBox(height: 10),
-              // picker map
-              _pickerMap(height: 240),
-              ..._controls(),
-            ]),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _header(),
+                  const SizedBox(height: 12),
+                  _search(),
+                  const SizedBox(height: 10),
+                  _pickerMap(height: 220),
+                  ..._controls(),
+                ]),
           ),
         ),
       );
@@ -283,20 +290,16 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
     final (s, w, n, e) = _bbox;
     return [
       const SizedBox(height: 10),
-      Row(children: [
-        Expanded(
-          child: TextField(
-            controller: _nameCtl,
-            style: const TextStyle(color: _text, fontSize: 14),
-            decoration: const InputDecoration(
-              labelText: 'Region name',
-              labelStyle: TextStyle(color: _dim, fontSize: 13),
-              hintText: 'e.g. Metro Manila - or leave blank to name it from the map',
-              hintStyle: TextStyle(color: _dim, fontSize: 13),
-            ),
-          ),
+      TextField(
+        controller: _nameCtl,
+        style: const TextStyle(color: _text, fontSize: 14),
+        decoration: const InputDecoration(
+          labelText: 'Region name',
+          labelStyle: TextStyle(color: _dim, fontSize: 13),
+          hintText: 'Optional — auto-named from main streets',
+          hintStyle: TextStyle(color: _dim, fontSize: 13),
         ),
-      ]),
+      ),
       const SizedBox(height: 10),
       Row(children: [
         const Text('Centre', style: TextStyle(color: _dim, fontSize: 13)),
@@ -304,9 +307,11 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
         Expanded(
           child: TextField(
             controller: _latCtl,
-            keyboardType: TextInputType.number,
-            style: const TextStyle(color: _text, fontSize: 14, fontFamily: 'monospace'),
-            onSubmitted: (v) {
+            keyboardType: const TextInputType.numberWithOptions(
+                signed: true, decimal: true),
+            style: const TextStyle(
+                color: _text, fontSize: 14, fontFamily: 'monospace'),
+            onChanged: (v) {
               final p = double.tryParse(v);
               if (p != null && p.isFinite && p.abs() <= 85) {
                 setState(() => _lat = p);
@@ -318,9 +323,11 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
         Expanded(
           child: TextField(
             controller: _lonCtl,
-            keyboardType: TextInputType.number,
-            style: const TextStyle(color: _text, fontSize: 14, fontFamily: 'monospace'),
-            onSubmitted: (v) {
+            keyboardType: const TextInputType.numberWithOptions(
+                signed: true, decimal: true),
+            style: const TextStyle(
+                color: _text, fontSize: 14, fontFamily: 'monospace'),
+            onChanged: (v) {
               final p = double.tryParse(v);
               if (p != null && p.isFinite && p.abs() <= 180) {
                 setState(() => _lon = p);
@@ -331,21 +338,28 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
       ]),
       const SizedBox(height: 10),
       Row(children: [
-        Text('${_sizeKm.round()} km across',
-            style: const TextStyle(color: _text, fontSize: 13.5)),
+        SizedBox(
+          width: 98,
+          child: Text('${_sizeKm.round()} km across',
+              style: const TextStyle(
+                  color: _text,
+                  fontSize: 13.5,
+                  fontFeatures: [FontFeature.tabularFigures()])),
+        ),
         Expanded(
           child: Slider(
             value: _sizeKm,
             min: 5,
             max: 60,
             divisions: 11,
-            onChanged: _downloading ? null : (v) => setState(() => _sizeKm = v),
+            onChanged:
+                _downloading ? null : (v) => setState(() => _sizeKm = v),
           ),
         ),
       ]),
       Text(estimateRegionSize(s, w, n, e),
           style: const TextStyle(fontSize: 12, color: _dim)),
-      const SizedBox(height: 10),
+      const SizedBox(height: 12),
       if (_downloading) ...[
         LinearProgressIndicator(
           value: _progress == null || _progress!.total == 0
@@ -355,19 +369,36 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
           backgroundColor: _border,
           color: const Color(0xFF3FB3C6),
         ),
-        const SizedBox(height: 6),
-        Text(
-            _progress == null
-                ? 'Starting…'
-                : '${_progress!.done} / ${_progress!.total} cells - '
-                    '${(_progress!.bytes / 1e6).toStringAsFixed(1)} MB - '
-                    '${_progress!.message}',
-            style: const TextStyle(fontSize: 12, color: _dim)),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(
+            child: Text(
+                _stopping
+                    ? 'Finishing current cell and saving…'
+                    : _progress == null
+                        ? 'Starting…'
+                        : '${_progress!.done} / ${_progress!.total} cells · '
+                            '${(_progress!.bytes / 1e6).toStringAsFixed(1)} MB · '
+                            '${_progress!.message}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: _dim)),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(
+            onPressed: _stopping ? null : () => setState(() => _stopping = true),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _text,
+              side: const BorderSide(color: _border),
+              visualDensity: VisualDensity.compact,
+            ),
+            child: const Text('Stop & save', style: TextStyle(fontSize: 12.5)),
+          ),
+        ]),
         const SizedBox(height: 6),
         const Text(
-            'Each cell is kept as it arrives. If this is interrupted, the '
-            'Regions page shows the area as incomplete and can resume it.',
-            style: TextStyle(fontSize: 11.5, color: _dim, height: 1.4)),
+            'Each cell is saved as it arrives — you can resume anytime from Regions.',
+            style: TextStyle(fontSize: 11.5, color: _dim, height: 1.35)),
       ] else
         SizedBox(
           width: double.infinity,

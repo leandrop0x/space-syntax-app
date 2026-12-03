@@ -2,6 +2,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../nearby.dart';
@@ -147,24 +148,74 @@ class _NearbySendScreenState extends State<NearbySendScreen> {
                             ),
                           ),
                           const SizedBox(height: 16),
-                          const Text('No camera? Type this on the other device:',
-                              style: TextStyle(color: _dim, fontSize: 13)),
-                          const SizedBox(height: 6),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                                color: _surface,
-                                borderRadius: BorderRadius.circular(8)),
-                            child: SelectableText(offer.toTyped(),
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                    color: _text,
-                                    fontSize: 15,
-                                    fontFamily: 'Menlo',
-                                    fontFamilyFallback: ['monospace'],
-                                    height: 1.5)),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text('No camera? Enter this code:',
+                                  style: TextStyle(color: _dim, fontSize: 12.5)),
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: const Color(0xFF6FD3E0),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: () async {
+                                  await Clipboard.setData(
+                                      ClipboardData(text: offer.toTyped()));
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          content: Text('Code copied to clipboard')),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(Icons.copy_rounded, size: 15),
+                                label: const Text('Copy code',
+                                    style: TextStyle(fontSize: 12.5)),
+                              ),
+                            ],
                           ),
+                          const SizedBox(height: 4),
+                          Builder(builder: (_) {
+                            final raw = offer.toTyped();
+                            final sp = raw.indexOf(' ');
+                            final addr = sp > 0 ? raw.substring(0, sp) : raw;
+                            final tok = sp > 0
+                                ? raw.substring(sp + 1).replaceAll('-', '\u2011')
+                                : '';
+                            return Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 12),
+                              decoration: BoxDecoration(
+                                color: _surface,
+                                border: Border.all(color: const Color(0xFF232A33)),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Column(children: [
+                                SelectableText(addr,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                        color: _dim,
+                                        fontSize: 13,
+                                        fontFamily: 'Menlo',
+                                        fontFamilyFallback: ['monospace'])),
+                                if (tok.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: SelectableText(tok,
+                                        maxLines: 1,
+                                        style: const TextStyle(
+                                            color: _text,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                            fontFamily: 'Menlo',
+                                            fontFamilyFallback: ['monospace'])),
+                                  ),
+                                ],
+                              ]),
+                            );
+                          }),
                           const SizedBox(height: 16),
                           const Text(
                               'Both devices must be on the same Wi-Fi or hotspot',

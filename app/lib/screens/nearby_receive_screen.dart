@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../nearby.dart';
@@ -137,32 +138,76 @@ class _NearbyReceiveScreenState extends State<NearbyReceiveScreen> {
             : Column(children: [
                 Expanded(
                   child: _typing
-                      ? Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Text(
-                                    'Type the code shown on the sending device, '
-                                    'like  192.168.1.23:51234 ABCD-EFGH-…',
-                                    style: TextStyle(color: _dim, fontSize: 14)),
-                                const SizedBox(height: 12),
-                                TextField(
-                                  controller: _ctl,
-                                  autofocus: true,
-                                  autocorrect: false,
-                                  enableSuggestions: false,
-                                  style: const TextStyle(color: _text),
-                                  decoration: const InputDecoration(
-                                      hintText: '192.168.1.23:51234 ABCD-EFGH-…',
-                                      hintStyle: TextStyle(color: _dim)),
-                                  onSubmitted: _go,
-                                ),
-                                const SizedBox(height: 12),
-                                FilledButton(
-                                    onPressed: () => _go(_ctl.text),
-                                    child: const Text('Receive')),
-                              ]),
+                      ? Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 440),
+                            child: Padding(
+                              padding: const EdgeInsets.all(20),
+                              child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    const Text(
+                                        'Enter or paste the code shown on the sending device:',
+                                        style: TextStyle(color: _dim, fontSize: 13.5)),
+                                    const SizedBox(height: 10),
+                                    TextField(
+                                      controller: _ctl,
+                                      autofocus: true,
+                                      autocorrect: false,
+                                      enableSuggestions: false,
+                                      style: const TextStyle(
+                                          color: _text,
+                                          fontSize: 14,
+                                          fontFamily: 'monospace'),
+                                      decoration: InputDecoration(
+                                        filled: true,
+                                        fillColor: const Color(0xFF161B22),
+                                        hintText: '192.168.1.23:51234 ABCD-EFGH-…',
+                                        hintStyle: const TextStyle(
+                                            color: _dim, fontSize: 13),
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(12),
+                                          borderSide: const BorderSide(
+                                              color: Color(0xFF232A33)),
+                                        ),
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(12),
+                                          borderSide: const BorderSide(
+                                              color: Color(0xFF232A33)),
+                                        ),
+                                        suffixIcon: IconButton(
+                                          tooltip: 'Paste',
+                                          icon: const Icon(Icons.content_paste_rounded,
+                                              size: 18, color: _dim),
+                                          onPressed: () async {
+                                            final clip = await Clipboard.getData(
+                                                Clipboard.kTextPlain);
+                                            final t = clip?.text?.trim() ?? '';
+                                            if (t.isNotEmpty && mounted) {
+                                              setState(() => _ctl.text = t);
+                                            }
+                                          },
+                                        ),
+                                      ),
+                                      onSubmitted: _go,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    SizedBox(
+                                      height: 46,
+                                      child: FilledButton(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: _text,
+                                            foregroundColor: _bg,
+                                          ),
+                                          onPressed: () => _go(_ctl.text),
+                                          child: const Text('Receive',
+                                              style: TextStyle(
+                                                  fontWeight: FontWeight.w600))),
+                                    ),
+                                  ]),
+                            ),
+                          ),
                         )
                       : MobileScanner(
                           controller: _scanner,

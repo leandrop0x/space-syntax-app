@@ -103,7 +103,7 @@ class OnboardingScreen extends StatelessWidget {
         child: ConstrainedBox(
           key: const ValueKey('onboarding-columns'),
           constraints: const BoxConstraints(maxWidth: 2 * readingWidth + 56),
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(28),
             child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
               Expanded(
@@ -116,7 +116,7 @@ class OnboardingScreen extends StatelessWidget {
                       _intro(),
                       const SizedBox(height: 32),
                       _start(context, width: 320),
-                      ..._skip(),
+                      ..._skip(width: 320),
                     ]),
               ),
               const SizedBox(width: 56),
@@ -150,15 +150,19 @@ class OnboardingScreen extends StatelessWidget {
           _row(_icons[r.icon] ?? Icons.circle_outlined, r.title, r.body),
       ];
 
-  List<Widget> _skip() => onSkip == null
+  List<Widget> _skip({double? width}) => onSkip == null
       ? const []
       : [
           const SizedBox(height: 6),
-          Center(
-            child: TextButton(
-              key: const ValueKey('onboarding-skip'),
-              onPressed: onSkip,
-              child: const Text('Skip tutorial', style: TextStyle(color: _dim, fontSize: 14)),
+          SizedBox(
+            width: width ?? double.infinity,
+            child: Center(
+              child: TextButton(
+                key: const ValueKey('onboarding-skip'),
+                onPressed: onSkip,
+                child: const Text('Skip tutorial',
+                    style: TextStyle(color: _dim, fontSize: 14)),
+              ),
             ),
           ),
         ];

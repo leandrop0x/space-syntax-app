@@ -605,6 +605,7 @@ Future<Region> downloadRegion({
   bool suggestName = false,
   void Function(String name)? onNamed,
   void Function(RegionProgress)? onProgress,
+  bool Function()? shouldStop,
 }) async {
   final folder = id ?? regionIdFor(name, (south + north) / 2, (west + east) / 2);
   final dir = Directory('${regionsDir(docs)}/$folder')..createSync(recursive: true);
@@ -664,7 +665,12 @@ Future<Region> downloadRegion({
   // ways from the first cells, for the suggested name
   final sample = <Map<String, dynamic>>[];
   var sampled = 0;
-  for (final c in cells) {
+  for (var idx = 0; idx < cells.length; idx++) {
+    if (shouldStop?.call() == true) {
+      failed += cells.length - idx;
+      break;
+    }
+    final c = cells[idx];
     final name0 = _cellName(c[0], c[1]);
     final out = File('${dir.path}/$name0.json.gz');
     if (out.existsSync()) {

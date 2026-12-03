@@ -316,52 +316,73 @@ class _TutorialOverlayState extends State<TutorialOverlay> {
 
   Widget _endChoices() {
     final ctl = widget.ctl;
-    return Wrap(
-      alignment: WrapAlignment.end,
-      spacing: 8,
-      runSpacing: 4,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        if (ctl.hasMore)
-          TextButton(
-            key: const ValueKey('tutorial-more'),
-            onPressed: ctl.more,
-            child: const Text(
-              'One more idea',
-              style: TextStyle(color: _accent),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 2,
+          children: [
+            TextButton(
+              key: const ValueKey('tutorial-back'),
+              onPressed: ctl.back,
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              child: const Text('Back', style: TextStyle(color: _dim)),
             ),
-          ),
-        TextButton(
-          key: const ValueKey('tutorial-back'),
-          onPressed: ctl.back,
-          child: const Text('Back', style: TextStyle(color: _dim)),
+            if (ctl.hasMore)
+              TextButton(
+                key: const ValueKey('tutorial-more'),
+                onPressed: ctl.more,
+                style:
+                    TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                child: const Text(
+                  'One more idea',
+                  style: TextStyle(color: _accent),
+                ),
+              ),
+          ],
         ),
-        if (ctl.canDelete)
-          OutlinedButton(
-            key: const ValueKey('tutorial-delete'),
-            onPressed: () => widget.onExit(TutorialExit.delete),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFE8A28A),
-              side: const BorderSide(color: _border),
+        const SizedBox(height: 4),
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            if (ctl.canDelete)
+              OutlinedButton(
+                key: const ValueKey('tutorial-delete'),
+                onPressed: () => widget.onExit(TutorialExit.delete),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFE8A28A),
+                  side: const BorderSide(color: _border),
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: const Text('Delete it'),
+              ),
+            OutlinedButton(
+              key: const ValueKey('tutorial-keep'),
+              onPressed: () => widget.onExit(TutorialExit.keep),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _text,
+                side: const BorderSide(color: _border),
+                visualDensity: VisualDensity.compact,
+              ),
+              child: const Text('Keep this study'),
             ),
-            child: const Text('Delete it'),
-          ),
-        OutlinedButton(
-          key: const ValueKey('tutorial-keep'),
-          onPressed: () => widget.onExit(TutorialExit.keep),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: _text,
-            side: const BorderSide(color: _border),
-          ),
-          child: const Text('Keep this study'),
-        ),
-        FilledButton(
-          key: const ValueKey('tutorial-pin'),
-          onPressed: () => widget.onExit(TutorialExit.pin),
-          style: FilledButton.styleFrom(
-            backgroundColor: _text,
-            foregroundColor: const Color(0xFF10141A),
-          ),
-          child: const Text('Drop your own pin'),
+            FilledButton(
+              key: const ValueKey('tutorial-pin'),
+              onPressed: () => widget.onExit(TutorialExit.pin),
+              style: FilledButton.styleFrom(
+                backgroundColor: _text,
+                foregroundColor: const Color(0xFF10141A),
+                visualDensity: VisualDensity.compact,
+              ),
+              child: const Text('Drop your own pin'),
+            ),
+          ],
         ),
       ],
     );

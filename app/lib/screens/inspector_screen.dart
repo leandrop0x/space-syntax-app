@@ -235,6 +235,9 @@ class _InspectorScreenState extends State<InspectorScreen> {
   }
 
   Widget _page(BuildContext context) {
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
+    final barBase = bottomSafe + 62.0;
+    final extraLift = (selected != null || tool != null) ? 74.0 : 0.0;
     return Scaffold(
       backgroundColor: _bg,
       body: SizedBox.expand(
@@ -273,10 +276,10 @@ class _InspectorScreenState extends State<InspectorScreen> {
         ),
         SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
             child: Row(children: [
               const BackHome(),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -290,6 +293,8 @@ class _InspectorScreenState extends State<InspectorScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                     Text(showRaw ? 'Original network (as mapped)' : 'Cleaned network',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                             fontSize: 14.5, fontWeight: FontWeight.w600, color: _text)),
                     Text(widget.summary,
@@ -304,14 +309,25 @@ class _InspectorScreenState extends State<InspectorScreen> {
           ),
         ),
         Positioned(right: 12, top: 74, child: _toolbar()),
-        Positioned(right: 12, bottom: selected == null ? 92 : 188, child: _satSlider()),
-        Positioned(left: 16, bottom: selected == null ? 112 : 208, child: _legend()),
-        Positioned(left: 16, bottom: selected == null ? 96 : 192, child: _attribution()),
+        Positioned(right: 12, bottom: barBase + extraLift + 42, child: _satSlider()),
+        Positioned(
+          left: 12,
+          right: 12,
+          bottom: barBase + extraLift + 14,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: _legend(),
+            ),
+          ),
+        ),
+        Positioned(left: 14, bottom: barBase + extraLift, child: _attribution()),
         if (tool != null)
-          Positioned(left: 0, right: 0, bottom: 70, child: _toolBanner()),
+          Positioned(left: 0, right: 0, bottom: barBase + 4, child: _toolBanner()),
         Positioned(left: 0, right: 0, bottom: 0, child: _bottomBar()),
-        if (selected != null)
-          Positioned(left: 0, right: 0, bottom: 70, child: _detailChip(selected!)),
+        if (selected != null && tool == null)
+          Positioned(left: 0, right: 0, bottom: barBase + 4, child: _detailChip(selected!)),
         if (applying)
           Positioned.fill(
             child: Container(
@@ -333,26 +349,30 @@ class _InspectorScreenState extends State<InspectorScreen> {
     );
   }
 
-  Widget _toolBtn(String id, IconData icon, String label) {
+  Widget _toolBtn(String id, IconData icon, String tip) {
     final on = tool == id;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        onTap: () => setState(() {
-          tool = on ? null : id;
-          pendingLink = null;
-          selected = null;
-        }),
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: on ? const Color(0xFFE8A28A) : _surface.withValues(alpha: 0.92),
-            border: Border.all(color: on ? const Color(0xFFE8A28A) : _border),
-            borderRadius: BorderRadius.circular(12),
+      child: Tooltip(
+        message: tip,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() {
+            tool = on ? null : id;
+            pendingLink = null;
+            selected = null;
+          }),
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: on ? const Color(0xFFE8A28A) : _surface.withValues(alpha: 0.92),
+              border: Border.all(color: on ? const Color(0xFFE8A28A) : _border),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, size: 18, color: on ? _bg : const Color(0xFFB8C2CE)),
           ),
-          child: Icon(icon, size: 18, color: on ? _bg : const Color(0xFFB8C2CE)),
-          ),
+        ),
       ),
     );
   }
@@ -360,41 +380,47 @@ class _InspectorScreenState extends State<InspectorScreen> {
   Widget _toolbar() => Column(children: [
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: InkWell(
-            onTap: () => setState(() => showNames = !showNames),
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: showNames ? _text : _surface.withValues(alpha: 0.92),
-                border: Border.all(color: _border),
-                borderRadius: BorderRadius.circular(12),
+          child: Tooltip(
+            message: showNames ? 'Hide street names' : 'Show street names',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => showNames = !showNames),
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: showNames ? _text : _surface.withValues(alpha: 0.92),
+                  border: Border.all(color: _border),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(showNames ? Icons.label : Icons.label_off,
+                    size: 18, color: showNames ? _bg : const Color(0xFFB8C2CE)),
               ),
-              child: Icon(showNames ? Icons.label : Icons.label_off,
-                  size: 18, color: showNames ? _bg : const Color(0xFFB8C2CE)),
             ),
           ),
         ),
-        _toolBtn('extend', Icons.trending_flat, 'extend'),
-        _toolBtn('straighten', Icons.straighten, 'straighten'),
-        _toolBtn('link', Icons.add_link, 'link'),
-        _toolBtn('unlink', Icons.link_off, 'unlink'),
-        _toolBtn('gate', Icons.block, 'gate'),
-        _toolBtn('keep_roundabout', Icons.circle_outlined, 'keep roundabout'),
+        if (widget.onApply != null) ...[
+          _toolBtn('extend', Icons.trending_flat, 'Extend dead end'),
+          _toolBtn('straighten', Icons.straighten, 'Straighten false kink'),
+          _toolBtn('link', Icons.add_link, 'Link street ends'),
+          _toolBtn('unlink', Icons.link_off, 'Unlink crossing'),
+          _toolBtn('gate', Icons.block, 'Add gate / sever street'),
+          _toolBtn('keep_roundabout', Icons.circle_outlined, 'Keep roundabout ring'),
+        ],
       ]);
 
   Widget _toolBanner() {
     final msg = switch (tool) {
       'link' => pendingLink == null
-          ? 'Link - tap the first street end'
-          : 'Link - now tap where it should connect',
-      'unlink' => 'Unlink - tap a crossing that should not connect',
+          ? 'Link · tap the first street end'
+          : 'Link · now tap where it should connect',
+      'unlink' => 'Unlink · tap a crossing that should not connect',
       'keep_roundabout' =>
-        'Keep roundabout - tap one the cleaning collapsed to keep its ring',
-      'extend' => 'Extend - tap a cut-off street end to carry it on to the next street',
+        'Keep roundabout · tap a collapsed roundabout to keep its ring',
+      'extend' => 'Extend · tap a cut-off street end to carry it to the next street',
       'straighten' =>
-        'Straighten - tap a street drawn with a false kink (real curves are refused)',
-      'gate' => 'Gate - tap a street to sever it',
+        'Straighten · tap a false kink (real curves are kept)',
+      'gate' => 'Gate · tap a street to sever it',
       _ => '',
     };
     return Padding(
@@ -406,7 +432,9 @@ class _InspectorScreenState extends State<InspectorScreen> {
           border: Border.all(color: const Color(0xFFE8A28A)),
           borderRadius: BorderRadius.circular(12),
         ),
-        child: Text('$msg   (tap a marker to remove it)',
+        child: Text('$msg · tap any marker to remove',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12.5, color: _text)),
       ),
     );
@@ -415,12 +443,14 @@ class _InspectorScreenState extends State<InspectorScreen> {
   Widget _bottomBar() {
     final n = edits.length;
     return SafeArea(
+      top: false,
       child: Container(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
         color: const Color(0xE60C1015),
         child: Row(children: [
           if (widget.rawLines != null)
             InkWell(
+              borderRadius: BorderRadius.circular(12),
               onTap: () => setState(() => showRaw = !showRaw),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -434,6 +464,8 @@ class _InspectorScreenState extends State<InspectorScreen> {
                       size: 16, color: showRaw ? _bg : const Color(0xFFB8C2CE)),
                   const SizedBox(width: 6),
                   Text(showRaw ? 'Original' : 'Cleaned',
+                      maxLines: 1,
+                      softWrap: false,
                       style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -444,20 +476,56 @@ class _InspectorScreenState extends State<InspectorScreen> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-                n == 0 ? 'no corrections' : '$n correction${n == 1 ? '' : 's'}',
-                style: const TextStyle(fontSize: 12, color: _dim)),
+                widget.onApply == null
+                    ? 'Read-only preview'
+                    : n == 0
+                        ? 'No edits yet'
+                        : '$n edit${n == 1 ? '' : 's'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12.5, color: _dim)),
           ),
+          if (widget.onApply != null && n > 0) ...[
+            Tooltip(
+              message: 'Undo last edit',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: applying
+                    ? null
+                    : () => setState(() {
+                          edits.removeLast();
+                          pendingLink = null;
+                        }),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: _surface,
+                    border: Border.all(color: _border),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.undo, size: 17, color: _text),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           if (widget.onApply != null)
             InkWell(
+              borderRadius: BorderRadius.circular(12),
               onTap: n == 0 || applying ? null : _apply,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
                 decoration: BoxDecoration(
                   color: n == 0 ? _surface : _text,
                   border: Border.all(color: _border),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Text('Apply & re-clean',
+                child: Text(
+                    n == 0 ? 'Apply' : 'Apply ($n)',
+                    maxLines: 1,
+                    softWrap: false,
                     style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,

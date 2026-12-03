@@ -19,13 +19,15 @@ class PinMapView extends StatefulWidget {
   /// downloaded regions to outline on the map (complete in teal, incomplete
   /// in amber); empty when there are none
   final List<Region> regions;
+  final bool rounded;
   const PinMapView(
       {super.key,
       required this.initialLat,
       required this.initialLon,
       required this.tiles,
       required this.onMoved,
-      this.regions = const []});
+      this.regions = const [],
+      this.rounded = true});
 
   @override
   State<PinMapView> createState() => PinMapViewState();
@@ -93,7 +95,8 @@ class PinMapViewState extends State<PinMapView> {
     return LayoutBuilder(builder: (context, c) {
       _size = Size(c.maxWidth, c.maxHeight);
       return ClipRRect(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius:
+            widget.rounded ? BorderRadius.circular(16) : BorderRadius.zero,
         child: Listener(
           // scroll wheel and two-finger scroll: zoom about the cursor. Without
           // this a Mac with a mouse could not zoom the pin map at all, which
@@ -136,10 +139,14 @@ class PinMapViewState extends State<PinMapView> {
                   ),
                 ),
                 Positioned(
-                  right: 6,
-                  bottom: 4,
+                  left: 10,
+                  right: 62,
+                  bottom: 6,
                   child: Text(widget.tiles.source.attribution,
-                      style: const TextStyle(fontSize: 8, color: Color(0xCCEDF1F6), shadows: [
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(fontSize: 8.5, color: Color(0xCCEDF1F6), shadows: [
                         Shadow(color: Colors.black, blurRadius: 3)
                       ])),
                 ),

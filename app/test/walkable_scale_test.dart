@@ -117,10 +117,10 @@ void main() {
           ], 'the vehicular study covers'),
           'Walkable study: 2 km around the same pin (the vehicular study covers 10 km).',
         );
-        expect(walkableAreaLine(2000, [400, 2000], 'it covers now'), isNull);
+        expect(walkableAreaLine(2000, [400, 2000], 'currently covers'), isNull);
         expect(
-          walkableAreaLine(5000, [400, 800], 'it covers now'),
-          'Walkable study: 800 m around the same pin (it covers now 5 km).',
+          walkableAreaLine(5000, [400, 800], 'currently covers'),
+          'Walkable study: 800 m around the same pin (currently covers 5 km).',
         );
       },
     );
@@ -245,7 +245,7 @@ void main() {
       expect(
         plan.summary,
         contains(
-          'Walkable study: 2 km around the same pin (it covers now 5 km).',
+          'Walkable study: 2 km around the same pin (currently covers 5 km).',
         ),
       );
       applyMovedStudyPlan(plan);
@@ -359,7 +359,7 @@ void main() {
           hasRn: false,
           sibling: false,
         );
-        expect(find.textContaining('(it covers now 5 km)'), findsOneWidget);
+        expect(find.textContaining('(currently covers 5 km)'), findsOneWidget);
         expect(find.text('Recompute'), findsOneWidget);
         await t.tap(find.text('Cancel'));
         await t.pumpAndSettle();

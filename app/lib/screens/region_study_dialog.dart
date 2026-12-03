@@ -89,93 +89,167 @@ class _RegionStudyDialogState extends State<RegionStudyDialog> {
             budget: _budget!,
           )
         : null;
+    final streetsLabel = _segments == null
+        ? null
+        : _segments! >= 1000
+            ? '~${(_segments! / 1000).toStringAsFixed(_segments! >= 10000 ? 0 : 1)}k streets'
+            : '$_segments streets';
     return AlertDialog(
       backgroundColor: _surface,
-      title: Text(
-        'Analyse ${widget.region.name}',
-        style: const TextStyle(color: _text, fontSize: 17),
-      ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Walkable network, every street in the region, radii up to 2 km '
-              '(no Rn). You can pan the whole region afterwards.',
-              style: TextStyle(color: _dim, fontSize: 13, height: 1.4),
+      title: Row(children: [
+        Expanded(
+          child: Text(
+            'Analyse ${widget.region.name}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: _text, fontSize: 17, fontWeight: FontWeight.w600),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+          decoration: BoxDecoration(
+            color: _green.withValues(alpha: 0.14),
+            border: Border.all(color: _green.withValues(alpha: 0.55)),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: const Text(
+            'WALKABLE',
+            style: TextStyle(
+              fontSize: 9.5,
+              letterSpacing: 1.0,
+              color: _green,
+              fontFamily: 'monospace',
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final r in regionStudyRadii)
-                  FilterChip(
-                    key: ValueKey('region-radius-${r.toInt()}'),
-                    label: Text(_label(r)),
-                    selected: _radii.contains(r),
-                    onSelected: (on) =>
-                        setState(() => on ? _radii.add(r) : _radii.remove(r)),
-                    backgroundColor: _surface,
-                    selectedColor: const Color(0xFF263241),
-                    side: const BorderSide(color: _border),
-                    labelStyle: const TextStyle(color: _text, fontSize: 13),
-                    checkmarkColor: _green,
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (chosen.isNotEmpty)
+          ),
+        ),
+      ]),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Text(
-                'Streets within ${_label(rmax)} of the region\'s edge are shown '
-                'faded: part of their catchment lies beyond the map.',
+                chosen.isEmpty
+                    ? 'Analyses walkable streets & plazas across the full region (up to 2 km, no Rn).'
+                    : 'Analyses walkable streets & plazas across the full region. '
+                      'Streets within ${_label(rmax)} of the region\'s edge are faded (partial catchment).',
                 key: const ValueKey('region-band-note'),
-                style: const TextStyle(
-                  color: _dim,
-                  fontSize: 12.5,
-                  height: 1.4,
-                ),
+                style: const TextStyle(color: _dim, fontSize: 12.5, height: 1.4),
               ),
-            const SizedBox(height: 10),
-            Text(
-              _segments == null
-                  ? 'Counting the region\'s streets…'
-                  : est == null
-                  ? 'About $_segments streets.'
-                  : '${est.headline}. ${est.detail}',
-              key: const ValueKey('region-estimate'),
-              style: const TextStyle(color: _text, fontSize: 12.5, height: 1.4),
-            ),
-            const SizedBox(height: 10),
-            // Step 3b, updated for P30 (build 43): the estimate above is the
-            // analysis. Preparing a whole region's network used to be most of
-            // a large run (about 11 minutes on the owner's Paris region); P30
-            // made it seconds. What was measured: the Paris region (about
-            // 220,000 streets, walkable) took about 4 minutes for the whole
-            // run on a Mac mini at background priority. A phone has not been
-            // measured, so this says so rather than guessing.
-            const Text(
-              'Preparing the network now takes seconds, even on a large region. '
-              'The Paris region (about 220,000 streets, walkable) took about '
-              '4 minutes for the whole run on a Mac. A phone is slower, and has '
-              'not been measured.',
-              key: ValueKey('region-cleaning-note'),
-              style: TextStyle(color: Color(0xFFE8A28A), fontSize: 12.5, height: 1.4),
-            ),
-            if (widget.alreadyStudied) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
               const Text(
-                'This region already has a study on this device. Running it '
-                'again replaces its results.',
+                'RADII',
                 style: TextStyle(
-                  color: Color(0xFFE8A28A),
-                  fontSize: 12.5,
-                  height: 1.4,
+                  fontSize: 10.5,
+                  letterSpacing: 1.2,
+                  color: _dim,
+                  fontFamily: 'monospace',
                 ),
               ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final r in regionStudyRadii)
+                    FilterChip(
+                      key: ValueKey('region-radius-${r.toInt()}'),
+                      label: Text(_label(r)),
+                      showCheckmark: false,
+                      selected: _radii.contains(r),
+                      onSelected: (on) =>
+                          setState(() => on ? _radii.add(r) : _radii.remove(r)),
+                      backgroundColor: _surface,
+                      selectedColor: const Color(0xFF263241),
+                      side: BorderSide(
+                        color: _radii.contains(r)
+                            ? const Color(0xFF3FB3C6)
+                            : _border,
+                      ),
+                      labelStyle: TextStyle(
+                        color: _radii.contains(r) ? _text : _dim,
+                        fontWeight: _radii.contains(r)
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                        fontSize: 13,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF10141A),
+                  border: Border.all(color: _border),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _segments == null
+                                ? 'Counting the region\'s streets…'
+                                : est == null
+                                    ? 'About $_segments streets'
+                                    : est.headline,
+                            key: const ValueKey('region-estimate'),
+                            style: const TextStyle(
+                              color: _text,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (_segments != null) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              est == null
+                                  ? '$streetsLabel · ${chosen.length} radii'
+                                  : '$streetsLabel · ${chosen.length} radii · '
+                                    '~${(est.peakBytes / 1e6).round()} MB peak',
+                              style: const TextStyle(
+                                color: _dim,
+                                fontSize: 11.5,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    Tooltip(
+                      key: const ValueKey('region-cleaning-note'),
+                      message:
+                          '${est == null ? '' : '${est.detail}\n\n'}'
+                          'Network cleanup takes seconds; live pace updates once analysis starts.',
+                      child: const Padding(
+                        padding: EdgeInsets.only(left: 8),
+                        child: Icon(Icons.info_outline, size: 17, color: _dim),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (widget.alreadyStudied) ...[
+                const SizedBox(height: 10),
+                const Text(
+                  'Running again replaces this region\'s saved results on this device.',
+                  style: TextStyle(
+                    color: Color(0xFFE8A28A),
+                    fontSize: 12,
+                    height: 1.35,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [
@@ -183,12 +257,19 @@ class _RegionStudyDialogState extends State<RegionStudyDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel', style: TextStyle(color: _dim)),
         ),
-        TextButton(
+        FilledButton(
           key: const ValueKey('region-analyse'),
+          style: FilledButton.styleFrom(
+            backgroundColor: _text,
+            foregroundColor: const Color(0xFF10141A),
+          ),
           onPressed: chosen.isEmpty
               ? null
               : () => Navigator.pop(context, chosen),
-          child: const Text('Analyse', style: TextStyle(color: _text)),
+          child: const Text(
+            'Analyse',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
         ),
       ],
     );
