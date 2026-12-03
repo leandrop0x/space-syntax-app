@@ -557,6 +557,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                       SharedPin(
                         lat: e.lat,
                         lon: e.lon,
+                        studyM: e.customStudyM ? e.studyM : null,
                         radii: e.radii,
                         includePrivate: e.includePrivate,
                         excludeMotorways: e.excludeMotorways,
@@ -703,6 +704,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                   builder: (_) => PinScreen(
                       initialLat: p.lat,
                       initialLon: p.lon,
+                      initialStudyM: p.studyM,
                       initialRadii: p.radii,
                       initialIncludePrivate: p.includePrivate,
                       initialExcludeMotorways: p.excludeMotorways,
@@ -926,6 +928,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
         builder: (_) => PinScreen(
               initialLat: newLat,
               initialLon: newLon,
+              initialStudyM: plan.customStudyM ? plan.studyM : null,
               initialRadii: plan.radii,
               initialIncludePrivate: plan.includePrivate,
               initialExcludeMotorways: plan.excludeMotorways,
@@ -1040,7 +1043,8 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
             hasRn: e.includeRn,
             graphVariant: e.graphVariant,
             sibling: false,
-            studyM: e.isRegion ? null : e.studyM)) {
+            studyM: e.isRegion ? null : e.studyM,
+            customStudyM: e.customStudyM)) {
       return;
     }
 
@@ -1228,6 +1232,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                 builder: (_) => PinScreen(
                       initialLat: e.lat,
                       initialLon: e.lon,
+                      initialStudyM: e.customStudyM ? e.studyM : null,
                       initialRadii: e.radii,
                       initialIncludePrivate: e.includePrivate,
                       initialExcludeMotorways: e.excludeMotorways,
@@ -1278,6 +1283,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
             builder: (_) => PinScreen(
                   initialLat: e.lat,
                   initialLon: e.lon,
+                  initialStudyM: e.customStudyM ? e.studyM : null,
                   initialRadii: e.radii,
                   initialIncludePrivate: e.includePrivate,
                   initialExcludeMotorways: e.excludeMotorways,

@@ -88,6 +88,12 @@ class StudyParams {
   final String? regionName;
   bool get isRegion => studyBox != null;
 
+  /// True when the analyst explicitly chose a study area larger than Rmax on
+  /// the pin screen (e.g. a 5 km or 10 km walkable study at local radii), so
+  /// Recompute, Move pin and sync preserve that extent instead of shrinking
+  /// it back to Rmax.
+  final bool customStudyM;
+
   /// Whether this run computes Rn. By default a walkable run does not (P26:
   /// walkable radii are capped at 2 km, without Rn) and a vehicular one does,
   /// as every study always has. Continuing a run that was set up before P26
@@ -111,6 +117,7 @@ class StudyParams {
     this.regionName,
     bool? includeRn,
     this.excludeMotorways = false,
+    this.customStudyM = false,
   }) : includeRn = includeRn ?? graphVariant != 'pedestrian';
 
   String get studyId => studyBox != null
@@ -378,6 +385,7 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
       'lon': p.lon,
       'study_m': p.studyM,
       'include_private': p.includePrivate,
+      if (p.customStudyM && !p.isRegion) 'custom_study_m': true,
       if (p.excludeMotorways && !p.isPedestrian) 'exclude_motorways': true,
       'graph_variant': p.graphVariant,
       'exclude_shadow_footways': p.excludeShadowFootways,
@@ -403,6 +411,7 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
       if (done) ...const ['analysis_started', 'last_error', 'from_cloud'],
       // a re-run with the switch off must not keep the old setting
       if (!(p.excludeMotorways && !p.isPedestrian)) 'exclude_motorways',
+      if (!(p.customStudyM && !p.isRegion)) 'custom_study_m',
     ],
   );
 }
@@ -993,6 +1002,7 @@ class StudyRun extends ChangeNotifier {
         'lat': params.lat,
         'lon': params.lon,
         'study_m': params.studyM,
+        if (params.customStudyM && !params.isRegion) 'custom_study_m': true,
         'include_private': params.includePrivate,
         if (params.excludeMotorways && !params.isPedestrian) 'exclude_motorways': true,
         'graph_variant': params.graphVariant,
@@ -1017,6 +1027,7 @@ class StudyRun extends ChangeNotifier {
       remove: [
         'last_error',
         if (!(params.excludeMotorways && !params.isPedestrian)) 'exclude_motorways',
+        if (!(params.customStudyM && !params.isRegion)) 'custom_study_m',
       ],
     );
   }

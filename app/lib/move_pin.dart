@@ -34,6 +34,7 @@ class MovedStudyPlan {
   final String docs, oldDir, derivedFrom;
   final String newStudyId, newDir;
   final double newLat, newLon, studyM;
+  final bool customStudyM;
   final List<double> radii;
   final bool includePrivate;
 
@@ -64,6 +65,7 @@ class MovedStudyPlan {
     required this.newLat,
     required this.newLon,
     required this.studyM,
+    this.customStudyM = false,
     required this.radii,
     required this.includePrivate,
     this.excludeMotorways = false,
@@ -114,9 +116,10 @@ MovedStudyPlan planMovedStudy(String docs, String oldDir, double newLat, double 
       .toList();
   final includePrivate = meta['include_private'] == true;
   final graphVariant = (meta['graph_variant'] as String?) ?? 'vehicular';
+  final customStudyM = meta['custom_study_m'] == true && meta['study_box'] == null;
   // P26 + P32: a moved walkable pin study keeps the walkable rules — radii
-  // up to 2 km, no Rn, and an area of its largest radius. (Move pin is for
-  // pin studies; a region study has no pin to move.)
+  // up to 2 km, no Rn, and an area of its largest radius unless the analyst
+  // explicitly chose a larger custom study area on the pin screen.
   var dropped = const <String>[];
   String? areaLine;
   if (graphVariant == 'pedestrian' && meta['study_box'] == null) {
@@ -124,8 +127,10 @@ MovedStudyPlan planMovedStudy(String docs, String oldDir, double newLat, double 
         radii: radii,
         hasRn: (meta['include_rn'] as bool?) ?? true,
         graphVariant: graphVariant);
-    areaLine = walkableAreaLine(carriedStudyM, radii, 'currently covers');
-    studyM = walkableStudyArea(carriedStudyM, radii);
+    if (!customStudyM) {
+      areaLine = walkableAreaLine(carriedStudyM, radii, 'currently covers');
+      studyM = walkableStudyArea(carriedStudyM, radii);
+    }
     radii = capWalkableRadii(radii);
   }
   final excludeShadowFootways = (meta['exclude_shadow_footways'] as bool?) ?? true;
@@ -170,6 +175,7 @@ MovedStudyPlan planMovedStudy(String docs, String oldDir, double newLat, double 
     newLat: newLat,
     newLon: newLon,
     studyM: studyM,
+    customStudyM: customStudyM,
     radii: radii,
     includePrivate: includePrivate,
     excludeMotorways: graphVariant != 'pedestrian' && meta['exclude_motorways'] == true,
@@ -204,6 +210,7 @@ void applyMovedStudyPlan(MovedStudyPlan plan) {
     'lat': plan.newLat,
     'lon': plan.newLon,
     'study_m': plan.studyM,
+    if (plan.customStudyM) 'custom_study_m': true,
     'include_private': plan.includePrivate,
     if (plan.excludeMotorways) 'exclude_motorways': true,
     'graph_variant': plan.graphVariant,

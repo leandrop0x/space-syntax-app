@@ -1290,18 +1290,26 @@ class _ResultsScreenState extends State<ResultsScreen>
   Future<bool> _confirmWalkableCap(
     String graphVariant, {
     required bool sibling,
-  }) => confirmWalkableCap(
-    context,
-    radii: [
-      for (final r in res.radii)
-        if (r != 'n') double.parse(r),
-    ],
-    hasRn: res.radii.contains('n'),
-    graphVariant: graphVariant,
-    sibling: sibling,
-    // P32: the area this study covers now; a region study has none to carry
-    studyM: widget.studyM,
-  );
+  }) {
+    final id = widget.studyId ??
+        studyIdOf(
+            res.pinLat, res.pinLon, res.isPedestrian ? 'pedestrian' : 'vehicular');
+    final custom =
+        readStudyMeta('$appDocs/studies/$id')?['custom_study_m'] == true;
+    return confirmWalkableCap(
+      context,
+      radii: [
+        for (final r in res.radii)
+          if (r != 'n') double.parse(r),
+      ],
+      hasRn: res.radii.contains('n'),
+      graphVariant: graphVariant,
+      sibling: sibling,
+      // P32: the area this study covers now; a region study has none to carry
+      studyM: widget.studyM,
+      customStudyM: custom,
+    );
+  }
 
   /// The same Move pin flow studies_screen.dart's and pipeline_screen.dart's
   /// own `_movePin` implement, parametrised so it can run over the SIBLING's
@@ -1389,6 +1397,7 @@ class _ResultsScreenState extends State<ResultsScreen>
         builder: (_) => PinScreen(
           initialLat: newLat,
           initialLon: newLon,
+          initialStudyM: plan.customStudyM ? plan.studyM : null,
           initialRadii: plan.radii,
           initialIncludePrivate: plan.includePrivate,
           initialExcludeMotorways: plan.excludeMotorways,

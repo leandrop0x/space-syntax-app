@@ -27,6 +27,7 @@ const _maxUnpackedBytes = 2 * 1024 * 1024 * 1024;
 /// A shareable pin: everything needed to set up the same study elsewhere.
 class SharedPin {
   final double lat, lon;
+  final double? studyM;
   final List<double> radii;
   final bool includePrivate;
   final String graphVariant;
@@ -38,6 +39,7 @@ class SharedPin {
   const SharedPin({
     required this.lat,
     required this.lon,
+    this.studyM,
     required this.radii,
     required this.includePrivate,
     this.graphVariant = 'vehicular',
@@ -56,6 +58,7 @@ class SharedPin {
         'version': 2,
         'lat': lat,
         'lon': lon,
+        if (studyM != null) 'study_m': studyM,
         'radii': radii,
         'include_private': includePrivate,
         if (excludeMotorways) 'exclude_motorways': true,
@@ -73,9 +76,13 @@ class SharedPin {
       if (!lat.isFinite || !lon.isFinite || lat.abs() > 85 || lon.abs() > 180) {
         return null;
       }
+      final rawStudyM = (m['study_m'] as num?)?.toDouble();
       return SharedPin(
         lat: lat,
         lon: lon,
+        studyM: (rawStudyM != null && rawStudyM.isFinite && rawStudyM > 0)
+            ? rawStudyM
+            : null,
         radii: ((m['radii'] as List?) ?? [])
             .map((r) => (r as num).toDouble())
             .where((r) => r.isFinite && r > 0)

@@ -87,6 +87,8 @@ class _RegionStudyDialogState extends State<RegionStudyDialog> {
             segments: _segments!,
             radii: chosen.length,
             budget: _budget!,
+            includeRn: false,
+            rmaxM: rmax,
           )
         : null;
     final streetsLabel = _segments == null

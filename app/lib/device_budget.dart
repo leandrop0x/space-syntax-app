@@ -135,8 +135,28 @@ int estimatePeakBytes(int segments, int radii, int threads) {
 /// (~2.7 h wall on a 10-core M4, so roughly 8 h of iPhone). Cost grows
 /// steeply with network size (~n^2.3); extra radii are nearly free because
 /// the coverage mask shares routes between them (~radii^0.3).
-double estimateMinutes(int segments, int radii, int threads) {
+double estimateMinutes(
+  int segments,
+  int radii,
+  int threads, {
+  bool includeRn = true,
+  double? rmaxM,
+}) {
   const refSegs = 32871.0, refRadii = 6.0, refMinutes = 6.0;
+  if (!includeRn) {
+    // Without Rn, each origin's traversal stops at rmax (<= 2 km for walkable),
+    // so work per origin stays bounded by local street density rather than
+    // growing with the whole map: runtime scales ~linearly with segments and
+    // locally with rmax.
+    const localRefMinutes = 1.8;
+    final rFactor = rmaxM != null && rmaxM > 0
+        ? math.pow((rmaxM / 2000.0).clamp(0.2, 5.0), 1.4)
+        : 1.0;
+    return localRefMinutes *
+        math.pow(segments / refSegs, 1.05) *
+        rFactor *
+        math.pow(radii / 4.0, 0.25);
+  }
   return refMinutes *
       math.pow(segments / refSegs, 2.3) *
       math.pow(radii / refRadii, 0.3);
@@ -209,9 +229,17 @@ SizeEstimate assessStudy({
   required int segments,
   required int radii,
   required DeviceBudget budget,
+  bool includeRn = true,
+  double? rmaxM,
 }) {
   final peak = estimatePeakBytes(segments, radii, budget.processors);
-  final minutes = estimateMinutes(segments, radii, budget.processors);
+  final minutes = estimateMinutes(
+    segments,
+    radii,
+    budget.processors,
+    includeRn: includeRn,
+    rmaxM: rmaxM,
+  );
   // Unknown headroom (simulator, or the channel failed): fall back to a
   // conservative 1.2 GB, roughly a modern iPhone's foreground budget.
   final avail = budget.availableBytes > 0 ? budget.availableBytes : 1200000000;
@@ -266,8 +294,9 @@ SizeEstimate assessStudy({
           'it goes and you can resume, so you may still get there; each '
           'attempt takes roughly ${minutes.round()} minutes — a planning '
           'figure from the map\'s size, not a measurement, and it can be well '
-          'off for a network this shape. Fewer radii (dropping Rn helps '
-          'most) or a smaller largest radius would make it comfortable.',
+          'off for a network this shape. Fewer radii'
+          '${includeRn ? " (dropping Rn helps most)" : ""} '
+          'or a smaller study area or largest radius would make it comfortable.',
     );
   }
   if (ratio >= 0.55 || minutes >= 12) {

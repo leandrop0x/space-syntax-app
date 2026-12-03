@@ -60,6 +60,14 @@ Future<String> acquireExtract({
       onStatus?.call(
           'Using ${have.used} downloaded cells, fetching ${have.missing.length} more…');
       cells = await fetchMissingCells(docs, have, onStatus: onStatus);
+      if (cells.missing.isNotEmpty) {
+        throw Exception(
+          'Could not download ${cells.missing.length} map '
+          '${cells.missing.length == 1 ? 'cell' : 'cells'} outside the '
+          'downloaded region - check your internet connection or pick a '
+          'smaller study area.',
+        );
+      }
     } else {
       onStatus?.call('Using downloaded region cells (${have.used})…');
     }

@@ -9,6 +9,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../acquire.dart' show fetchRadiusFor;
 import '../device_budget.dart';
 import '../mercator.dart' as merc;
 import '../move_pin.dart';
@@ -89,14 +90,17 @@ Future<void> continueStudy(BuildContext context, StudyEntry e) async {
   // cares how the radii were grouped when it was saved (audit C1), so a
   // tighter device simply runs smaller passes.
   final budget = await DeviceBudget.read();
+  final rmax = radii.reduce(math.max);
   final segs = e.checkpoint?.usable == true && e.checkpoint!.segments > 0
       ? e.checkpoint!.segments
-      : estimateSegmentsForRadius(2.0 * radii.reduce(math.max));
-  final per = radiiPerPassFor(segs, radii.length + 1, budget);
+      : estimateSegmentsForRadius(fetchRadiusFor(rmax, e.studyM));
+  final per =
+      radiiPerPassFor(segs, radii.length + (e.includeRn ? 1 : 0), budget);
   final p = StudyParams(
     lat: e.lat,
     lon: e.lon,
     studyM: e.studyM,
+    customStudyM: e.customStudyM,
     radii: radii,
     includePrivate: e.includePrivate,
     excludeMotorways: e.excludeMotorways,
@@ -312,7 +316,11 @@ class _PipelineScreenState extends State<PipelineScreen> {
     final edges = (run.preview?.counts['edges'] as num?)?.toInt() ?? 0;
     if (edges == 0 || _budget == null) return null;
     final e = assessStudy(
-        segments: edges, radii: run.params.radii.length + 1, budget: _budget!);
+        segments: edges,
+        radii: run.params.radii.length + (run.params.includeRn ? 1 : 0),
+        budget: _budget!,
+        includeRn: run.params.includeRn,
+        rmaxM: run.params.rmax);
     return e.verdict == Verdict.ok ? null : e;
   }
 
@@ -453,6 +461,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
         builder: (_) => PinScreen(
               initialLat: newLat,
               initialLon: newLon,
+              initialStudyM: plan.customStudyM ? plan.studyM : null,
               initialRadii: plan.radii,
               initialIncludePrivate: plan.includePrivate,
               initialExcludeMotorways: plan.excludeMotorways,

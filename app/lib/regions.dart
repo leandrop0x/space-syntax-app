@@ -15,6 +15,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'extracts.dart' show fetchStaticCell;
 import 'overpass.dart' show RawTile, fetchTileRaw, RawSquares, fetchSquaresRaw;
 import 'json_scan.dart';
 import 'study_names.dart' show suggestRegionName;
@@ -375,14 +376,20 @@ Future<RegionCells> fetchMissingCells(
   final nodes = Map<int, Map<String, dynamic>>.from(have.nodes);
   final ways = Map<int, Map<String, dynamic>>.from(have.ways);
   final relations = Map<int, Map<String, dynamic>>.from(have.relations);
+  final stillMissing = <List<int>>[];
+  final tryPrebuilt = identical(fetchTile, fetchTileRaw);
   var timestamp = have.timestamp;
   for (var i = 0; i < have.missing.length; i++) {
     final la = have.missing[i][0], lo = have.missing[i][1];
     onStatus?.call('Using ${have.used} downloaded cells, fetching the rest '
         '(${i + 1}/${have.missing.length})…');
     final s = la * cellStep, w = lo * cellStep;
-    final tile = await fetchTile(s, w, s + cellStep, w + cellStep);
-    if (tile == null) continue; // absent, like an OSM gap; not fatal
+    final tile = (tryPrebuilt ? await fetchStaticCell(la, lo) : null) ??
+        await fetchTile(s, w, s + cellStep, w + cellStep);
+    if (tile == null) {
+      stillMissing.add([la, lo]);
+      continue;
+    }
     for (final n in tile.nodes) {
       nodes[(n['id'] as num).toInt()] = n;
     }
@@ -416,7 +423,7 @@ Future<RegionCells> fetchMissingCells(
       }
     }
   }
-  return RegionCells(nodes, ways, const [], have.used, timestamp,
+  return RegionCells(nodes, ways, stillMissing, have.used, timestamp,
       relations: relations);
 }
 

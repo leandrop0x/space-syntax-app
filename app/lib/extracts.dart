@@ -7,8 +7,55 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'overpass.dart' show RawTile;
+
 const _repo = 'https://github.com/leandrop0x/ss-extracts/releases/download';
 const _step = 0.05;
+
+/// Fetch a single 0.05-degree pre-built cell when available on GitHub Releases,
+/// so a study that spills slightly outside a downloaded Map Region can fill
+/// missing cells in seconds before falling back to Overpass.
+Future<RawTile?> fetchStaticCell(int la, int lo) async {
+  final latHundredths = (la * _step * 100).round();
+  final lonHundredths = (lo * _step * 100).round();
+  final name = 'c${latHundredths}_$lonHundredths';
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+  try {
+    final req =
+        await client.getUrl(Uri.parse('${_baseFor(latHundredths)}/$name.json.gz'));
+    final resp = await req.close().timeout(const Duration(seconds: 25));
+    if (resp.statusCode != 200) {
+      await resp.drain<void>();
+      return null;
+    }
+    final bytes = <int>[];
+    await for (final c in resp.timeout(const Duration(seconds: 25))) {
+      bytes.addAll(c);
+      if (bytes.length > 64 * 1024 * 1024) return null;
+    }
+    final v =
+        jsonDecode(utf8.decode(gzip.decode(bytes))) as Map<String, dynamic>;
+    final nodes = ((v['nodes'] as List?) ?? const [])
+        .map((n) => n as Map<String, dynamic>)
+        .toList();
+    final ways = ((v['ways'] as List?) ?? const [])
+        .map((w) => w as Map<String, dynamic>)
+        .toList();
+    final relations = ((v['relations'] as List?) ?? const [])
+        .map((r) => r as Map<String, dynamic>)
+        .toList();
+    return RawTile(
+      nodes,
+      ways,
+      relations,
+      (v['timestamp'] ?? 'unknown').toString(),
+    );
+  } catch (_) {
+    return null;
+  } finally {
+    client.close();
+  }
+}
 
 /// Which release holds a given cell.
 ///

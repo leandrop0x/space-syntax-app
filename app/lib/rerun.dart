@@ -79,13 +79,18 @@ List<double> _radiiFromMeta(Map<String, dynamic> meta) =>
 String radiusLabelOf(double r) => r.isInfinite ? 'n' : r.toInt().toString();
 
 Future<(int, int)> _planFor(List<double> radii,
-    {String? docs, StudyBox? box, bool pedestrian = false, bool includeRn = true}) async {
+    {String? docs,
+    StudyBox? box,
+    bool pedestrian = false,
+    bool includeRn = true,
+    double? studyM}) async {
   final budget = await DeviceBudget.read();
   // a region study is the whole region, not a 2xRmax circle (P26): count it
   // from its cells, off the UI thread
+  final rmax = radii.reduce(math.max);
   final segs = box != null && docs != null
       ? await regionSegmentsBg(docs, box, pedestrian: pedestrian)
-      : estimateSegmentsForRadius(2.0 * radii.reduce(math.max));
+      : estimateSegmentsForRadius(fetchRadiusFor(rmax, studyM ?? rmax));
   final per = radiiPerPassFor(segs, radii.length + (includeRn ? 1 : 0), budget);
   return (per, workerCapFor(segs, per, budget));
 }
@@ -115,11 +120,13 @@ StudyParams _paramsFromMeta(
   required int threads,
   bool? includeRn,
   double? studyM,
+  bool? customStudyM,
 }) =>
     StudyParams(
       lat: (meta['lat'] as num).toDouble(),
       lon: (meta['lon'] as num).toDouble(),
       studyM: studyM ?? (meta['study_m'] as num?)?.toDouble() ?? 2000.0,
+      customStudyM: customStudyM ?? (meta['custom_study_m'] == true),
       radii: radii,
       includePrivate: meta['include_private'] == true,
       // P33: a vehicular re-run keeps the switch; a walkable one has none
@@ -214,19 +221,25 @@ Future<StudyResults> recomputeAll(
       walkable ? _walkableRadiiOrRefuse(_radiiFromMeta(meta)) : _radiiFromMeta(meta);
   final gates = _gatesFromMeta(meta);
   final box = studyBoxFromJson(meta['study_box']);
-  final (per, threads) =
-      await _planFor(radii,
-          docs: docs, box: box, pedestrian: walkable, includeRn: !walkable);
-  // P32: a walkable pin study's area is its largest radius (a region
-  // study's is its box, and stays)
+  final customArea = meta['custom_study_m'] == true && box == null;
+  // P32: a walkable pin study's area is its largest radius unless the analyst
+  // explicitly picked a larger custom study area on the pin screen
+  final targetStudyM = walkable && box == null && !customArea
+      ? walkableStudyArea(_studyMFromMeta(meta), radii)
+      : _studyMFromMeta(meta);
+  final (per, threads) = await _planFor(radii,
+      docs: docs,
+      box: box,
+      pedestrian: walkable,
+      includeRn: !walkable,
+      studyM: targetStudyM);
   final p = _paramsFromMeta(meta, docs,
       radii: radii,
       graphVariant: graphVariant,
       per: per,
       threads: threads,
-      studyM: walkable && box == null
-          ? walkableStudyArea(_studyMFromMeta(meta), radii)
-          : null);
+      studyM: targetStudyM,
+      customStudyM: customArea);
   final extractPath = await acquireStudyExtract(p);
   final out = await runFullPipeline(p, extractPath, gates, onProgress: onProgress);
   final header = jsonDecode(out) as Map<String, dynamic>;
@@ -264,7 +277,10 @@ Future<StudyResults> runAsVariant(
   final oldName = (meta['name'] as String?)?.trim();
   final suffix = walkable ? ' (walkable)' : ' (vehicular)';
   final newName = (oldName == null || oldName.isEmpty) ? '' : '$oldName$suffix';
-  final (per, threads) = await _planFor(radii, includeRn: !walkable);
+  final targetStudyM =
+      walkable ? walkableStudyArea(_studyMFromMeta(meta), radii) : _studyMFromMeta(meta);
+  final (per, threads) =
+      await _planFor(radii, includeRn: !walkable, studyM: targetStudyM);
   // P32: the walkable copy is sized to the walkable scale, not to the
   // vehicular study's area; a vehicular copy keeps what it has
   final p = _paramsFromMeta(meta, docs,
@@ -272,7 +288,8 @@ Future<StudyResults> runAsVariant(
       graphVariant: graphVariant,
       per: per,
       threads: threads,
-      studyM: walkable ? walkableStudyArea(_studyMFromMeta(meta), radii) : null);
+      studyM: targetStudyM,
+      customStudyM: !walkable && meta['custom_study_m'] == true);
   final extractPath = await acquireStudyExtract(p);
   final out = await runFullPipeline(p, extractPath, gates, onProgress: onProgress);
   final header = jsonDecode(out) as Map<String, dynamic>;
@@ -359,7 +376,11 @@ Future<StudyResults> addRadii(
   final studyM = (meta['study_m'] as num?)?.toDouble() ?? 2000.0;
   final gates = _gatesFromMeta(meta);
   final (per, threads) = await _planFor(add,
-      docs: docs, box: box, pedestrian: graphVariant == 'pedestrian', includeRn: false);
+      docs: docs,
+      box: box,
+      pedestrian: graphVariant == 'pedestrian',
+      includeRn: false,
+      studyM: studyM);
   final pAdd = _paramsFromMeta(meta, docs,
       radii: add, graphVariant: graphVariant, per: per, threads: threads,
       includeRn: false);

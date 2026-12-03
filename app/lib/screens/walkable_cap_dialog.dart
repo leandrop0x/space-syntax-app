@@ -24,6 +24,7 @@ Future<bool> confirmWalkableCap(
   required String graphVariant,
   required bool sibling,
   double? studyM,
+  bool customStudyM = false,
 }) async {
   final drops = walkableCapDrops(
     radii: radii,
@@ -31,15 +32,16 @@ Future<bool> confirmWalkableCap(
     graphVariant: graphVariant,
   );
   // P32: a walkable pin study covers its largest radius, not the area it was
-  // carried from; [studyM] is that area (null for a region study, whose area
-  // is its box)
-  final areaLine = graphVariant == 'pedestrian' && studyM != null
-      ? walkableAreaLine(
-          studyM,
-          radii,
-          sibling ? 'the vehicular study covers' : 'currently covers',
-        )
-      : null;
+  // carried from, unless this study's own custom study area was explicitly
+  // chosen on the pin screen (in which case Recompute preserves it).
+  final areaLine =
+      graphVariant == 'pedestrian' && studyM != null && (sibling || !customStudyM)
+          ? walkableAreaLine(
+              studyM,
+              radii,
+              sibling ? 'the vehicular study covers' : 'currently covers',
+            )
+          : null;
   if (drops.isEmpty && areaLine == null) return true;
   final keeps = [
     for (final r in radii)

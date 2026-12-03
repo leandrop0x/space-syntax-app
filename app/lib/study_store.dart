@@ -303,6 +303,7 @@ class StudyEntry {
   bool get isPedestrian => graphVariant == 'pedestrian';
   bool get excludeShadowFootways => (meta['exclude_shadow_footways'] as bool?) ?? true;
   double get studyM => (meta['study_m'] as num?)?.toDouble() ?? 2000.0;
+  bool get customStudyM => meta['custom_study_m'] == true;
 
   /// P26: a region study's box; null for every pin study.
   StudyBox? get studyBox => studyBoxFromJson(meta['study_box']);

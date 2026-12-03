@@ -78,6 +78,7 @@ String? _idOfCloudKey(String key) {
 class CloudStudy {
   final String id;
   final double lat, lon, studyM;
+  final bool customStudyM;
   final List<double> radii;
   final bool includePrivate;
 
@@ -100,6 +101,7 @@ class CloudStudy {
     required this.lat,
     required this.lon,
     required this.studyM,
+    this.customStudyM = false,
     required this.radii,
     required this.includePrivate,
     this.excludeMotorways = false,
@@ -116,6 +118,7 @@ class CloudStudy {
         'lat': lat,
         'lon': lon,
         'study_m': studyM,
+        if (customStudyM) 'custom_study_m': true,
         'radii': radii,
         'include_private': includePrivate,
         if (excludeMotorways) 'exclude_motorways': true,
@@ -135,6 +138,7 @@ class CloudStudy {
         lat: (m['lat'] as num).toDouble(),
         lon: (m['lon'] as num).toDouble(),
         studyM: (m['study_m'] as num?)?.toDouble() ?? 2000,
+        customStudyM: m['custom_study_m'] == true,
         radii: ((m['radii'] as List?) ?? const [])
             .map((r) => (r as num).toDouble())
             .toList(),
@@ -284,6 +288,7 @@ CloudStudy? localStudy(String docs, String id) {
       lat: (m['lat'] as num).toDouble(),
       lon: (m['lon'] as num).toDouble(),
       studyM: (m['study_m'] as num?)?.toDouble() ?? 2000,
+      customStudyM: m['custom_study_m'] == true,
       radii: ((m['radii'] as List?) ?? const [])
           .map((r) => (r as num).toDouble())
           .toList(),
@@ -381,6 +386,7 @@ Future<int> syncStudies(String docs) async {
       'lat': theirs.lat,
       'lon': theirs.lon,
       'study_m': theirs.studyM,
+      if (theirs.customStudyM) 'custom_study_m': true,
       'include_private': theirs.includePrivate,
       'exclude_motorways': theirs.excludeMotorways,
       'graph_variant': theirs.graphVariant,
@@ -396,6 +402,7 @@ Future<int> syncStudies(String docs) async {
       'updated': theirs.updated.toIso8601String(),
       if (networkChanged) 'engine_build': 0,
     });
+    if (!theirs.customStudyM) meta.remove('custom_study_m');
     // `saved` means "when this was computed". A study that arrived here has not
     // been computed on this device, so it only gets one if it had none.
     meta.putIfAbsent('saved', () => theirs.updated.toIso8601String());

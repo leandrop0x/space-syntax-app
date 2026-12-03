@@ -53,6 +53,7 @@ const _dim = Color(0xFF8B95A3);
 class PinScreen extends StatefulWidget {
   /// Optional starting values, e.g. from a pin shared by another device.
   final double? initialLat, initialLon;
+  final double? initialStudyM;
   final List<double>? initialRadii;
   final bool? initialIncludePrivate;
 
@@ -73,10 +74,16 @@ class PinScreen extends StatefulWidget {
   /// (results_screen.dart) offers the same set for a finished study.
   static const allRadii = [400.0, 800.0, 1200.0, 1500.0, 2000.0, 2500.0, 3000.0, 4000.0, 5000.0, 10000.0];
 
+  /// Optional larger study-area radii (metres around the pin), decoupled from
+  /// the analysis radii so e.g. a 5 km or 10 km walkable circle can be
+  /// analysed using only fast local pedestrian ranges.
+  static const studyAreaRadii = [1000.0, 2000.0, 3000.0, 5000.0, 10000.0];
+
   const PinScreen({
     super.key,
     this.initialLat,
     this.initialLon,
+    this.initialStudyM,
     this.initialRadii,
     this.initialIncludePrivate,
     this.initialExcludeMotorways,
@@ -136,6 +143,9 @@ class _PinScreenState extends State<PinScreen> {
     // adopt a shared pin, if we were opened with one
     if (widget.initialLat != null) latCtl.text = widget.initialLat!.toStringAsFixed(4);
     if (widget.initialLon != null) lonCtl.text = widget.initialLon!.toStringAsFixed(4);
+    if (widget.initialStudyM != null && widget.initialStudyM! > 0) {
+      customStudyM = widget.initialStudyM;
+    }
     if (widget.initialRadii != null && widget.initialRadii!.isNotEmpty) {
       radiiSel
         ..clear()
@@ -262,9 +272,13 @@ class _PinScreenState extends State<PinScreen> {
       .where((r) => radiiSel.contains(r) && (!isPedestrian || r <= walkableMaxRadiusM))
       .toList();
   double get rmax => radii.isEmpty ? 0 : radii.reduce((a, b) => a > b ? a : b);
-  // Derived per practice rule: map = 2 x Rmax; results valid within Rmax.
-  double get studyM => rmax;
-  double get fetchR => 2.0 * rmax;
+  double? customStudyM;
+  double? get _effectiveCustomStudyM =>
+      customStudyM != null && customStudyM! > rmax ? customStudyM : null;
+  // Practice rule (spec S1): by default studyM = Rmax and map = 2 x Rmax;
+  // when a larger study area is explicitly chosen, map = max(2 x Rmax, studyM + Rmax).
+  double get studyM => _effectiveCustomStudyM ?? rmax;
+  double get fetchR => radii.isEmpty ? 0 : fetchRadiusFor(rmax, studyM);
   bool includePrivate = true;
 
   /// P33: off by default; vehicular only
@@ -298,6 +312,8 @@ class _PinScreenState extends State<PinScreen> {
       budget: _budget ??
           const DeviceBudget(
               availableBytes: 0, physicalBytes: 0, processors: 4, lowPower: false),
+      includeRn: !isPedestrian,
+      rmaxM: rmax,
     );
   }
 
@@ -353,7 +369,8 @@ class _PinScreenState extends State<PinScreen> {
     if (e == null || e.status != StudyStatus.interrupted) return true;
     final c = e.checkpoint;
     if (c == null || !c.usable) return true; // nothing worth keeping
-    final same = e.includePrivate == includePrivate &&
+    final same = e.studyM == studyM &&
+        e.includePrivate == includePrivate &&
         (e.excludeMotorways == (excludeMotorways && !isPedestrian)) &&
         e.radii.length == radii.length &&
         List.generate(radii.length, (i) => e.radii[i] == radii[i]).every((b) => b);
@@ -363,6 +380,8 @@ class _PinScreenState extends State<PinScreen> {
       return false;
     }
     final changes = <String>[
+      if (e.studyM != studyM)
+        'study area ${areaWords(e.studyM)} -> ${areaWords(studyM)}',
       if (!(e.radii.length == radii.length &&
           List.generate(radii.length, (i) => e.radii[i] == radii[i]).every((b) => b)))
         'radii ${_radiiWords(e.radii)} -> ${_radiiWords(radii)}',
@@ -498,6 +517,7 @@ class _PinScreenState extends State<PinScreen> {
           lat: lat,
           lon: lon,
           studyM: studyM,
+          customStudyM: _effectiveCustomStudyM != null,
           radii: radii,
           includePrivate: includePrivate,
           excludeMotorways: excludeMotorways && !isPedestrian,
@@ -936,6 +956,8 @@ class _PinScreenState extends State<PinScreen> {
               'lets a walkable analysis cover a whole region.',
               style: TextStyle(fontSize: 11.5, color: _dim, height: 1.3)),
         ],
+        const SizedBox(height: 14),
+        ..._studyAreaControls(),
         const SizedBox(height: 12),
         Container(
           decoration: BoxDecoration(
@@ -984,13 +1006,51 @@ class _PinScreenState extends State<PinScreen> {
             spacing: 6,
             runSpacing: 6,
             children: [
-              _metaPill('Map: ${(fetchR / 1000).toStringAsFixed(0)} km'),
-              _metaPill('Valid: ≤ ${(studyM / 1000).toStringAsFixed(1)} km'),
+              _metaPill('Map: ${areaWords(fetchR)}'),
+              _metaPill('Valid: ≤ ${areaWords(studyM)} (${areaWords(studyM * 2)} across)'),
               if (!isPedestrian) _metaPill('Includes Rn'),
             ],
           ),
         const SizedBox(height: 8),
       ];
+
+  List<Widget> _studyAreaControls() {
+    final opts = <double>{
+      ...PinScreen.studyAreaRadii,
+      ?customStudyM,
+    }.where((s) => s > rmax).toList()
+      ..sort();
+    return [
+      const Text('Study area (radius around pin)',
+          style: TextStyle(fontSize: 13, color: _dim)),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        _chip(
+          radii.isEmpty ? 'Auto' : 'Auto (${areaWords(rmax)})',
+          _effectiveCustomStudyM == null,
+          () => setState(() => customStudyM = null),
+          key: const ValueKey('study-area-auto'),
+        ),
+        for (final s in opts)
+          _chip(
+            areaWords(s),
+            _effectiveCustomStudyM == s,
+            () => setState(() =>
+                customStudyM = _effectiveCustomStudyM == s ? null : s),
+            key: ValueKey('study-area-${s.round()}'),
+          ),
+      ]),
+      if (_effectiveCustomStudyM != null) ...[
+        const SizedBox(height: 6),
+        Text(
+          key: const ValueKey('custom-study-area-note'),
+          'Covers ${areaWords(studyM)} around the pin (${areaWords(studyM * 2)} across) '
+          'using only the ranges above · fetches ${areaWords(fetchR)} radius with edge buffer.',
+          style: const TextStyle(fontSize: 11.5, color: _dim, height: 1.3),
+        ),
+      ],
+    ];
+  }
 
   Widget _segmentTab(String label, bool sel, VoidCallback onTap) => InkWell(
         onTap: onTap,
@@ -1241,7 +1301,9 @@ class _PinScreenState extends State<PinScreen> {
         ],
       );
 
-  Widget _chip(String label, bool sel, VoidCallback onTap) => GestureDetector(
+  Widget _chip(String label, bool sel, VoidCallback onTap, {Key? key}) =>
+      GestureDetector(
+        key: key,
         onTap: onTap,
         child: Container(
           height: 44,
