@@ -9,7 +9,7 @@
 # Architect's watch on the walkable coder, any step: exits with ONE verdict line when the coder's turn ends
 # (with or without new engine commits), on a rule breach, on a stall, or at the deadline. Never prints secrets.
 import json, os, re, subprocess, sys, time
-REPO = os.path.expanduser('~/SpaceSyntaxApp/space-syntax-app')
+REPO = os.path.expanduser('~/SpaceSyntaxApp/space-syntax-app-v2')
 WT   = os.path.expanduser(os.environ.get('WORKTREE', '~/dev/ssa-walkable'))   # the watched coder's worktree
 BR   = os.environ.get('BRANCH', 'walkable')                                        # and its branch
 PROJ = os.path.expanduser(os.environ.get('PROJ_DIR', '~/.claude/projects/-Volumes-LRP-48GB-M4Pro-Dock-Dropbox-SoftwareDevelopment-Space-Syntax-App'))   # the coder's transcripts; the Dropbox moved to the external drive on 30 Sep, so newer sessions live under -Volumes-LRP-48GB-M4Pro-Dock-Dropbox-SoftwareDevelopment-Space-Syntax-App

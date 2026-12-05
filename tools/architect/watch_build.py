@@ -7,7 +7,7 @@
 #   architect have seen the exact artefact - notarization, stapling, an App Store upload, a public release, an
 #   Android build - plus any touch of analyze.rs or a version that is not 1.0.0+40.
 import json, os, re, subprocess, sys, time
-REPO = os.path.expanduser('~/SpaceSyntaxApp/space-syntax-app')
+REPO = os.path.expanduser('~/SpaceSyntaxApp/space-syntax-app-v2')
 PROJ = os.path.expanduser('~/.claude/projects/-Volumes-LRP-48GB-M4Pro-Dock-Dropbox-SoftwareDevelopment-Space-Syntax-App')
 T = os.path.join(PROJ, sys.argv[1])
 HOURS = float(sys.argv[3]) if len(sys.argv) > 3 else 4.0

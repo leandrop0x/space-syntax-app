@@ -10,7 +10,7 @@
 # PASS = results CSV, GeoJSON, DXF and summary byte-identical AND the SORTED cleaning logs identical (row order is
 # nondeterministic even between two runs of main's own binary — HashMap iteration — so compare sorted).
 T=${1:-$HOME/dev/ssa-walkable}; D=$HOME/dev/ssa-walkable-data; O=$(mktemp -d)
-MAIN=${REF:-$(ls $HOME/SpaceSyntaxApp/space-syntax-app/core/target/{aarch64-apple-darwin/,}release/ss-cli 2>/dev/null | head -1)}
+MAIN=${REF:-$(ls $HOME/SpaceSyntaxApp/space-syntax-app-v2/core/target/{aarch64-apple-darwin/,}release/ss-cli 2>/dev/null | head -1)}
 echo "reference ss-cli: $MAIN ($(stat -f '%Sm' "$MAIN"))"
 ( cd $T/core && ~/.cargo/bin/cargo build --release -p ss-cli 2>&1 | tail -1 ); BR=$T/core/target/release/ss-cli
 for c in "singapore 1.30504 103.8318" "barcelona 41.3825 2.1769"; do
