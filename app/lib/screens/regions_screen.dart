@@ -388,12 +388,15 @@ class _RegionsScreenState extends State<RegionsScreen> {
     }
     final box = (south: r.south, west: r.west, north: r.north, east: r.east);
     final existing = readStudy('$_docs/studies/${regionStudyIdFor(box)}');
+    var splitCurves = existing?.splitCurvedRoads ?? false;
     final radii = await showDialog<List<double>>(
       context: context,
       builder: (_) => RegionStudyDialog(
         region: r,
         docs: _docs,
         alreadyStudied: existing != null,
+        initialSplitCurvedRoads: splitCurves,
+        onSplitCurvedRoadsChanged: (v) => splitCurves = v,
       ),
     );
     if (radii == null || radii.isEmpty || !mounted) return;
@@ -410,6 +413,7 @@ class _RegionsScreenState extends State<RegionsScreen> {
       includePrivate: false,
       docs: _docs,
       graphVariant: 'pedestrian',
+      splitCurvedRoads: splitCurves,
       name: existing?.name ?? r.name,
       radiiPerPass: per,
       maxThreads: workerCapFor(segs, per, budget),

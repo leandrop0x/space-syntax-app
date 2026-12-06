@@ -85,6 +85,7 @@ class CloudStudy {
   /// P33: the vehicular motorway switch; false (and absent) for every study
   /// that never had it
   final bool excludeMotorways;
+  final bool splitCurvedRoads;
   final String graphVariant;
   final bool excludeShadowFootways;
   final String? name;
@@ -105,6 +106,7 @@ class CloudStudy {
     required this.radii,
     required this.includePrivate,
     this.excludeMotorways = false,
+    this.splitCurvedRoads = false,
     this.graphVariant = 'vehicular',
     this.excludeShadowFootways = true,
     required this.name,
@@ -122,6 +124,7 @@ class CloudStudy {
         'radii': radii,
         'include_private': includePrivate,
         if (excludeMotorways) 'exclude_motorways': true,
+        if (splitCurvedRoads) 'split_curved_roads': true,
         'graph_variant': graphVariant,
         'exclude_shadow_footways': excludeShadowFootways,
         if (name != null && name!.isNotEmpty) 'name': name,
@@ -144,6 +147,7 @@ class CloudStudy {
             .toList(),
         includePrivate: m['include_private'] == true,
         excludeMotorways: m['exclude_motorways'] == true,
+        splitCurvedRoads: m['split_curved_roads'] == true,
         graphVariant: (m['graph_variant'] as String?) ?? 'vehicular',
         excludeShadowFootways: (m['exclude_shadow_footways'] as bool?) ?? true,
         name: m['name'] as String?,
@@ -294,6 +298,7 @@ CloudStudy? localStudy(String docs, String id) {
           .toList(),
       includePrivate: m['include_private'] == true,
       excludeMotorways: m['exclude_motorways'] == true,
+      splitCurvedRoads: m['split_curved_roads'] == true,
       graphVariant: (m['graph_variant'] as String?) ?? 'vehicular',
       excludeShadowFootways: (m['exclude_shadow_footways'] as bool?) ?? true,
       name: m['name'] as String?,
@@ -378,6 +383,7 @@ Future<int> syncStudies(String docs) async {
         (((meta['study_m'] as num?)?.toDouble() ?? 2000) != theirs.studyM ||
             (meta['include_private'] == true) != theirs.includePrivate ||
             (meta['exclude_motorways'] == true) != theirs.excludeMotorways ||
+            (meta['split_curved_roads'] == true) != theirs.splitCurvedRoads ||
             ((meta['graph_variant'] as String?) ?? 'vehicular') != theirs.graphVariant ||
             ((meta['exclude_shadow_footways'] as bool?) ?? true) !=
                 theirs.excludeShadowFootways ||
@@ -389,6 +395,7 @@ Future<int> syncStudies(String docs) async {
       if (theirs.customStudyM) 'custom_study_m': true,
       'include_private': theirs.includePrivate,
       'exclude_motorways': theirs.excludeMotorways,
+      if (theirs.splitCurvedRoads) 'split_curved_roads': true,
       'graph_variant': theirs.graphVariant,
       'exclude_shadow_footways': theirs.excludeShadowFootways,
       'radii': theirs.radii,
@@ -403,6 +410,7 @@ Future<int> syncStudies(String docs) async {
       if (networkChanged) 'engine_build': 0,
     });
     if (!theirs.customStudyM) meta.remove('custom_study_m');
+    if (!theirs.splitCurvedRoads) meta.remove('split_curved_roads');
     // `saved` means "when this was computed". A study that arrived here has not
     // been computed on this device, so it only gets one if it had none.
     meta.putIfAbsent('saved', () => theirs.updated.toIso8601String());

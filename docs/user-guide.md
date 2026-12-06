@@ -88,6 +88,19 @@ in the Alabang area roughly a quarter of the network is tagged private. Off
 gives you the public network; on gives you the network as if all gates were
 open. Running both and comparing is a legitimate study in itself.
 
+**Split curved roads at their bends (depthmapX style)** is **off by default**.
+When it is off, a winding street or crescent between two junctions stays one
+continuous street segment — bends along it do not add turn depth on their own,
+matching every study computed up to build 46. When you turn it on, the app
+smooths minor GPS jitter (3 m on vehicular networks, 1.5 m on walkable
+networks) and splits remaining bends into separate straight segments, counting
+each bend as a turn the way UCL's `depthmapX` does when converting road
+centre-lines to a segment map. Because curves add depth when split, NAIN values
+are noticeably lower with this switch on than off — compare like with like. The
+choice travels with the pin, shows on the study card and cleanup report, and is
+printed in every exported bundle, sheet and PDF atlas. *(Studies computed in
+builds 47–50 had curve splitting on.)*
+
 **Before it downloads anything**, the app sizes the study against this device.
 It asks iOS how much memory it may actually use, estimates what your segment
 count and radii will need, and tells you plainly if the study is tight or too

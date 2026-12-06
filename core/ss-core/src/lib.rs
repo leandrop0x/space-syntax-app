@@ -797,7 +797,7 @@ mod tests {
             ways,
             relations: vec![],
         };
-        let cfg = StudyConfig {
+        let cfg_off = StudyConfig {
             pin_lat: lat0,
             pin_lon: lon0,
             study_radius_m: 500.0,
@@ -808,7 +808,19 @@ mod tests {
             edits: vec![],
             params: Params::default(),
         };
-        let res = run_study(&ex, &cfg);
+        // Default (off): curved street stays a continuous unsplit polyline
+        let res_off = run_study(&ex, &cfg_off);
+        assert_eq!(res_off.segs.len(), 1, "default keeps continuous polyline between junctions");
+        assert!(res_off.segs[0].poly.len() > 2, "unsplit polyline retains arc vertices");
+
+        // Turned on (3.0 m vehicular): simplifies jitter and splits real bends
+        let mut params_on = Params::default();
+        params_on.simplify_tolerance_m = Params::SPLIT_CURVES_VEHICULAR_M;
+        let cfg_on = StudyConfig {
+            params: params_on,
+            ..cfg_off
+        };
+        let res = run_study(&ex, &cfg_on);
         assert!(res.segs.iter().all(|s| s.poly.len() == 2), "every segment is straight");
         assert!(res.segs.len() >= 3, "curve splits into straight segments: {}", res.segs.len());
         let rn = res.analysis.per_radius.last().unwrap();

@@ -28,6 +28,7 @@ import 'atlas_pdf.dart'
         atlasLegendRows,
         atlasLegendTitle,
         atlasMapNoteFor,
+        atlasCurveSplitNote,
         atlasMotorwayNote,
         atlasNainNote,
         atlasMapTitle,
@@ -64,6 +65,8 @@ class SheetSpec {
 
   /// P33: the study left motorways, expressways and tollways out
   final bool motorwaysOut;
+  final bool splitCurvedRoads;
+  final bool isPedestrian;
   final double satOpacity;
   final String date; // yyyy-mm-dd
   final String? osmDate; // the OpenStreetMap snapshot, when known
@@ -78,6 +81,8 @@ class SheetSpec {
     this.regionBandM,
     this.nainFormula = '(NC+2)^1.2/TD',
     this.motorwaysOut = false,
+    this.splitCurvedRoads = false,
+    this.isPedestrian = false,
     required this.satOpacity,
     required this.date,
     this.osmDate,
@@ -99,6 +104,7 @@ class SheetSpec {
         '${atlasMapNoteFor(regionBandM: regionBandM)}'
         '${atlasNainNote(frame.measure, nainFormula: nainFormula)}'
         '${atlasMotorwayNote(motorwaysOut)}'
+        '${atlasCurveSplitNote(splitCurvedRoads, isPedestrian: isPedestrian)}'
         '${atlasAttribution(date)}$osm';
   }
 

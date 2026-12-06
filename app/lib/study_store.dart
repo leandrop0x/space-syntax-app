@@ -51,6 +51,19 @@ const motorwayStudyNote = 'Motorways, expressways and tollways left out '
     '(highway motorway and motorway_link, or tagged motorroad, expressway or toll). '
     'Plain trunk roads are kept.';
 
+/// Per-study curve-splitting switch (owner ruling, 6 Dec 2026): off by default
+/// (continuous polylines between junctions, matching build 46); when on,
+/// simplifies sub-tolerance jitter (3 m vehicular, 1.5 m walkable) and splits
+/// curved roads at remaining bends into straight segments (depthmapX style).
+const splitCurvedRoadsWords = 'Split curved roads at their bends (depthmapX style)';
+const splitCurvedRoadsSubtext =
+    'Curves become several straight segments, as depthmapX counts them. '
+    'Results differ from studies made without it.';
+
+double simplifyToleranceFor(String graphVariant,
+        {required bool splitCurvedRoads}) =>
+    !splitCurvedRoads ? -1.0 : (graphVariant == 'pedestrian' ? 1.5 : 3.0);
+
 /// P32: a walkable pin study's area is its largest radius after the 2 km
 /// cap — the pin screen's own rule for a fresh study (map = 2 x Rmax, values
 /// valid within Rmax), applied wherever settings are carried from another
@@ -296,6 +309,9 @@ class StudyEntry {
   /// P33: motorways, expressways and tollways were left out of this
   /// (vehicular) study. Absent means they were in, as ever.
   bool get excludeMotorways => meta['exclude_motorways'] == true;
+
+  /// Curve splitting at bends (depthmapX style). Absent means off.
+  bool get splitCurvedRoads => meta['split_curved_roads'] == true;
 
   /// Step 3: absent means vehicular — every study saved before this field
   /// existed reads the same as it always ran.

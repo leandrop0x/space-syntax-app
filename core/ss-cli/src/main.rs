@@ -261,6 +261,10 @@ fn main() {
             if let Some(v) = arg(&args, "roundabout-max") {
                 cfg.params.roundabout_max_d_m = v.parse().unwrap();
             }
+            if args.contains_key("split-curves") {
+                cfg.params.simplify_tolerance_m =
+                    ss_core::model::Params::split_curves_tolerance_m(variant);
+            }
             if let Some(v) = arg(&args, "simplify-m") {
                 cfg.params.simplify_tolerance_m = v.parse().unwrap();
             }

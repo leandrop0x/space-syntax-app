@@ -44,6 +44,12 @@ class StudyParams {
   /// Off by default; a walkable study already leaves them out and ignores it.
   final bool excludeMotorways;
 
+  /// Per-study curve splitting (6 Dec 2026): off by default (`simplify_tolerance_m`
+  /// = -1.0, continuous polylines between junctions); when on, uses 3.0 m
+  /// (vehicular) / 1.5 m (walkable) and splits curves at bends into straight
+  /// depthmapX-style segments.
+  final bool splitCurvedRoads;
+
   /// 'vehicular' (default, today's network) or 'pedestrian' (the walkable
   /// network — squares, footways, paths, twinned carriageways kept). Stored
   /// as the engine's own string, not an enum, so every JSON boundary
@@ -117,6 +123,7 @@ class StudyParams {
     this.regionName,
     bool? includeRn,
     this.excludeMotorways = false,
+    this.splitCurvedRoads = false,
     this.customStudyM = false,
   }) : includeRn = includeRn ?? graphVariant != 'pedestrian';
 
@@ -147,6 +154,8 @@ class StudyParams {
         'include_private_roads': includePrivate,
         // written only when on, so every other study's config is as it was
         if (excludeMotorways && graphVariant != 'pedestrian') 'exclude_motorways': true,
+        'simplify_tolerance_m':
+            simplifyToleranceFor(graphVariant, splitCurvedRoads: splitCurvedRoads),
         'graph_variant': graphVariant,
         'exclude_shadow_footways': excludeShadowFootways,
         'gates': gates,
@@ -221,12 +230,11 @@ Future<String> acquireStudyExtract(StudyParams p,
         : acquireExtract(
             docs: p.docs, lat: p.lat, lon: p.lon, fetchR: p.fetchRadius, onStatus: onStatus);
 
-/// The build whose engine last changed what the numbers MEAN — build 47's
-/// Kolovou et al. (2017) curve simplification + bend splitting (`ruleset_version`
-/// 1.1), aligning curved streets with depthmapX straight segments. Stamped into
-/// meta.json when results are saved; a study with results and a lower stamp
-/// was computed the old way and needs re-running before exact radius merges.
-const int engineNumbersBuild = 47;
+/// The build whose engine last unconditionally changed what the numbers MEAN —
+/// build 25's route-bounded radius (spec §8.1a). Curve splitting (builds 47-50)
+/// is now an explicit per-study setting (`split_curved_roads`, off by default),
+/// and exact radius merges independently verify `graph_fp` and `origins_fp`.
+const int engineNumbersBuild = 25;
 
 /// Does this saved study predate the current engine numbers? Only studies
 /// that actually hold results can be stale — a pin synced from another device
@@ -387,6 +395,7 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
       'include_private': p.includePrivate,
       if (p.customStudyM && !p.isRegion) 'custom_study_m': true,
       if (p.excludeMotorways && !p.isPedestrian) 'exclude_motorways': true,
+      if (p.splitCurvedRoads) 'split_curved_roads': true,
       'graph_variant': p.graphVariant,
       'exclude_shadow_footways': p.excludeShadowFootways,
       'radii': p.radii,
@@ -411,6 +420,7 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
       if (done) ...const ['analysis_started', 'last_error', 'from_cloud'],
       // a re-run with the switch off must not keep the old setting
       if (!(p.excludeMotorways && !p.isPedestrian)) 'exclude_motorways',
+      if (!p.splitCurvedRoads) 'split_curved_roads',
       if (!(p.customStudyM && !p.isRegion)) 'custom_study_m',
     ],
   );
@@ -1005,6 +1015,7 @@ class StudyRun extends ChangeNotifier {
         if (params.customStudyM && !params.isRegion) 'custom_study_m': true,
         'include_private': params.includePrivate,
         if (params.excludeMotorways && !params.isPedestrian) 'exclude_motorways': true,
+        if (params.splitCurvedRoads) 'split_curved_roads': true,
         'graph_variant': params.graphVariant,
         'exclude_shadow_footways': params.excludeShadowFootways,
         'radii': params.radii,
@@ -1027,6 +1038,7 @@ class StudyRun extends ChangeNotifier {
       remove: [
         'last_error',
         if (!(params.excludeMotorways && !params.isPedestrian)) 'exclude_motorways',
+        if (!params.splitCurvedRoads) 'split_curved_roads',
         if (!(params.customStudyM && !params.isRegion)) 'custom_study_m',
       ],
     );

@@ -1,6 +1,6 @@
 # Note for the next builder — curve splitting becomes a study setting (owner's ruling, 6 Dec 2026)
 
-**Status: NOT STARTED. Leave as a note until the owner opens the next build.** Background and measurements:
+**Status: IMPLEMENTED (ready for Build 51 gate review).** Background and measurements:
 `docs/review-build50-depthmapx.md`.
 
 **Ruling (Leandro Poco, 6 Dec 2026):** build 50's curve splitting ("depthmapX curve alignment", commit `9abbcfa`) becomes a

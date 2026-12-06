@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import '../device_budget.dart';
 import '../regions.dart';
+import '../study_store.dart';
 
 const _surface = Color(0xFF161B22);
 const _border = Color(0xFF232A33);
@@ -27,6 +28,8 @@ class RegionStudyDialog extends StatefulWidget {
   /// A region study of this region is already on the device: running again
   /// replaces its results.
   final bool alreadyStudied;
+  final bool initialSplitCurvedRoads;
+  final ValueChanged<bool>? onSplitCurvedRoadsChanged;
 
   /// How the run is sized; tests pass their own.
   final Future<int> Function()? countSegments;
@@ -37,6 +40,8 @@ class RegionStudyDialog extends StatefulWidget {
     required this.region,
     required this.docs,
     this.alreadyStudied = false,
+    this.initialSplitCurvedRoads = false,
+    this.onSplitCurvedRoadsChanged,
     this.countSegments,
     this.readBudget,
   });
@@ -47,6 +52,7 @@ class RegionStudyDialog extends StatefulWidget {
 
 class _RegionStudyDialogState extends State<RegionStudyDialog> {
   final Set<double> _radii = {..._defaultRadii};
+  late bool _splitCurvedRoads = widget.initialSplitCurvedRoads;
   int? _segments;
   DeviceBudget? _budget;
 
@@ -182,6 +188,111 @@ class _RegionStudyDialogState extends State<RegionStudyDialog> {
                 ],
               ),
               const SizedBox(height: 14),
+              Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF10141A),
+                  border: Border.all(
+                    color: _splitCurvedRoads
+                        ? const Color(0xFF3FB3C6).withValues(alpha: 0.65)
+                        : _border,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () {
+                    final next = !_splitCurvedRoads;
+                    setState(() => _splitCurvedRoads = next);
+                    widget.onSplitCurvedRoadsChanged?.call(next);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                splitCurvedRoadsWords,
+                                style: TextStyle(
+                                  color: _text,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.25,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: _splitCurvedRoads
+                                    ? const Color(0xFF3FB3C6)
+                                        .withValues(alpha: 0.16)
+                                    : const Color(0xFF232A33),
+                                border: Border.all(
+                                  color: _splitCurvedRoads
+                                      ? const Color(0xFF3FB3C6)
+                                          .withValues(alpha: 0.7)
+                                      : const Color(0xFF3A4552),
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                _splitCurvedRoads ? 'ON' : 'OFF',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.8,
+                                  fontFamily: 'monospace',
+                                  color: _splitCurvedRoads
+                                      ? const Color(0xFF3FB3C6)
+                                      : _dim,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Switch(
+                              key: const ValueKey('region-split-curves'),
+                              value: _splitCurvedRoads,
+                              onChanged: (next) {
+                                setState(() => _splitCurvedRoads = next);
+                                widget.onSplitCurvedRoadsChanged?.call(next);
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        const Text(
+                          splitCurvedRoadsSubtext,
+                          style: TextStyle(
+                            color: _dim,
+                            fontSize: 11,
+                            height: 1.3,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _splitCurvedRoads
+                              ? 'Current: ON — bends split at 1.5 m (depthmapX style)'
+                              : 'Current: OFF — curved roads stay continuous (default)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: _splitCurvedRoads
+                                ? const Color(0xFF3FB3C6)
+                                : const Color(0xFFB8C2CE),
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(

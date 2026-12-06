@@ -32,6 +32,13 @@ class RecomputeAll extends RerunRequest {
   const RecomputeAll();
 }
 
+/// Toggle per-study curve splitting ON or OFF on an existing study and
+/// recompute all its radii in place.
+class RecomputeWithCurveSplitting extends RerunRequest {
+  final bool splitCurvedRoads;
+  const RecomputeWithCurveSplitting(this.splitCurvedRoads);
+}
+
 /// Radii not yet in the study. Computed in a fresh session over the SAME
 /// network (checked, not assumed) and unioned in — exact, and costs only
 /// the new radii, never Rn again (the study already has it).
@@ -121,6 +128,7 @@ StudyParams _paramsFromMeta(
   bool? includeRn,
   double? studyM,
   bool? customStudyM,
+  bool? splitCurvedRoads,
 }) =>
     StudyParams(
       lat: (meta['lat'] as num).toDouble(),
@@ -132,6 +140,7 @@ StudyParams _paramsFromMeta(
       // P33: a vehicular re-run keeps the switch; a walkable one has none
       excludeMotorways:
           graphVariant != 'pedestrian' && meta['exclude_motorways'] == true,
+      splitCurvedRoads: splitCurvedRoads ?? (meta['split_curved_roads'] == true),
       docs: docs,
       graphVariant: graphVariant,
       excludeShadowFootways: (meta['exclude_shadow_footways'] as bool?) ?? true,
@@ -193,6 +202,9 @@ Future<StudyResults> handleRerun(
   switch (req) {
     case RecomputeAll():
       return recomputeAll(studyDir, docs, onProgress: onProgress);
+    case RecomputeWithCurveSplitting(splitCurvedRoads: final s):
+      return recomputeAll(studyDir, docs,
+          splitCurvedRoads: s, onProgress: onProgress);
     case AddRadii(radii: final r):
       return addRadii(studyDir, docs, r, onProgress: onProgress);
     case RemoveRadii(radii: final r):
@@ -207,6 +219,7 @@ Future<StudyResults> handleRerun(
 Future<StudyResults> recomputeAll(
   String studyDir,
   String docs, {
+  bool? splitCurvedRoads,
   void Function(int done, int total)? onProgress,
 }) async {
   final meta = _readMeta(studyDir);
@@ -239,7 +252,8 @@ Future<StudyResults> recomputeAll(
       per: per,
       threads: threads,
       studyM: targetStudyM,
-      customStudyM: customArea);
+      customStudyM: customArea,
+      splitCurvedRoads: splitCurvedRoads);
   final extractPath = await acquireStudyExtract(p);
   final out = await runFullPipeline(p, extractPath, gates, onProgress: onProgress);
   final header = jsonDecode(out) as Map<String, dynamic>;

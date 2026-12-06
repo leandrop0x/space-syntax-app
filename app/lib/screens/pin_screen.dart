@@ -63,6 +63,7 @@ class PinScreen extends StatefulWidget {
   /// study, or "Run as walkable/vehicular network…".
   final String? initialGraphVariant;
   final bool? initialExcludeShadowFootways;
+  final bool? initialSplitCurvedRoads;
   /// a name that came with the pin (a shared pin, a study from another
   /// device); otherwise one is suggested from the map
   final String? initialName;
@@ -89,6 +90,7 @@ class PinScreen extends StatefulWidget {
     this.initialExcludeMotorways,
     this.initialGraphVariant,
     this.initialExcludeShadowFootways,
+    this.initialSplitCurvedRoads,
     this.initialRegionId,
     this.initialName,
   });
@@ -162,6 +164,9 @@ class _PinScreenState extends State<PinScreen> {
     }
     if (widget.initialExcludeShadowFootways != null) {
       excludeShadowFootways = widget.initialExcludeShadowFootways!;
+    }
+    if (widget.initialSplitCurvedRoads != null) {
+      splitCurvedRoads = widget.initialSplitCurvedRoads!;
     }
     final given = widget.initialName?.trim() ?? '';
     if (given.isNotEmpty) {
@@ -288,6 +293,9 @@ class _PinScreenState extends State<PinScreen> {
   String graphVariant = 'vehicular';
   bool get isPedestrian => graphVariant == 'pedestrian';
   bool excludeShadowFootways = true;
+  /// Off by default (continuous polylines between junctions, matching build 46);
+  /// when on, simplifies GPS jitter and splits remaining bends (3 m / 1.5 m).
+  bool splitCurvedRoads = false;
   bool running = false;
   String status = '';
   DeviceBudget? _budget;
@@ -299,9 +307,11 @@ class _PinScreenState extends State<PinScreen> {
   /// cities (device_budget.dart's estimateSegmentsForStudy has the figures).
   int get _segmentsEstimate {
     final disk = _diskSegments;
-    if (disk != null) return disk;
-    final guess = estimateSegmentsForRadius(fetchR);
-    return isPedestrian ? guess * 3 : guess;
+    final base = disk ??
+        (isPedestrian
+            ? estimateSegmentsForRadius(fetchR) * 3
+            : estimateSegmentsForRadius(fetchR));
+    return splitCurvedRoads ? (base * 1.35).round() : base;
   }
 
   SizeEstimate? get _estimate {
@@ -372,6 +382,7 @@ class _PinScreenState extends State<PinScreen> {
     final same = e.studyM == studyM &&
         e.includePrivate == includePrivate &&
         (e.excludeMotorways == (excludeMotorways && !isPedestrian)) &&
+        e.splitCurvedRoads == splitCurvedRoads &&
         e.radii.length == radii.length &&
         List.generate(radii.length, (i) => e.radii[i] == radii[i]).every((b) => b);
     if (!mounted) return false;
@@ -389,6 +400,10 @@ class _PinScreenState extends State<PinScreen> {
         includePrivate ? 'private roads now included' : 'private roads now left out',
       if (e.excludeMotorways != (excludeMotorways && !isPedestrian))
         excludeMotorways ? 'motorways now left out' : 'motorways now included',
+      if (e.splitCurvedRoads != splitCurvedRoads)
+        splitCurvedRoads
+            ? 'curved roads now split at bends'
+            : 'curved roads now kept continuous',
     ];
     final choice = await showDialog<String>(
       context: context,
@@ -524,6 +539,7 @@ class _PinScreenState extends State<PinScreen> {
           docs: appDocs,
           graphVariant: graphVariant,
           excludeShadowFootways: excludeShadowFootways,
+          splitCurvedRoads: splitCurvedRoads,
           name: nameCtl.text.trim(),
           // split the radii into passes when a single pass would not fit
           // this device (0 = no split needed)
@@ -997,6 +1013,103 @@ class _PinScreenState extends State<PinScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 14),
+        const Text('Curved streets',
+            style: TextStyle(fontSize: 13, color: _dim)),
+        const SizedBox(height: 8),
+        Container(
+          decoration: BoxDecoration(
+            color: _surface,
+            border: Border.all(
+              color: splitCurvedRoads
+                  ? const Color(0xFF3FB3C6).withValues(alpha: 0.65)
+                  : _border,
+            ),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: InkWell(
+            onTap: () => setState(() => splitCurvedRoads = !splitCurvedRoads),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          splitCurvedRoadsWords,
+                          key: const ValueKey('pin-split-curves-label'),
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                            color: _text,
+                            height: 1.25,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        key: const ValueKey('pin-split-curves-state'),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: splitCurvedRoads
+                              ? const Color(0xFF3FB3C6).withValues(alpha: 0.16)
+                              : const Color(0xFF232A33),
+                          border: Border.all(
+                            color: splitCurvedRoads
+                                ? const Color(0xFF3FB3C6).withValues(alpha: 0.7)
+                                : const Color(0xFF3A4552),
+                          ),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          splitCurvedRoads ? 'ON' : 'OFF',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                            fontFamily: 'monospace',
+                            color: splitCurvedRoads
+                                ? const Color(0xFF3FB3C6)
+                                : _dim,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Switch(
+                        key: const ValueKey('pin-split-curves'),
+                        value: splitCurvedRoads,
+                        onChanged: (v) => setState(() => splitCurvedRoads = v),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    splitCurvedRoadsSubtext,
+                    style: TextStyle(fontSize: 11.5, color: _dim, height: 1.3),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    splitCurvedRoads
+                        ? 'Current: ON — bends split into straight segments (${isPedestrian ? "1.5" : "3"} m, depthmapX style)'
+                        : 'Current: OFF — curved roads stay continuous polylines between junctions (default)',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: splitCurvedRoads
+                          ? const Color(0xFF3FB3C6)
+                          : const Color(0xFFB8C2CE),
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
         const SizedBox(height: 10),
         if (radii.isEmpty)
           const Text('Select at least one range',
@@ -1009,6 +1122,7 @@ class _PinScreenState extends State<PinScreen> {
               _metaPill('Map: ${areaWords(fetchR)}'),
               _metaPill('Valid: ≤ ${areaWords(studyM)} (${areaWords(studyM * 2)} across)'),
               if (!isPedestrian) _metaPill('Includes Rn'),
+              _metaPill(splitCurvedRoads ? 'Split curves' : 'Continuous curves'),
             ],
           ),
         const SizedBox(height: 8),
@@ -1083,6 +1197,7 @@ class _PinScreenState extends State<PinScreen> {
     required String label,
     required bool value,
     required ValueChanged<bool> onChanged,
+    String? subtitle,
     Key? labelKey,
     Key? switchKey,
     String? tooltip,
@@ -1094,22 +1209,37 @@ class _PinScreenState extends State<PinScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           child: Row(children: [
             Expanded(
-              child: Row(children: [
-                Flexible(
-                  child: Text(label,
-                      key: labelKey,
-                      style: const TextStyle(
-                          fontSize: 13.5, color: _text, height: 1.25)),
-                ),
-                if (tooltip != null)
-                  Tooltip(
-                    message: tooltip,
-                    child: const Padding(
-                      padding: EdgeInsets.only(left: 6),
-                      child: Icon(Icons.info_outline, size: 15, color: _dim),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(children: [
+                    Flexible(
+                      child: Text(label,
+                          key: labelKey,
+                          style: const TextStyle(
+                              fontSize: 13.5, color: _text, height: 1.25)),
                     ),
-                  ),
-              ]),
+                    if (tooltip != null)
+                      Tooltip(
+                        message: tooltip,
+                        child: const Padding(
+                          padding: EdgeInsets.only(left: 6),
+                          child: Icon(Icons.info_outline, size: 15, color: _dim),
+                        ),
+                      ),
+                  ]),
+                  if (subtitle != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(
+                        subtitle,
+                        style: const TextStyle(
+                            fontSize: 11.5, color: _dim, height: 1.3),
+                      ),
+                    ),
+                ],
+              ),
             ),
             const SizedBox(width: 8),
             Switch(

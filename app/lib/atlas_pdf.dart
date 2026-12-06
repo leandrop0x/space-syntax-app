@@ -102,6 +102,12 @@ String atlasMotorwayNote(bool motorwaysOut) => motorwaysOut
     ? 'Motorways, expressways and tollways left out of this network. '
     : '';
 
+/// Note printed in map footers when a study split curved roads at their bends.
+String atlasCurveSplitNote(bool splitCurvedRoads, {bool isPedestrian = false}) =>
+    splitCurvedRoads
+        ? 'Curved roads split at bends (${isPedestrian ? '1.5' : '3'} m tolerance, depthmapX style). '
+        : '';
+
 /// Note printed on every map page when the atlas is framed to a frozen/zoomed view.
 String atlasFrameNote(StudyFrame? frame) {
   if (frame == null) return '';
@@ -242,6 +248,8 @@ Future<String> buildAtlasPdf({
   String nainFormula = '(NC+2)^1.2/TD',
   // P33: the study left motorways, expressways and tollways out
   bool motorwaysOut = false,
+  bool splitCurvedRoads = false,
+  bool isPedestrian = false,
   List<String>? measures,
   List<String>? radii,
   bool foregroundSection = true,
@@ -270,6 +278,8 @@ Future<String> buildAtlasPdf({
           regionBandM: regionBandM,
           nainFormula: nainFormula,
           motorwaysOut: motorwaysOut,
+          splitCurvedRoads: splitCurvedRoads,
+          isPedestrian: isPedestrian,
           measures: measures,
           radii: radii,
           foregroundSection: foregroundSection,
@@ -291,6 +301,8 @@ Future<String> buildAtlasPdf({
           regionBandM: regionBandM,
           nainFormula: nainFormula,
           motorwaysOut: motorwaysOut,
+          splitCurvedRoads: splitCurvedRoads,
+          isPedestrian: isPedestrian,
           measures: measures,
           radii: radii,
           foregroundSection: foregroundSection,
@@ -432,6 +444,8 @@ Future<String> _buildSync({
   double? regionBandM,
   String nainFormula = '(NC+2)^1.2/TD',
   bool motorwaysOut = false,
+  bool splitCurvedRoads = false,
+  bool isPedestrian = false,
   List<String>? measures,
   List<String>? radii,
   bool foregroundSection = true,
@@ -559,6 +573,11 @@ Future<String> _buildSync({
         _coverRow('Radii', res.radii.map((r) => r == 'n' ? 'Rn' : '$r m').join(', ')),
         _coverRow('Segments',
             '${res.segmentCount} analysed, ${res.inStudyCount} reported in the study area'),
+        _coverRow(
+            'Curve rule',
+            splitCurvedRoads
+                ? 'Split at bends (${isPedestrian ? '1.5' : '3'} m Ramer-Douglas-Peucker, depthmapX style)'
+                : 'Continuous polylines between junctions (default)'),
         _coverRow(
             'Network cleanup',
             '${cleaning['junctions_induced'] ?? 0} T-junctions repaired, '
@@ -711,7 +730,9 @@ Future<String> _buildSync({
               _footer(
                   '$sampledNote$frameNote${atlasMapNoteFor(regionBandM: regionBandM)}'
                   '${atlasNainNote(measure, nainFormula: nainFormula)}'
-                  '${atlasMotorwayNote(motorwaysOut)}$attribution',
+                  '${atlasMotorwayNote(motorwaysOut)}'
+                  '${atlasCurveSplitNote(splitCurvedRoads, isPedestrian: isPedestrian)}'
+                  '$attribution',
                   myPage, totalPages),
             ],
           );
@@ -819,6 +840,7 @@ Future<String> _buildSync({
                 '$sampledNote$frameNote'
                 'Streets at or above ${fg.pdfRule} keep their '
                 'spectrum colour; everything below recedes as context. '
+                '${atlasCurveSplitNote(splitCurvedRoads, isPedestrian: isPedestrian)}'
                 '$attribution',
                 myPage,
                 totalPages),

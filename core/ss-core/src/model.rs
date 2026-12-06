@@ -354,12 +354,13 @@ pub struct Params {
     /// Kolovou et al. (2017, SSS11) Ramer-Douglas-Peucker simplification
     /// tolerance in metres before splitting polylines at remaining bends into
     /// straight `depthmapX` segments:
-    /// - `> 0.0`: simplify jitter within `simplify_tolerance_m` (default 3.0 m
-    ///   vehicular, 1.5 m pedestrian), then split remaining bends into straight
-    ///   2-point segments so curved roads carry true turning depth and match
-    ///   `depthmapX` natively.
+    /// - `< 0.0` (default `-1.0`): disable bend splitting — curved streets stay
+    ///   continuous polylines between junctions (spec R7.1 default).
+    /// - `> 0.0`: simplify jitter within `simplify_tolerance_m` (`3.0` m
+    ///   vehicular, `1.5` m pedestrian when the study setting is enabled), then
+    ///   split remaining bends into straight 2-point segments so curved roads
+    ///   carry turning depth along their bends (`depthmapX` style).
     /// - `== 0.0`: split at every raw OSM vertex without simplification.
-    /// - `< 0.0`: disable bend splitting (legacy unsplit polyline mode).
     pub simplify_tolerance_m: f64,
     pub oracle_straight: bool,
     pub tulip_bins: u32,
@@ -392,7 +393,7 @@ impl Default for Params {
             shadow_footway_r_m: 15.0,
             shadow_footway_frac: 0.70,
             exclude_shadow_footways: true,
-            simplify_tolerance_m: 3.0,
+            simplify_tolerance_m: -1.0,
             oracle_straight: false,
             tulip_bins: 1024,
             ruleset_version: "1.1".to_string(),
@@ -401,6 +402,18 @@ impl Default for Params {
 }
 
 impl Params {
+    pub const SPLIT_CURVES_VEHICULAR_M: f64 = 3.0;
+    pub const SPLIT_CURVES_PEDESTRIAN_M: f64 = 1.5;
+
+    /// Simplification tolerance when the per-study curve-splitting setting is
+    /// turned on: 3.0 m for vehicular streets, 1.5 m for walkable networks.
+    pub fn split_curves_tolerance_m(variant: GraphVariant) -> f64 {
+        match variant {
+            GraphVariant::Vehicular => Self::SPLIT_CURVES_VEHICULAR_M,
+            GraphVariant::Pedestrian => Self::SPLIT_CURVES_PEDESTRIAN_M,
+        }
+    }
+
     /// Fix 6: pedestrian cleaning radii are sized for lanes, not roads — 12 m
     /// was tuned for a side street stopping short of a wide road; in Venice
     /// it welds a dead-end calle across a canal that has no bridge. Any
@@ -414,7 +427,6 @@ impl Params {
         if variant == GraphVariant::Pedestrian {
             p.induce_junction_r_m = 3.0;
             p.snap_heal_r_m = 2.0;
-            p.simplify_tolerance_m = 1.5;
         }
         p
     }
@@ -721,11 +733,13 @@ mod tests {
         let veh = Params::for_variant(GraphVariant::Vehicular);
         assert_eq!(veh.induce_junction_r_m, 12.0);
         assert_eq!(veh.snap_heal_r_m, 5.0);
-        assert_eq!(veh.simplify_tolerance_m, 3.0);
+        assert_eq!(veh.simplify_tolerance_m, -1.0);
         let ped = Params::for_variant(GraphVariant::Pedestrian);
         assert_eq!(ped.induce_junction_r_m, 3.0);
         assert_eq!(ped.snap_heal_r_m, 2.0);
-        assert_eq!(ped.simplify_tolerance_m, 1.5);
+        assert_eq!(ped.simplify_tolerance_m, -1.0);
+        assert_eq!(Params::split_curves_tolerance_m(GraphVariant::Vehicular), 3.0);
+        assert_eq!(Params::split_curves_tolerance_m(GraphVariant::Pedestrian), 1.5);
         // every other field stays at Params::default()
         assert_eq!(ped.buffer_factor, Params::default().buffer_factor);
     }

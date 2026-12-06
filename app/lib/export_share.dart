@@ -44,19 +44,22 @@ String reproduceNoteForTest(bool hasEdits,
         {String graphVariant = 'vehicular',
         bool includeRn = true,
         bool nainPaper = true,
-        bool excludeMotorways = false}) =>
+        bool excludeMotorways = false,
+        bool splitCurvedRoads = false}) =>
     _reproduceNote(hasEdits,
         graphVariant: graphVariant,
         includeRn: includeRn,
         nainPaper: nainPaper,
-        excludeMotorways: excludeMotorways);
+        excludeMotorways: excludeMotorways,
+        splitCurvedRoads: splitCurvedRoads);
 
 String _reproduceNote(bool hasEdits,
     {String graphVariant = 'vehicular',
     bool excludeShadowFootways = true,
     bool includeRn = true,
     bool nainPaper = true,
-    bool excludeMotorways = false}) {
+    bool excludeMotorways = false,
+    bool splitCurvedRoads = false}) {
   final corrections = hasEdits
       ? '  corrections.json       manual corrections - link, unlink, extend,\n'
           '                         straighten, gate - replayed in this order on\n'
@@ -69,6 +72,8 @@ String _reproduceNote(bool hasEdits,
   final shadowFlag = isPedestrian && !excludeShadowFootways ? ' --no-shadow-footways' : '';
   // P33: the vehicular motorway switch
   final motorwayFlag = !isPedestrian && excludeMotorways ? ' --no-motorways' : '';
+  final simplifyFlag =
+      splitCurvedRoads ? ' --simplify-m ${isPedestrian ? '1.5' : '3'}' : '';
   // P26: a walkable study since build 41 runs without Rn
   final rnFlag = includeRn ? ' --rn' : '';
   // P31: which NAIN the tables carry — read from their own manifest
@@ -112,6 +117,16 @@ String _reproduceNote(bool hasEdits,
               '  without it the same pin gives the whole vehicular network.\n'
               '\n'
           : '';
+  final curveNote = splitCurvedRoads
+      ? 'CURVE SPLITTING\n'
+          '\n'
+          '  This study was run with "Split curved roads at their bends (depthmapX style)":\n'
+          '  sub-tolerance GPS jitter (${isPedestrian ? '1.5' : '3'} m) was simplified and remaining bends\n'
+          '  were split into straight segments. The reproduce command below carries\n'
+          ' $simplifyFlag; without it the engine keeps continuous polylines\n'
+          '  between junctions (the default).\n'
+          '\n'
+      : '';
   return 'SpaceSyntaxApp study bundle\n'
       '===========================\n'
       '\n'
@@ -133,6 +148,7 @@ String _reproduceNote(bool hasEdits,
       '$corrections'
       '\n'
       '$variantNote'
+      '$curveNote'
       '$nainNote'
       'HOW TO REPRODUCE IT\n'
       '\n'
@@ -144,7 +160,7 @@ String _reproduceNote(bool hasEdits,
       '    ss-cli run --extract <extract.json> \\\n'
       '      --lat <manifest pin_lat> --lon <manifest pin_lon> \\\n'
       '      --study-m <manifest study_radius_m> \\\n'
-      '      --radii <manifest radii>$rnFlag$variantFlag$shadowFlag$motorwayFlag \\\n'
+      '      --radii <manifest radii>$rnFlag$variantFlag$shadowFlag$motorwayFlag$simplifyFlag \\\n'
       '      --gates gates.json$editsFlag \\\n'
       '      --out ./out\n'
       '\n'
@@ -204,6 +220,16 @@ void _checkExportIsThisStudy(String docs, String studyDir) {
         'Run this study again to export its tables; its atlas and "Send to '
         'another device" work as they are.');
   }
+  if (manifest != null && manifest.containsKey('split_curved_roads')) {
+    final exportSplit = manifest['split_curved_roads'] == true;
+    final studySplit = meta?['split_curved_roads'] == true;
+    if (exportSplit != studySplit) {
+      throw Exception('The exported tables on this device were run with a '
+          'different curve-splitting setting than this study. Run Recompute all '
+          'to refresh the CSV and GeoJSON tables; its atlas and "Send to '
+          'another device" work as they are.');
+    }
+  }
   final exportRadii = manifest?['radii_m'];
   final metaRadii = meta?['radii'];
   if (exportRadii is List && metaRadii is List) {
@@ -256,6 +282,7 @@ Future<String> _zipBundle(String docs, String label, String studyDir) async {
   var excludeShadowFootways = true;
   var includeRn = true;
   var excludeMotorways = false;
+  var splitCurvedRoads = false;
   try {
     final m = jsonDecode(File('$studyDir/meta.json').readAsStringSync())
         as Map<String, dynamic>;
@@ -263,6 +290,7 @@ Future<String> _zipBundle(String docs, String label, String studyDir) async {
     excludeShadowFootways = (m['exclude_shadow_footways'] as bool?) ?? true;
     includeRn = (m['include_rn'] as bool?) ?? true;
     excludeMotorways = m['exclude_motorways'] == true;
+    splitCurvedRoads = m['split_curved_roads'] == true;
   } catch (_) {}
   // the tables' own manifest says which NAIN they carry (P31)
   var nainPaper = false;
@@ -278,7 +306,8 @@ Future<String> _zipBundle(String docs, String label, String studyDir) async {
           excludeShadowFootways: excludeShadowFootways,
           includeRn: includeRn,
           nainPaper: nainPaper,
-          excludeMotorways: excludeMotorways)));
+          excludeMotorways: excludeMotorways,
+          splitCurvedRoads: splitCurvedRoads)));
   encoder.close();
   return zipPath;
 }

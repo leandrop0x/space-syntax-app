@@ -432,6 +432,7 @@ which exceeded an iPad's budget in the field and lost the run.
 | `node_consolidate_r` | 12 | m | R6.4 |
 | `rn_cap` | 20000 | m | §8.4 |
 | `include_private_roads` | false | — | R4.1 |
+| `simplify_tolerance_m` | -1.0 (off; 3.0 vehicular / 1.5 pedestrian when on) | m | R7.1 |
 
 Calibration protocol: run the validation areas (§12.3) across a ± range for each parameter; pick values maximising agreement with the reference datasets; freeze as ruleset v1.0 and stamp every manifest.
 
@@ -439,9 +440,9 @@ Calibration protocol: run the validation areas (§12.3) across a ± range for ea
 
 ## 7. Segment map construction
 
-- **R7.1 —** Simplify polyline GPS jitter via Ramer–Douglas–Peucker (`simplify_tolerance_m`: 3.0 m vehicular, 1.5 m pedestrian; `ruleset_version = "1.1"`, following Kolovou et al., 2017) and split retained curve bends into straight two-point segments alongside junction nodes (degree ≠ 2), so curved streets and self-loops decompose into straight segments matching `depthmapX` RCL-to-segment conversion natively.
+- **R7.1 —** **Default (`simplify_tolerance_m = -1.0`, `split_curved_roads = false`):** Each cleaned road edge between junction nodes (degree ≠ 2) remains a single continuous polyline segment; bends along a road do not add internal turn depth, and junction turn angles are measured from the segment's departure bearings at its two ends (R7.2). **Optional per-study setting ("Split curved roads at their bends (depthmapX style)", `split_curved_roads = true`):** Simplify polyline GPS jitter via Ramer–Douglas–Peucker (`simplify_tolerance_m`: 3.0 m vehicular, 1.5 m pedestrian, following Kolovou et al., 2017) and split remaining curve bends into straight two-point segments alongside junction nodes, decomposing curved streets and self-loops into straight segments the way `depthmapX` RCL-to-segment conversion counts them. Recorded in `manifest.json` (`params.simplify_tolerance_m`, `params.split_curved_roads`) and every export. (Note: studies computed in builds 47–50 ran with curve splitting on.)
 - **R7.2 —** Inter-segment angular cost at a shared junction: computed from the incidence bearings of the two segment ends meeting at that node, discretised exactly as salalib's tulip-1024 conversion does. Mirror salalib; do not re-derive.
-- **R7.3 — `segment_id`:** deterministic — `hash(sorted OSM way ids composing the segment, geometry endpoints + midpoint)`. Disambiguated on hash collision; stable across runs on the same extract; carried in every output row.
+- **R7.3 — `segment_id`:** deterministic — `hash(sorted OSM way ids composing the segment, geometry endpoints [+ midpoint on closed self-loops])`. Disambiguated on hash collision (`_{k}`); stable across runs on the same extract; carried in every output row.
 
 ---
 

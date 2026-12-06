@@ -114,6 +114,7 @@ class ResultsScreen extends StatefulWidget {
 
   /// P29: what the analyst chose to end the tutorial with.
   final void Function(TutorialExit exit)? onTutorialExit;
+  final bool? splitCurvedRoads;
   const ResultsScreen({
     super.key,
     required this.results,
@@ -126,6 +127,7 @@ class ResultsScreen extends StatefulWidget {
     this.onPrepareRoute,
     this.studyM,
     this.studyId,
+    this.splitCurvedRoads,
     this.tutorial,
     this.onTutorialExit,
   });
@@ -306,6 +308,8 @@ class _ResultsScreenState extends State<ResultsScreen>
   /// P33: this study left motorways, expressways and tollways out.
   late final bool _motorwaysOut =
       readStudyMeta(_studyDir)?['exclude_motorways'] == true;
+  late bool _splitCurvedRoads = widget.splitCurvedRoads ??
+      (readStudyMeta(_studyDir)?['split_curved_roads'] == true);
 
   late final String _nainFormula = () {
     final m = readStudyMeta(_studyDir);
@@ -1093,6 +1097,26 @@ class _ResultsScreenState extends State<ResultsScreen>
                   ),
                   onTap: () => Navigator.pop(ctx, 'recompute'),
                 ),
+                ListTile(
+                  key: const ValueKey('results-rerun-toggle-curves'),
+                  leading: Icon(
+                    _splitCurvedRoads ? Icons.timeline : Icons.alt_route,
+                    color: const Color(0xFF3FB3C6),
+                  ),
+                  title: Text(
+                    _splitCurvedRoads
+                        ? 'Switch curve splitting OFF & recompute'
+                        : 'Switch curve splitting ON & recompute',
+                    style: const TextStyle(color: _text),
+                  ),
+                  subtitle: Text(
+                    _splitCurvedRoads
+                        ? 'Keep curved roads continuous between junctions (default)'
+                        : 'Split curved roads at bends (${res.isPedestrian ? "1.5" : "3"} m, depthmapX style)',
+                    style: const TextStyle(color: _dim, fontSize: 12),
+                  ),
+                  onTap: () => Navigator.pop(ctx, 'toggle_curves'),
+                ),
               ],
               if (canMove)
                 ListTile(
@@ -1186,6 +1210,14 @@ class _ResultsScreenState extends State<ResultsScreen>
           return;
         }
         await _runRerun(const RecomputeAll());
+      case 'toggle_curves':
+        if (!await _confirmWalkableCap(
+          res.isPedestrian ? 'pedestrian' : 'vehicular',
+          sibling: false,
+        )) {
+          return;
+        }
+        await _runRerun(RecomputeWithCurveSplitting(!_splitCurvedRoads));
       case 'move':
         widget.onMovePin!();
       case 'variant':
@@ -1228,6 +1260,7 @@ class _ResultsScreenState extends State<ResultsScreen>
       var includePrivate = false;
       var excludeMotorways = false;
       var excludeShadowFootways = true;
+      var splitCurvedRoads = _splitCurvedRoads;
       try {
         final m = jsonDecode(
           File('$newDir/meta.json').readAsStringSync(),
@@ -1240,6 +1273,7 @@ class _ResultsScreenState extends State<ResultsScreen>
         includePrivate = m['include_private'] == true;
         excludeMotorways = m['exclude_motorways'] == true;
         excludeShadowFootways = (m['exclude_shadow_footways'] as bool?) ?? true;
+        splitCurvedRoads = m['split_curved_roads'] == true;
       } catch (_) {}
       if (radii.isEmpty) radii = const [400.0, 800.0, 1200.0, 2000.0];
       Navigator.of(context).push(
@@ -1252,6 +1286,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                 : newName,
             gates: widget.gates,
             studyM: newStudyM,
+            splitCurvedRoads: splitCurvedRoads,
             onReRun: (req, onProgress) =>
                 handleRerun(newDir, docs, req, onProgress: onProgress),
             // L5: routes can be traced on the sibling the same way as any
@@ -1266,6 +1301,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                 excludeMotorways: excludeMotorways,
                 graphVariant: other,
                 excludeShadowFootways: excludeShadowFootways,
+                splitCurvedRoads: splitCurvedRoads,
                 docs: docs,
               ),
               const [],
@@ -1403,6 +1439,7 @@ class _ResultsScreenState extends State<ResultsScreen>
           initialExcludeMotorways: plan.excludeMotorways,
           initialGraphVariant: plan.graphVariant,
           initialExcludeShadowFootways: plan.excludeShadowFootways,
+          initialSplitCurvedRoads: plan.splitCurvedRoads,
           initialName: plan.suggestedName.isEmpty ? null : plan.suggestedName,
         ),
       ),
@@ -1492,6 +1529,10 @@ class _ResultsScreenState extends State<ResultsScreen>
       setState(() {
         res = r;
         selected = null;
+        if (req is RecomputeWithCurveSplitting) {
+          _splitCurvedRoads = req.splitCurvedRoads;
+          routeReady = false;
+        }
         if (res.radii.isNotEmpty && !res.radii.contains(radius)) {
           radius = res.radii.contains('1200') ? '1200' : res.radii.first;
         }
@@ -2090,6 +2131,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                                 ),
                               ),
                               if (res.isPedestrian) _walkableBadge(),
+                              if (_splitCurvedRoads) _splitCurvesBadge(),
                             ],
                           ),
                           const SizedBox(height: 16),
@@ -2692,6 +2734,8 @@ class _ResultsScreenState extends State<ResultsScreen>
           regionBandM: isRegion ? _regionBandM : null,
           nainFormula: _nainFormula,
           motorwaysOut: _motorwaysOut,
+          splitCurvedRoads: _splitCurvedRoads,
+          isPedestrian: res.isPedestrian,
           satOpacity: satOpacity,
           date: today,
           osmDate: (osm == null || osm == 'unknown') ? null : osm,
@@ -2937,6 +2981,8 @@ class _ResultsScreenState extends State<ResultsScreen>
         regionBandM: isRegion ? _regionBandM : null,
         nainFormula: _nainFormula,
         motorwaysOut: _motorwaysOut,
+        splitCurvedRoads: _splitCurvedRoads,
+        isPedestrian: res.isPedestrian,
         measures: choice.measures,
         radii: choice.radii,
         foregroundSection: choice.foreground,
@@ -3464,6 +3510,12 @@ class _ResultsScreenState extends State<ResultsScreen>
             ),
             const SizedBox(height: 14),
             for (final row in [
+              (
+                'Curved roads',
+                _splitCurvedRoads
+                    ? 'Split at bends (${res.isPedestrian ? "1.5" : "3"} m, depthmapX style)'
+                    : 'Continuous polylines (default)',
+              ),
               ('T-junctions repaired', n('junctions_induced')),
               ('Duplicate lines removed', n('duplicates_removed')),
               ('Roundabouts simplified', n('roundabouts_collapsed')),
@@ -3502,6 +3554,7 @@ class _ResultsScreenState extends State<ResultsScreen>
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 5),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: Text(
@@ -3509,12 +3562,16 @@ class _ResultsScreenState extends State<ResultsScreen>
                         style: const TextStyle(fontSize: 14, color: _text),
                       ),
                     ),
-                    Text(
-                      row.$2,
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontFamily: 'monospace',
-                        color: Color(0xFFB8C2CE),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        row.$2,
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontFamily: 'monospace',
+                          color: Color(0xFFB8C2CE),
+                        ),
                       ),
                     ),
                   ],
@@ -3566,6 +3623,25 @@ class _ResultsScreenState extends State<ResultsScreen>
         fontSize: 9,
         letterSpacing: 1.1,
         color: Color(0xFF3FB566),
+        fontFamily: 'monospace',
+      ),
+    ),
+  );
+
+  Widget _splitCurvesBadge() => Container(
+    key: const ValueKey('results-split-curves-badge'),
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    decoration: BoxDecoration(
+      color: const Color(0xFF3FB3C6).withValues(alpha: 0.15),
+      border: Border.all(color: const Color(0xFF3FB3C6).withValues(alpha: 0.6)),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: const Text(
+      'SPLIT CURVES',
+      style: TextStyle(
+        fontSize: 9,
+        letterSpacing: 1.1,
+        color: Color(0xFF3FB3C6),
         fontFamily: 'monospace',
       ),
     ),
@@ -3769,6 +3845,15 @@ class _ResultsScreenState extends State<ResultsScreen>
               _nainFormula == nainFormulaPaper
                   ? '$nainFormulaLabel\n$nainSourceLabel'
                   : 'NAIN = NC^1.2 / (TD + 2), the formula before build 41',
+              style: const TextStyle(fontSize: 8.5, color: _dim, height: 1.3),
+            ),
+          ),
+        if (_splitCurvedRoads)
+          Padding(
+            key: const ValueKey('results-legend-curves-note'),
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(
+              'Curved roads split at bends (${res.isPedestrian ? '1.5' : '3'} m, depthmapX style)',
               style: const TextStyle(fontSize: 8.5, color: _dim, height: 1.3),
             ),
           ),

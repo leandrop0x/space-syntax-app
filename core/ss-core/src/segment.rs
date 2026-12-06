@@ -70,7 +70,7 @@ fn seg_id(way_ids: &[i64], poly: &[Pt], a: Pt, b: Pt) -> String {
     eat((a.y * 10.0).round() as i64);
     eat((b.x * 10.0).round() as i64);
     eat((b.y * 10.0).round() as i64);
-    if poly.len() > 2 || a.dist(&b) < 1e-3 {
+    if a.dist(&b) < 1e-3 {
         let len: f64 = poly.windows(2).map(|w| w[0].dist(&w[1])).sum();
         let mid = point_along(poly, len / 2.0);
         eat((mid.x * 10.0).round() as i64);

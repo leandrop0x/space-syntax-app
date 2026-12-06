@@ -83,7 +83,11 @@ Future<void> continueStudy(BuildContext context, StudyEntry e) async {
   if (radii.isEmpty) {
     // a folder from before manifests carried the radii: set it up again
     await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => PinScreen(initialLat: e.lat, initialLon: e.lon)));
+        builder: (_) => PinScreen(
+              initialLat: e.lat,
+              initialLon: e.lon,
+              initialSplitCurvedRoads: e.splitCurvedRoads,
+            )));
     return;
   }
   // Plan the grouping from TODAY's free memory. The checkpoint no longer
@@ -107,6 +111,7 @@ Future<void> continueStudy(BuildContext context, StudyEntry e) async {
     docs: appDocs,
     graphVariant: e.graphVariant,
     excludeShadowFootways: e.excludeShadowFootways,
+    splitCurvedRoads: e.splitCurvedRoads,
     name: e.name ?? '',
     radiiPerPass: per,
     maxThreads: workerCapFor(segs, per, budget),
@@ -367,6 +372,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
                 gates: run.gates,
                 studyId: run.params.studyId,
                 studyM: run.params.isRegion ? null : run.params.studyM,
+                splitCurvedRoads: run.params.splitCurvedRoads,
               )));
     } catch (e) {
       if (mounted) {
@@ -389,6 +395,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
               studyId: run.params.studyId,
               // P26: a region study draws no circle and has no pin to move
               studyM: run.params.isRegion ? null : run.params.studyM,
+              splitCurvedRoads: run.params.splitCurvedRoads,
               onReRun: (req, onProgress) =>
                   handleRerun(run.studyDir, run.params.docs, req, onProgress: onProgress),
               onMovePin: run.params.isRegion ? null : _movePin,
@@ -467,6 +474,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
               initialExcludeMotorways: plan.excludeMotorways,
               initialGraphVariant: plan.graphVariant,
               initialExcludeShadowFootways: plan.excludeShadowFootways,
+              initialSplitCurvedRoads: plan.splitCurvedRoads,
               initialName: plan.suggestedName.isEmpty ? null : plan.suggestedName,
             )));
   }

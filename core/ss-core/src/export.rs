@@ -378,6 +378,7 @@ pub fn write_manifest(
         "buffer_factor": params.buffer_factor,
         "epsg": zone.epsg(),
         "graph_variant": params.variant.as_str(),
+        "split_curved_roads": params.simplify_tolerance_m >= 0.0,
         "nain_formula": {"NAIN": NAIN_FORMULA, "source": NAIN_SOURCE,
                           "NAIN_tk": "NC^1.2 / (TD + 2)", "NAIN_mt": "NC^1.2 / TD"},
         "radii_m": radii.iter().map(|r| radius_label(*r)).collect::<Vec<_>>(),
@@ -420,6 +421,17 @@ mod tests {
                 Some(variant.as_str()),
                 "manifest must report the variant it was actually run with"
             );
+            assert_eq!(written["split_curved_roads"].as_bool(), Some(false));
+
+            let mut params_split = params.clone();
+            params_split.simplify_tolerance_m = crate::model::Params::split_curves_tolerance_m(variant);
+            write_manifest(
+                &path, &params_split, zone, (0.0, 101.0), 500.0, 1000.0, &[400.0],
+                &CleaningSummary::default(), "test", "-", 0,
+            )
+            .unwrap();
+            let written_split: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(written_split["split_curved_roads"].as_bool(), Some(true));
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

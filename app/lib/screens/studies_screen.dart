@@ -375,7 +375,8 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 8),
           for (final s in StudySort.values)
             ListTile(
@@ -385,6 +386,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
             ),
           const SizedBox(height: 8),
         ]),
+        ),
       ),
     );
     if (choice == null) return;
@@ -563,6 +565,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                         excludeMotorways: e.excludeMotorways,
                         graphVariant: e.graphVariant,
                         excludeShadowFootways: e.excludeShadowFootways,
+                        splitCurvedRoads: e.splitCurvedRoads,
                         name: e.name,
                       ),
                       origin: shareAnchor(context));
@@ -629,7 +632,8 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 8),
           ListTile(
             leading: const Icon(Icons.folder_open_outlined, color: _text),
@@ -649,6 +653,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
           ),
           const SizedBox(height: 8),
         ]),
+        ),
       ),
     );
     if (how == null || !mounted) return;
@@ -710,6 +715,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                       initialExcludeMotorways: p.excludeMotorways,
                       initialGraphVariant: p.graphVariant,
                       initialExcludeShadowFootways: p.excludeShadowFootways,
+                      initialSplitCurvedRoads: p.splitCurvedRoads,
                       initialName: p.name)))
               .then((_) => setState(() {}));
         case ImportKind.unknown:
@@ -848,6 +854,8 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                     excludeMotorways: e.excludeMotorways,
                     graphVariant: e.graphVariant,
                     excludeShadowFootways: e.excludeShadowFootways,
+                    splitCurvedRoads:
+                        readStudyMeta(e.dir)?['split_curved_roads'] == true,
                     docs: _docs,
                     studyBox: e.studyBox,
                     regionName: e.regionName,
@@ -934,6 +942,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
               initialExcludeMotorways: plan.excludeMotorways,
               initialGraphVariant: plan.graphVariant,
               initialExcludeShadowFootways: plan.excludeShadowFootways,
+              initialSplitCurvedRoads: plan.splitCurvedRoads,
               initialName: plan.suggestedName.isEmpty ? null : plan.suggestedName,
             )));
   }
@@ -948,7 +957,8 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 8),
           const ListTile(
             title: Text('Re-run…', style: TextStyle(color: _text, fontWeight: FontWeight.w600)),
@@ -973,6 +983,26 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
             subtitle: const Text('Whole study, current settings',
                 style: TextStyle(color: _dim, fontSize: 12)),
             onTap: () => Navigator.pop(ctx, 'recompute'),
+          ),
+          ListTile(
+            key: const ValueKey('library-rerun-toggle-curves'),
+            leading: Icon(
+              e.splitCurvedRoads ? Icons.timeline : Icons.alt_route,
+              color: const Color(0xFF3FB3C6),
+            ),
+            title: Text(
+              e.splitCurvedRoads
+                  ? 'Switch curve splitting OFF & recompute'
+                  : 'Switch curve splitting ON & recompute',
+              style: const TextStyle(color: _text),
+            ),
+            subtitle: Text(
+              e.splitCurvedRoads
+                  ? 'Keep curved roads continuous between junctions (default)'
+                  : 'Split curved roads at bends (${e.isPedestrian ? "1.5" : "3"} m, depthmapX style)',
+              style: const TextStyle(color: _dim, fontSize: 12),
+            ),
+            onTap: () => Navigator.pop(ctx, 'toggle_curves'),
           ),
           // P26: a region study has no pin to move and no vehicular sibling
           if (!e.isRegion)
@@ -999,6 +1029,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
           ),
           const SizedBox(height: 8),
         ]),
+        ),
       ),
     );
     if (choice == null || !mounted) return;
@@ -1035,9 +1066,13 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
       picked = await _pickRadiiDialog(
           title: 'Remove radii', candidates: current, confirmLabel: 'Remove');
     }
-    if (choice != 'recompute' && (picked == null || picked.isEmpty)) return;
+    if (choice != 'recompute' &&
+        choice != 'toggle_curves' &&
+        (picked == null || picked.isEmpty)) {
+      return;
+    }
     if (!mounted) return;
-    if (choice == 'recompute' &&
+    if ((choice == 'recompute' || choice == 'toggle_curves') &&
         !await confirmWalkableCap(context,
             radii: current,
             hasRn: e.includeRn,
@@ -1051,6 +1086,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
     final req = switch (choice) {
       'add' => AddRadii(picked!),
       'remove' => RemoveRadii(picked!),
+      'toggle_curves' => RecomputeWithCurveSplitting(!e.splitCurvedRoads),
       _ => const RecomputeAll(),
     };
     if (!mounted) return;
@@ -1117,7 +1153,9 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                 place: e.coords,
                 studyName: sibling?.name ?? e.name,
                 gates: const [],
+                studyId: sibling?.id,
                 studyM: sibling?.studyM ?? e.studyM,
+                splitCurvedRoads: sibling?.splitCurvedRoads ?? e.splitCurvedRoads,
                 onPrepareRoute: () => prepareRouting(
                     StudyParams(
                       lat: e.lat,
@@ -1127,8 +1165,10 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                           ? const [400.0, 800.0, 1200.0, 2000.0]
                           : (sibling?.radii ?? e.radii),
                       includePrivate: e.includePrivate,
+                      excludeMotorways: sibling?.excludeMotorways ?? e.excludeMotorways,
                       graphVariant: other,
                       excludeShadowFootways: sibling?.excludeShadowFootways ?? true,
+                      splitCurvedRoads: sibling?.splitCurvedRoads ?? e.splitCurvedRoads,
                       docs: _docs,
                     ),
                     const []),
@@ -1238,6 +1278,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                       initialExcludeMotorways: e.excludeMotorways,
                       initialGraphVariant: e.graphVariant,
                       initialExcludeShadowFootways: e.excludeShadowFootways,
+                      initialSplitCurvedRoads: e.splitCurvedRoads,
                       initialName: e.name,
                     )))
             .then((_) => setState(() {}));
@@ -1289,6 +1330,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                   initialExcludeMotorways: e.excludeMotorways,
                   initialGraphVariant: e.graphVariant,
                   initialExcludeShadowFootways: e.excludeShadowFootways,
+                  initialSplitCurvedRoads: e.splitCurvedRoads,
                   initialName: e.name,
                 )));
         if (mounted) setState(() {});
@@ -1447,28 +1489,27 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                       child: _badge('TUTORIAL - NOT KEPT', _amber),
                     ),
                   ),
-                if (e.excludeMotorways && !e.isPedestrian)
-                  Positioned(
-                    left: 8,
-                    bottom: 8,
-                    right: 8,
-                    child: Align(
-                      alignment: Alignment.bottomLeft,
-                      child: _badge('NO MOTORWAYS', _teal),
-                    ),
-                  ),
-                if (e.isPedestrian)
+                if ((e.excludeMotorways && !e.isPedestrian) ||
+                    e.isPedestrian ||
+                    e.splitCurvedRoads)
                   Positioned(
                     left: 8,
                     bottom: 8,
                     right: 8,
                     // P26: a region study is walkable too; REGION says both
                     // that and that it covers a whole region, not a circle
-                    child: Align(
-                      alignment: Alignment.bottomLeft,
-                      child: e.isRegion
-                          ? _badge('REGION', _teal)
-                          : _badge('WALKABLE', _green),
+                    child: Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        if (e.isPedestrian)
+                          e.isRegion
+                              ? _badge('REGION', _teal)
+                              : _badge('WALKABLE', _green),
+                        if (e.excludeMotorways && !e.isPedestrian)
+                          _badge('NO MOTORWAYS', _teal),
+                        if (e.splitCurvedRoads) _badge('SPLIT CURVES', _teal),
+                      ],
                     ),
                   ),
               ]),
@@ -1545,6 +1586,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
       if (e.isPedestrian)
         e.isRegion ? _badge('REGION', _teal) : _badge('WALKABLE', _green),
       if (e.excludeMotorways && !e.isPedestrian) _badge('NO MOTORWAYS', _teal),
+      if (e.splitCurvedRoads) _badge('SPLIT CURVES', _teal),
       if (isHeldTutorialStudy(e.meta)) _badge('TUTORIAL - NOT KEPT', _amber),
     ];
     final metaParts = e.isRegion
@@ -1552,6 +1594,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
             e.regionName ?? 'Whole region',
             'up to ${e.radii.isEmpty ? 2 : (e.radii.reduce(math.max) / 1000).toStringAsFixed(1)} km',
             saved,
+            if (e.splitCurvedRoads) 'split curves',
           ]
         : <String>[
             areaWords(e.studyM),
@@ -1560,6 +1603,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
             saved,
             if (e.includePrivate) 'private roads',
             if (e.excludeMotorways) 'no motorways',
+            if (e.splitCurvedRoads) 'split curves',
           ];
     return GestureDetector(
       onSecondaryTapUp: (_) => _studyMenu(e),

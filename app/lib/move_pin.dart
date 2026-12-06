@@ -40,6 +40,7 @@ class MovedStudyPlan {
 
   /// P33: the vehicular study's motorway switch, carried to the moved copy.
   final bool excludeMotorways;
+  final bool splitCurvedRoads;
   final String graphVariant;
   final bool excludeShadowFootways;
   final String suggestedName;
@@ -69,6 +70,7 @@ class MovedStudyPlan {
     required this.radii,
     required this.includePrivate,
     this.excludeMotorways = false,
+    this.splitCurvedRoads = false,
     required this.graphVariant,
     required this.excludeShadowFootways,
     required this.suggestedName,
@@ -179,6 +181,7 @@ MovedStudyPlan planMovedStudy(String docs, String oldDir, double newLat, double 
     radii: radii,
     includePrivate: includePrivate,
     excludeMotorways: graphVariant != 'pedestrian' && meta['exclude_motorways'] == true,
+    splitCurvedRoads: meta['split_curved_roads'] == true,
     graphVariant: graphVariant,
     excludeShadowFootways: excludeShadowFootways,
     suggestedName: (oldName == null || oldName.isEmpty) ? '' : '$oldName (moved)',
@@ -213,6 +216,7 @@ void applyMovedStudyPlan(MovedStudyPlan plan) {
     if (plan.customStudyM) 'custom_study_m': true,
     'include_private': plan.includePrivate,
     if (plan.excludeMotorways) 'exclude_motorways': true,
+    if (plan.splitCurvedRoads) 'split_curved_roads': true,
     'graph_variant': plan.graphVariant,
     'exclude_shadow_footways': plan.excludeShadowFootways,
     // P26 + P32: a walkable study has no Rn

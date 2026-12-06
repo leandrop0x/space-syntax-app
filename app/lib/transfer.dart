@@ -36,6 +36,7 @@ class SharedPin {
 
   /// P33: the vehicular motorway switch
   final bool excludeMotorways;
+  final bool splitCurvedRoads;
   const SharedPin({
     required this.lat,
     required this.lon,
@@ -46,6 +47,7 @@ class SharedPin {
     this.excludeShadowFootways = true,
     this.name,
     this.excludeMotorways = false,
+    this.splitCurvedRoads = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -62,6 +64,7 @@ class SharedPin {
         'radii': radii,
         'include_private': includePrivate,
         if (excludeMotorways) 'exclude_motorways': true,
+        if (splitCurvedRoads) 'split_curved_roads': true,
         'graph_variant': graphVariant,
         'exclude_shadow_footways': excludeShadowFootways,
         if (name != null && name!.isNotEmpty) 'name': name,
@@ -89,6 +92,7 @@ class SharedPin {
             .toList(),
         includePrivate: m['include_private'] == true,
         excludeMotorways: m['exclude_motorways'] == true,
+        splitCurvedRoads: m['split_curved_roads'] == true,
         graphVariant: (m['graph_variant'] as String?) ?? 'vehicular',
         excludeShadowFootways: (m['exclude_shadow_footways'] as bool?) ?? true,
         name: m['name'] as String?,
