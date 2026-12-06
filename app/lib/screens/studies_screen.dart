@@ -953,11 +953,16 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
   Future<void> _rerunMenu(StudyEntry e) async {
     final choice = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: _surface,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+          ),
+          child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 8),
           const ListTile(
@@ -1029,6 +1034,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
           ),
           const SizedBox(height: 8),
         ]),
+        ),
         ),
       ),
     );

@@ -1037,16 +1037,17 @@ class _ResultsScreenState extends State<ResultsScreen>
     final canSwitch = widget.onReRun != null && !isRegion;
     final choice = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: _surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => SafeArea(
-        // Six possible entries (add/remove/recompute/move/run-as-variant)
-        // plus the header no longer reliably fits every window height this
-        // sheet can open at — scrolls instead of clipping a few pixels off
-        // the bottom, the same fix the phone action bar needed.
-        child: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+          ),
+          child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1150,6 +1151,7 @@ class _ResultsScreenState extends State<ResultsScreen>
               const SizedBox(height: 8),
             ],
           ),
+        ),
         ),
       ),
     );
