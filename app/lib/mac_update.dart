@@ -17,8 +17,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-const _manifestUrl =
+const _macManifestUrl =
     'https://github.com/leandrop0x/ss-extracts/releases/download/mac-latest/mac-latest.json';
+const _linuxManifestUrl =
+    'https://github.com/leandrop0x/ss-extracts/releases/download/linux-latest/linux-latest.json';
+
+String get _manifestUrl =>
+    Platform.isLinux ? _linuxManifestUrl : _macManifestUrl;
 
 const _throttle = Duration(hours: 24);
 
@@ -47,6 +52,9 @@ typedef ManifestFetcher = Future<String?> Function();
 /// bundle. Anything short of a clean `CFBundleVersion` integer — a missing
 /// file, a stripped key, a non-numeric value — is null, not a crash.
 int? readOwnBuildNumber({String? path}) {
+  if (path == null && Platform.isLinux) {
+    return readLinuxBuildNumber();
+  }
   try {
     final exeDir = File(Platform.resolvedExecutable).parent;
     final p = path ?? '${exeDir.parent.path}/Info.plist';
@@ -55,6 +63,23 @@ int? readOwnBuildNumber({String? path}) {
         .firstMatch(xml);
     if (m == null) return null;
     return int.tryParse(m.group(1)!.trim());
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Reads the build number from a Flutter Linux bundle's `version.json`
+/// (`data/flutter_assets/version.json` beside the executable).
+int? readLinuxBuildNumber({String? path}) {
+  try {
+    final exeDir = File(Platform.resolvedExecutable).parent;
+    final p = path ?? '${exeDir.path}/data/flutter_assets/version.json';
+    final m = jsonDecode(File(p).readAsStringSync());
+    if (m is! Map) return null;
+    final raw = m['build_number'];
+    if (raw is num) return raw.toInt();
+    if (raw is String) return int.tryParse(raw.trim());
+    return null;
   } catch (_) {
     return null;
   }
@@ -173,7 +198,7 @@ Future<UpdateInfo?> checkForUpdate(
   DateTime Function() now = DateTime.now,
   int? ownBuild,
 }) async {
-  if (!Platform.isMacOS && ownBuild == null) return null;
+  if (!Platform.isMacOS && !Platform.isLinux && ownBuild == null) return null;
   final state = _loadState(docsDir);
   final last = state.lastChecked;
   if (last != null &&

@@ -1728,7 +1728,8 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
               ),
               onPressed: () async {
                 try {
-                  await Process.run('open', [info.url]);
+                  await Process.run(
+                      Platform.isLinux ? 'xdg-open' : 'open', [info.url]);
                 } catch (_) {}
               },
               child: const Text('Download', style: TextStyle(fontWeight: FontWeight.w600)),

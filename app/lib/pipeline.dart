@@ -454,33 +454,42 @@ Future<void> drainSidecarWrites() => _drainSidecarWrites();
 /// parse, running beside the copy the results screen already holds, is what got
 /// the app killed mid-export.
 Future<void> buildStudySidecars(String studyDir) {
-  final raw = Isolate.run(() {
-    try {
-      final payload = File('$studyDir/engine_out.json');
-      if (!payload.existsSync()) return;
-      writeThumbnail(studyDir, payload.readAsStringSync());
+  // Spawn and track from Zone.root (matching StudyRun._release): when
+  // StudiesScreen._backfillThumbs runs inside a widget test's FakeAsync zone,
+  // a zone-bound Future whose isolate finishes after the test exits would
+  // never complete, hanging a later _drainSidecarWrites() forever on CI VMs.
+  return Zone.root.run(() {
+    final raw = Isolate.run(() {
       try {
-        final meta = jsonDecode(
-            File('$studyDir/meta.json').readAsStringSync()) as Map<String, dynamic>;
-        AtlasData.load('$studyDir/engine_out.json',
-                (meta['lat'] as num).toDouble(), (meta['lon'] as num).toDouble())
-            .writeBinary(studyDir);
+        final payload = File('$studyDir/engine_out.json');
+        if (!payload.existsSync()) return;
+        writeThumbnail(studyDir, payload.readAsStringSync());
+        try {
+          final meta = jsonDecode(
+                  File('$studyDir/meta.json').readAsStringSync())
+              as Map<String, dynamic>;
+          AtlasData.load('$studyDir/engine_out.json',
+                  (meta['lat'] as num).toDouble(),
+                  (meta['lon'] as num).toDouble())
+              .writeBinary(studyDir);
+        } catch (_) {
+          // no sidecar: the atlas falls back to the payload, just more expensively
+        }
       } catch (_) {
-        // no sidecar: the atlas falls back to the payload, just more expensively
+        // The folder can vanish under this — deleted, or a re-run already
+        // rewrote it — while the isolate is mid-read. No sidecar is fine; a
+        // study that failed to save is the only thing that isn't (thumbnail.dart).
       }
-    } catch (_) {
-      // The folder can vanish under this — deleted, or a re-run already
-      // rewrote it — while the isolate is mid-read. No sidecar is fine; a
-      // study that failed to save is the only thing that isn't (thumbnail.dart).
-    }
+    });
+    // A future that can never throw, so `_drainSidecarWrites` is safe to await
+    // unconditionally — the raw future above still carries its own errors for
+    // anyone who awaits `buildStudySidecars` directly (nobody currently does).
+    final tracked = raw.catchError((_) {});
+    _pendingSidecarWrites.add(tracked);
+    unawaited(
+        tracked.whenComplete(() => _pendingSidecarWrites.remove(tracked)));
+    return raw;
   });
-  // A future that can never throw, so `_drainSidecarWrites` is safe to await
-  // unconditionally — the raw future above still carries its own errors for
-  // anyone who awaits `buildStudySidecars` directly (nobody currently does).
-  final tracked = raw.catchError((_) {});
-  _pendingSidecarWrites.add(tracked);
-  unawaited(tracked.whenComplete(() => _pendingSidecarWrites.remove(tracked)));
-  return raw;
 }
 
 /// Give a study a legible name (owner request: studies should not be

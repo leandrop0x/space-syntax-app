@@ -51,6 +51,14 @@ void main() {
       File(p).writeAsStringSync('<plist><dict></dict></plist>');
       expect(readOwnBuildNumber(path: p), isNull);
     });
+
+    test('reads build_number from a Linux bundle version.json', () {
+      final p = '$docs/version.json';
+      File(p).writeAsStringSync(
+          '{"app_name":"foreground","version":"1.1.0","build_number":"51"}');
+      expect(readLinuxBuildNumber(path: p), 51);
+      expect(readLinuxBuildNumber(path: '$docs/missing.json'), isNull);
+    });
   });
 
   group('parseManifest', () {

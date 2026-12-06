@@ -121,6 +121,64 @@ cp -f "$SO" "$BUNDLE_DIR/lib/libss_ffi.so"
 BUNDLE_GATE=$(nm -gD "$BUNDLE_DIR/lib/libss_ffi.so" | grep -cE " T ss_(run_study|free_string|stage_load|stage_clean|stage_analyze|stage_analyze_chunk|stage_normalize|stage_free|route)$" || true)
 [ "$BUNDLE_GATE" = "9" ] || { echo "GATE FAILED: bundled libss_ffi.so has $BUNDLE_GATE/9 symbols" >&2; exit 1; }
 
+# Write one-command updater (fetches linux-latest.json, verifies sha256, installs)
+cat > "$BUNDLE_DIR/update.sh" <<'UPD'
+#!/usr/bin/env bash
+set -euo pipefail
+
+MANIFEST_URL="https://github.com/leandrop0x/ss-extracts/releases/download/linux-latest/linux-latest.json"
+FORCE="${1:-}"
+
+INSTALLED_BUILD=0
+VER_JSON="$HOME/.local/opt/SpaceSyntaxApp/data/flutter_assets/version.json"
+if [ -f "$VER_JSON" ]; then
+  INSTALLED_BUILD=$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1])).get("build_number", 0)))' "$VER_JSON" 2>/dev/null || echo 0)
+fi
+
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+echo "Checking $MANIFEST_URL ..."
+curl -fsSL "$MANIFEST_URL" -o "$TMP_DIR/linux-latest.json"
+
+read -r REMOTE_BUILD SHORT_VER URL EXPECTED_SHA < <(python3 - "$TMP_DIR/linux-latest.json" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1]))
+url = str(m["url"])
+if not url.startswith("https://github.com/leandrop0x/ss-extracts/"):
+    raise SystemExit(f"Untrusted download URL: {url}")
+print(int(m["build"]), m.get("short", ""), url, m.get("sha256", ""))
+PY
+)
+
+if [ "$FORCE" != "--force" ] && [ "$INSTALLED_BUILD" -ge "$REMOTE_BUILD" ]; then
+  echo "SpaceSyntaxApp is already up to date (Build $INSTALLED_BUILD)."
+  exit 0
+fi
+
+echo "Downloading SpaceSyntaxApp $SHORT_VER (Build $REMOTE_BUILD) ..."
+curl -fL "$URL" -o "$TMP_DIR/release.tar.gz"
+
+if [ -n "$EXPECTED_SHA" ]; then
+  ACTUAL_SHA=$(sha256sum "$TMP_DIR/release.tar.gz" | awk '{print $1}')
+  if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+    echo "ERROR: SHA-256 mismatch! Expected $EXPECTED_SHA, got $ACTUAL_SHA" >&2
+    exit 1
+  fi
+  echo "Verified SHA-256: $ACTUAL_SHA"
+fi
+
+tar -xzf "$TMP_DIR/release.tar.gz" -C "$TMP_DIR"
+EXTRACTED_INSTALL=$(find "$TMP_DIR" -maxdepth 2 -name install.sh | head -1)
+if [ -z "$EXTRACTED_INSTALL" ]; then
+  echo "ERROR: install.sh not found in archive" >&2
+  exit 1
+fi
+bash "$EXTRACTED_INSTALL"
+echo "Updated to SpaceSyntaxApp $SHORT_VER (Build $REMOTE_BUILD)."
+UPD
+chmod +x "$BUNDLE_DIR/update.sh"
+
 # Write user-local desktop installer/uninstaller (works on Omarchy Walker & Ubuntu GNOME without sudo)
 cat > "$BUNDLE_DIR/install.sh" <<'INST'
 #!/usr/bin/env bash
@@ -136,6 +194,7 @@ rm -rf "$DEST_OPT"/*
 cp -a "$SRC_DIR"/. "$DEST_OPT"/
 
 ln -sf "$DEST_OPT/SpaceSyntaxApp" "$DEST_BIN/spacesyntaxapp"
+[ -x "$DEST_OPT/update.sh" ] && ln -sf "$DEST_OPT/update.sh" "$DEST_BIN/spacesyntaxapp-update"
 [ -x "$DEST_OPT/ss-cli" ] && ln -sf "$DEST_OPT/ss-cli" "$DEST_BIN/ss-cli"
 [ -f "$DEST_OPT/data/app_icon.png" ] && cp -f "$DEST_OPT/data/app_icon.png" "$DEST_ICO/dev.leandrop0x.foreground.png"
 
@@ -161,6 +220,7 @@ command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t 
 echo "Installed SpaceSyntaxApp to $DEST_OPT"
 echo "  - App launcher entry : $DEST_APP/dev.leandrop0x.foreground.desktop (Walker / GNOME / Rofi)"
 echo "  - CLI symlink        : $DEST_BIN/spacesyntaxapp"
+echo "  - Updater command    : $DEST_BIN/spacesyntaxapp-update"
 INST
 chmod +x "$BUNDLE_DIR/install.sh"
 
@@ -168,7 +228,7 @@ cat > "$BUNDLE_DIR/uninstall.sh" <<'UNINST'
 #!/usr/bin/env bash
 set -euo pipefail
 rm -rf "$HOME/.local/opt/SpaceSyntaxApp"
-rm -f "$HOME/.local/bin/spacesyntaxapp" "$HOME/.local/bin/ss-cli"
+rm -f "$HOME/.local/bin/spacesyntaxapp" "$HOME/.local/bin/spacesyntaxapp-update" "$HOME/.local/bin/ss-cli"
 rm -f "$HOME/.local/share/applications/dev.leandrop0x.foreground.desktop"
 rm -f "$HOME/.local/share/icons/hicolor/512x512/apps/dev.leandrop0x.foreground.png"
 echo "Uninstalled SpaceSyntaxApp from ~/.local"
@@ -187,6 +247,8 @@ rm -rf "$STAGE_DIR"
 SHA_CMD="sha256sum"
 command -v sha256sum >/dev/null 2>&1 || SHA_CMD="shasum -a 256"
 $SHA_CMD "$TARBALL" | tee "${TARBALL}.sha256"
+cp -f "$BUNDLE_DIR/update.sh" "$OUT_DIR/install-linux.sh"
+chmod +x "$OUT_DIR/install-linux.sh"
 
 if [ "$INSTALL_LOCAL" = "1" ]; then
   echo ""

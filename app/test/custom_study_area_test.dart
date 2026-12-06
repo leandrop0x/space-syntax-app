@@ -30,8 +30,11 @@ void main() {
   late Directory tmp;
   late String docs;
 
-  setUpAll(() async {
-    await initPaths();
+  setUpAll(() {
+    containerRoot = Directory.systemTemp
+        .createTempSync('custom_study_area_root')
+        .path;
+    Directory(appDocs).createSync(recursive: true);
   });
 
   setUp(() async {
