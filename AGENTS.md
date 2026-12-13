@@ -15,26 +15,26 @@ in `app/`.
 **Owner:** Leandro Poco. Urbanist and space syntax expert, not a systems
 programmer. Explain in plain English, short and scannable.
 
-## Live state (updated 13 Dec 2026)
+## Live state (updated 13 Dec 2026, Build 52 shipped)
 
-- **Live build:** `1.1.0+51` (Build 51), `main` at `d43425c`.
-- **Build 51 adds:** curve splitting as a per-study setting, OFF by default.
-  Off gives build 46's results; on gives build 50's. See
-  `docs/next-builder-curve-splitting-setting.md`.
+- **Live build:** `1.1.0+52` (Build 52), `main` at `a745ae6`.
+- **Build 52 adds:** OpenStreetMap place search (Android/Linux/Windows) and the
+  `coverage.json` download pre-check. Engine unchanged since Build 51, where
+  curve splitting became a per-study setting, OFF by default (off = build 46
+  results, on = build 50). See `docs/next-builder-curve-splitting-setting.md`.
 
 | Platform | Where it is | How it is built |
 |---|---|---|
-| macOS (universal) | `mac-51` + `mac-latest.json` on `leandrop0x/ss-extracts` | `tools/build-macos.sh`, `tools/notarize-macos.sh` |
-| iOS / iPadOS | TestFlight, build 51 VALID | `tools/build-ios.sh`, `tools/asc-status.py 51` |
+| macOS (universal) | `mac-52` + `mac-latest.json` on `leandrop0x/ss-extracts` | `tools/build-macos.sh`, `tools/notarize-macos.sh` |
+| iOS / iPadOS | TestFlight, build 52 VALID | `tools/build-ios.sh`, `tools/upload-ios.sh`, `tools/asc-status.py 52` |
 | Android | Play: internal testing + closed test (Alpha) | `tools/build-android.sh bundle` (Shorebird needs `shorebird login` again) |
-| Linux x64 | `linux-51` + `linux-latest` on `ss-extracts` | `.github/workflows/linux-release.yml`, `tools/build-linux.sh` |
+| Linux x64 | `linux-52` + `linux-latest` on `ss-extracts` (mirrored by hand: no `SS_EXTRACTS_TOKEN` secret) | `.github/workflows/linux-release.yml`, `tools/build-linux.sh` |
 | Windows x64 | CI engine parity only, no public installer yet | `.github/workflows/windows-release.yml`, `tools/build-windows.ps1` |
 
 **Active plan:** `SpaceSyntaxApp Docs/SpaceSyntaxApp - Audit Roadmap &
 Execution Ledger (Post-Build 51).pdf` (one level above this repo).
 - L0: these pointer files and a status refresh.
-- L1, Build 52: OpenStreetMap place search on Android, Linux and Windows, and
-  skipping wasted extract downloads outside covered areas.
+- L1, Build 52: SHIPPED 13 Dec.
 - L2, Build 53: bundled fonts, and a clean `pubspec.yaml` description.
 - L3–L4, Builds 54–55: Google Drive sync on all 5 platforms, delete
   tombstones, optional bundle backup.

@@ -1,16 +1,20 @@
 ## CURRENT STATE — 13 Dec 2026 (read this first; everything below is history)
 
-**Live: Build 51 (`1.1.0+51`), `main` @ `d43425c`.** Curve splitting is a per-study setting, OFF by default (off = build 46 results, on = build 50 results). Gates passed: Rust 107/107 on both Mac slices, `depthmapXcli` v0.9.1 9/9 ACCEPTED, CSV parity (off vs 46, on vs 50), `flutter analyze` 0, `flutter test` 394/394.
+**Live: Build 52 (`1.1.0+52`), `main` @ `a745ae6`.** Dart-only build on top of Build 51 (engine untouched, results identical to 51). Adds: OpenStreetMap place search where Apple Maps is absent (`app/lib/osm_search.dart`: Photon as you type after 450 ms; Nominatim only on Enter, max 1/s, per its usage policy; never alongside Apple Maps), and the `coverage.json` pre-check in `app/lib/extracts.dart` (methods spec R2.3): pins outside the 14 pre-built PH regions go straight to Overpass with zero GitHub requests, and a study straddling a coverage edge now gets its whole network from Overpass instead of a silently partial one. Gates: `flutter analyze` 0, `flutter test` 420 passed / 7 skipped / 0 failed (394 at 51 + 26 new), 9/9 `ss_*` symbols in every binary.
 
-| Platform | Build 51 status |
+| Platform | Build 52 status |
 |---|---|
-| macOS | `mac-51` DMG + `mac-latest.json` on `ss-extracts`, notarized (sha256 `690e137f…`) |
-| iOS / iPadOS | TestFlight VALID (`tools/asc-status.py 51`) |
-| Android | Play internal testing live; closed test (Alpha) submitted. Built with `build-android.sh bundle` because Shorebird credentials expired (`shorebird login` needed before the next OTA patch) |
-| Linux x64 | `linux-51` + `linux-latest` on `ss-extracts` via `.github/workflows/linux-release.yml` (Ubuntu 22.04 baseline); in-app update check reads `linux-latest.json` |
+| macOS | `mac-52` DMG + `mac-latest.json` on `ss-extracts`; notarized + stapled (sha256 `2c3f7c7f…774e`, 31,127,389 B); launched and stayed up |
+| iOS / iPadOS | TestFlight VALID (`tools/asc-status.py 52`), delivery `c7dde16d-08b3-44a7-aaaa-6e8b9258cc83` |
+| Android | AAB (sha256 `ed5c637c…c91e`) via `build-android.sh bundle` (Shorebird still needs `shorebird login`); Play internal testing live 13 Dec 12:42; closed test (Alpha) + Data safety update ("In-app search history": collected, not shared, ephemeral, optional, app functionality) submitted for review. Owner drags the AAB in (Play web upload limit) |
+| Linux x64 | CI built `linux-52` on `leandrop0x/space-syntax-app`; **mirrored by hand** to `ss-extracts` `linux-52` + `linux-latest.json` (sha256 `98ae6623…c906`) because the repo has no `SS_EXTRACTS_TOKEN` secret — same as build 51 |
 | Windows x64 | CI engine parity only; the 4 uncommitted installer files belong to another session; do not touch |
 
-**Next (owner-approved 11 Dec 2026):** `SpaceSyntaxApp Docs/SpaceSyntaxApp - Audit Roadmap & Execution Ledger (Post-Build 51).pdf`. L0: root `AGENTS.md`/`CLAUDE.md` + this block (done 13 Dec). L1 → Build 52: OSM Photon/Nominatim place search for Android/Linux/Windows, plus a `coverage.json` check so pins outside pre-built cells skip the 404 probes. L2 → Build 53: bundled fonts + clean `pubspec.yaml` description (**no studio branding**: the app stays an independent open-source community tool). L3–L4 → Builds 54–55: Drive sync on all 5 OSes, tombstones, optional bundle backup. **Never change the store ID `dev.leandrop0x.foreground`.**
+**Published 13 Dec (owner's yes):** `coverage.json` on the `extracts` release (1,027 cells, 14 regions, sha256 `c07c606a…0426`; regenerate with `ss-extracts/make_coverage.py`, or `build_cells.py` writes it); privacy policy on `ss-extracts` main (OpenStreetMap search; Linux covered). Note: the weekly `build-extracts.yml` uploads `cells/*` to `extracts`, which now includes a fresh `coverage.json` for the same regions.
+
+**Old builds archived** (13 Dec, owner's request) outside Dropbox: `/Volumes/LRP 48GB M4Pro Dock/SpaceSyntaxApp-build-archive/` (AAB 49–50, DMG 47–51). Only build 52 artefacts remain in Dropbox.
+
+**Next:** L2 → Build 53: bundled open-licence UI + mono fonts (same widths on every OS, full Unicode in the atlas) + clean `pubspec.yaml` description (**no studio branding**: the app stays an independent open-source community tool). L3–L4 → Builds 54–55: Drive sync on all 5 OSes, tombstones, optional bundle backup. Plan: `SpaceSyntaxApp Docs/SpaceSyntaxApp - Audit Roadmap & Execution Ledger (Post-Build 51).pdf`; overview: `SpaceSyntaxApp Docs/SpaceSyntaxApp - Technical Introduction & Architecture (A3, Build 52 candidate).pdf`. **Never change the store ID `dev.leandrop0x.foreground`.**
 
 ---
 
