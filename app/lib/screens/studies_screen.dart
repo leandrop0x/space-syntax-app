@@ -1421,7 +1421,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                 fontSize: 9,
                 letterSpacing: 1.0,
                 color: color,
-                fontFamily: 'monospace')),
+                fontFamily: 'IBMPlexMono')),
       );
 
   /// One study as a little map. The picture is the point: a grid of coordinates
@@ -1541,7 +1541,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                                 fontSize: 13.5,
                                 fontWeight:
                                     named ? FontWeight.w600 : FontWeight.normal,
-                                fontFamily: named ? null : 'monospace',
+                                fontFamily: named ? null : 'IBMPlexMono',
                                 color: _text)),
                         const SizedBox(height: 2),
                         Text(
@@ -1644,7 +1644,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                             fontSize: 15,
                             fontWeight:
                                 named ? FontWeight.w600 : FontWeight.normal,
-                            fontFamily: named ? null : 'monospace',
+                            fontFamily: named ? null : 'IBMPlexMono',
                             color: _text)),
                     if (badges.isNotEmpty) ...[
                       const SizedBox(height: 5),
@@ -1751,7 +1751,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                    fontSize: 10.5, color: _dim, fontFamily: 'monospace')),
+                    fontSize: 10.5, color: _dim, fontFamily: 'IBMPlexMono')),
           ),
       ]),
     );

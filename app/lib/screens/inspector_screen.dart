@@ -301,7 +301,7 @@ class _InspectorScreenState extends State<InspectorScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontSize: 11, fontFamily: 'monospace', color: _dim)),
+                            fontSize: 11, fontFamily: 'IBMPlexMono', color: _dim)),
                   ]),
                 ),
               ),
@@ -641,7 +641,7 @@ class _InspectorScreenState extends State<InspectorScreen> {
               Text(
                   '${p?.highway ?? '?'} - ${p == null ? '?' : p.lengthM.toStringAsFixed(0)} m',
                   style: const TextStyle(
-                      fontSize: 12, fontFamily: 'monospace', color: Color(0xFF9AA5B2))),
+                      fontSize: 12, fontFamily: 'IBMPlexMono', color: Color(0xFF9AA5B2))),
             ]),
           ),
           InkWell(
@@ -831,7 +831,7 @@ class _InspectorPainter extends CustomPainter {
               style: TextStyle(
                   fontSize: 9 / z,
                   color: const Color(0xFFE8EEF6),
-                  fontFamily: 'monospace')),
+                  fontFamily: 'IBMPlexMono')),
           textDirection: TextDirection.ltr,
         )..layout();
         tp.paint(canvas, mid + Offset(3 / z, 3 / z));

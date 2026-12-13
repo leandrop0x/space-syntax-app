@@ -20,6 +20,7 @@ import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -230,6 +231,33 @@ class _Tile {
   _Tile(this.image, this.mx0, this.myTop, this.size);
 }
 
+Uint8List? _cachedAtlasFontRegular;
+Uint8List? _cachedAtlasFontBold;
+
+/// Loads the bundled OFL IBM Plex Sans TTF bytes once on the main isolate so
+/// they can be handed across [Isolate.run] to [_buildSync]. Bare Dart unit
+/// tests without a Flutter asset bundle fall back to reading the same files
+/// directly from `assets/fonts/`.
+Future<(Uint8List?, Uint8List?)> _loadAtlasFonts() async {
+  if (_cachedAtlasFontRegular != null && _cachedAtlasFontBold != null) {
+    return (_cachedAtlasFontRegular, _cachedAtlasFontBold);
+  }
+  Future<Uint8List?> readOne(String assetPath) async {
+    try {
+      final bd = await rootBundle.load(assetPath);
+      return bd.buffer.asUint8List(bd.offsetInBytes, bd.lengthInBytes);
+    } catch (_) {
+      final f = File(assetPath);
+      if (f.existsSync()) return f.readAsBytesSync();
+      return null;
+    }
+  }
+  _cachedAtlasFontRegular ??=
+      await readOne('assets/fonts/IBMPlexSans-Regular.ttf');
+  _cachedAtlasFontBold ??= await readOne('assets/fonts/IBMPlexSans-Bold.ttf');
+  return (_cachedAtlasFontRegular, _cachedAtlasFontBold);
+}
+
 Future<String> buildAtlasPdf({
   required String enginePayloadPath,
   required double lat,
@@ -263,8 +291,10 @@ Future<String> buildAtlasPdf({
   // tests only: build on this isolate, so what the PDF library prints can be
   // captured (a background isolate's output cannot be)
   bool inProcess = false,
-}) =>
-    inProcess ? _buildSync(
+}) async {
+  final (fontReg, fontBold) = await _loadAtlasFonts();
+  return inProcess
+      ? _buildSync(
           enginePayloadPath: enginePayloadPath,
           lat: lat,
           lon: lon,
@@ -287,7 +317,10 @@ Future<String> buildAtlasPdf({
           foregroundOnly: foregroundOnly,
           frame: frame,
           compress: compress,
-        ) : Isolate.run(() => _buildSync(
+          fontRegularBytes: fontReg,
+          fontBoldBytes: fontBold,
+        )
+      : Isolate.run(() => _buildSync(
           enginePayloadPath: enginePayloadPath,
           lat: lat,
           lon: lon,
@@ -310,7 +343,10 @@ Future<String> buildAtlasPdf({
           foregroundOnly: foregroundOnly,
           frame: frame,
           compress: compress,
+          fontRegularBytes: fontReg,
+          fontBoldBytes: fontBold,
         ));
+}
 
 /// Pages an atlas will have for a given selection — the same arithmetic the
 /// builder uses, so the chooser can be honest before anything is built.
@@ -453,6 +489,8 @@ Future<String> _buildSync({
   bool foregroundOnly = false,
   StudyFrame? frame,
   bool compress = true,
+  Uint8List? fontRegularBytes,
+  Uint8List? fontBoldBytes,
 }) async {
   final fg = foreground ?? _noForeground;
   // no filter, no foreground pages (and "foreground only" has nothing to print)
@@ -463,10 +501,19 @@ Future<String> _buildSync({
   // for the measurements that forced this.
   final res = AtlasData.loadFor(
       File(enginePayloadPath).parent.path, lat, lon);
+  final ttfBase = fontRegularBytes != null
+      ? pw.Font.ttf(ByteData.sublistView(fontRegularBytes))
+      : null;
+  final ttfBold = fontBoldBytes != null
+      ? pw.Font.ttf(ByteData.sublistView(fontBoldBytes))
+      : ttfBase;
   final doc = pw.Document(
     title: 'Space Syntax Baseline Analysis - ${studyName ?? place}',
     producer: 'SpaceSyntaxApp',
     compress: compress,
+    theme: ttfBase != null
+        ? pw.ThemeData.withFont(base: ttfBase, bold: ttfBold)
+        : null,
   );
   final now = DateTime.now().toIso8601String().split('T').first;
   final cleaning = res.cleaning;
@@ -483,10 +530,12 @@ Future<String> _buildSync({
   final siteLabel =
       (studyName == null || studyName.isEmpty) ? 'Study pin' : studyName;
   final tiles = _loadTiles(tilesDir, res, doc.document, frame: frame);
-  // map furniture (north arrow, scale bar) draws raw text, so it needs a font
-  // belonging to THIS document - one created from a throwaway PdfDocument
-  // produces a malformed font reference that some readers reject.
-  final font = PdfFont.helvetica(doc.document);
+  // map furniture (north arrow, scale bar, site label) draws raw text, so it
+  // needs a font belonging to THIS document — using the bundled Unicode TTF
+  // prevents Helvetica Unicode warnings on accented study names.
+  final font = fontRegularBytes != null
+      ? PdfTtfFont(doc.document, ByteData.sublistView(fontRegularBytes))
+      : PdfFont.helvetica(doc.document);
   // ---- transparency pages: what the cleaning did, before any results ----
   final studyDir = File(enginePayloadPath).parent.path;
   List<List<List<double>>>? rawLines;

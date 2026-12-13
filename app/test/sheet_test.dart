@@ -13,6 +13,8 @@ import 'package:foreground/atlas_pdf.dart';
 import 'package:foreground/engine.dart' as engine;
 import 'package:foreground/frames.dart';
 import 'package:foreground/sheet.dart';
+
+import 'pdf_text_helper.dart';
 import 'package:image/image.dart' as img;
 
 const _fixture = '../tools/fixtures-irregular.json';
@@ -74,7 +76,7 @@ void main() {
       foregroundSection: false,
       compress: false,
     );
-    final text = latin1.decode(File(pdf).readAsBytesSync());
+    final text = extractPdfTokens(pdf).map((t) => '($t)').join(' ');
     var checked = 0;
     for (final m in atlasMeasures) {
       for (final r in data.radii) {

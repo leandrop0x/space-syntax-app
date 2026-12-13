@@ -127,7 +127,7 @@ class _RegionStudyDialogState extends State<RegionStudyDialog> {
               fontSize: 9.5,
               letterSpacing: 1.0,
               color: _green,
-              fontFamily: 'monospace',
+              fontFamily: 'IBMPlexMono',
             ),
           ),
         ),
@@ -154,7 +154,7 @@ class _RegionStudyDialogState extends State<RegionStudyDialog> {
                   fontSize: 10.5,
                   letterSpacing: 1.2,
                   color: _dim,
-                  fontFamily: 'monospace',
+                  fontFamily: 'IBMPlexMono',
                 ),
               ),
               const SizedBox(height: 8),
@@ -246,7 +246,7 @@ class _RegionStudyDialogState extends State<RegionStudyDialog> {
                                   fontSize: 10,
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: 0.8,
-                                  fontFamily: 'monospace',
+                                  fontFamily: 'IBMPlexMono',
                                   color: _splitCurvedRoads
                                       ? const Color(0xFF3FB3C6)
                                       : _dim,

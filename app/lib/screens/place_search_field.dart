@@ -401,7 +401,7 @@ class PlaceSearchFieldState extends State<PlaceSearchField> {
               style: const TextStyle(
                   fontSize: 10.5,
                   letterSpacing: 1.3,
-                  fontFamily: 'monospace',
+                  fontFamily: 'IBMPlexMono',
                   color: _teal)),
           Text(sub, style: const TextStyle(fontSize: 11, color: _dim)),
         ]),

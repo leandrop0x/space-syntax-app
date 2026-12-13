@@ -663,7 +663,7 @@ class _PinScreenState extends State<PinScreen> {
                     style: TextStyle(
                         fontSize: 10.5,
                         letterSpacing: 1.5,
-                        fontFamily: 'monospace',
+                        fontFamily: 'IBMPlexMono',
                         color: Color(0xFF6E7987))),
                 SizedBox(height: 2),
                 Text('Drop a pin',
@@ -1071,7 +1071,7 @@ class _PinScreenState extends State<PinScreen> {
                             fontSize: 10.5,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.8,
-                            fontFamily: 'monospace',
+                            fontFamily: 'IBMPlexMono',
                             color: splitCurvedRoads
                                 ? const Color(0xFF3FB3C6)
                                 : _dim,
@@ -1411,7 +1411,7 @@ class _PinScreenState extends State<PinScreen> {
           const SizedBox(height: 6),
           TextField(
             controller: ctl,
-            style: const TextStyle(fontFamily: 'monospace', color: _text, fontSize: 15),
+            style: const TextStyle(fontFamily: 'IBMPlexMono', color: _text, fontSize: 15),
             keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
             onSubmitted: (_) => _applyTypedCoords(),
             onTapOutside: (_) {

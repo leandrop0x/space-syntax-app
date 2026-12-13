@@ -12,6 +12,8 @@ import 'package:foreground/export_share.dart';
 import 'package:foreground/frames.dart';
 import 'package:foreground/sheet.dart';
 
+import 'pdf_text_helper.dart';
+
 const _fixture = '../tools/fixtures-irregular.json';
 
 // main's own wording (atlas_pdf.dart at 8a6b226), copied verbatim
@@ -24,10 +26,7 @@ const _mainCoverFade =
 
 /// Every text string a PDF draws, in order (the document is uncompressed).
 List<String> _pdfStrings(String path) =>
-    RegExp(r'\((?:[^()\\]|\\.)*\)')
-        .allMatches(latin1.decode(File(path).readAsBytesSync()))
-        .map((m) => m.group(0)!)
-        .toList();
+    extractPdfTokens(path).map((t) => '($t)').toList();
 
 SheetSpec _spec({double? band}) => SheetSpec(
   frame: const StudyFrame(

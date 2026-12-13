@@ -14,13 +14,13 @@ import 'package:foreground/engine.dart' as engine;
 import 'package:foreground/export_share.dart';
 import 'package:foreground/models.dart';
 
+import 'pdf_text_helper.dart';
+
 const _fixture = '../tools/fixtures-irregular.json';
 const _lat = 14.42, _lon = 121.02;
 
-List<String> _strings(String path) => RegExp(r'\((?:[^()\\]|\\.)*\)')
-    .allMatches(latin1.decode(File(path).readAsBytesSync()))
-    .map((m) => m.group(0)!)
-    .toList();
+List<String> _strings(String path) =>
+    extractPdfTokens(path).map((t) => '($t)').toList();
 
 int _pages(String path) =>
     RegExp(r'/Type\s*/Page\b(?!s)').allMatches(latin1.decode(File(path).readAsBytesSync())).length;
@@ -374,16 +374,10 @@ void main() {
       } finally {
         debugPrint = oldDebugPrint;
       }
-      // "Unable to find a font to draw X" is the library saying a character is
-      // missing from the font — the only warning that matters here. (The
-      // "Helvetica has no Unicode support" line is a notice printed whenever
-      // the built-in font is created, whatever the text; it is expected.)
-      final missing = captured.where((l) => l.contains('Unable to find a font')).toList();
-      expect(missing, isEmpty, reason: missing.take(5).join('\n'));
-      final other = captured
-          .where((l) => !l.contains('Unable to find a font') && !l.contains('has no Unicode support'))
-          .toList();
-      expect(other, isEmpty, reason: 'unexpected PDF library output: ${other.take(5)}');
+      // With bundled OFL IBM Plex Sans embedded, even the "Helvetica has no
+      // Unicode support" notice must never appear.
+      expect(captured, isEmpty,
+          reason: 'unexpected PDF library output: ${captured.take(5)}');
       // the atlases were really built, each with a raw-network page
       expect(File('${dir.path}/full_pin.pdf').lengthSync(), greaterThan(20000));
     }, timeout: const Timeout(Duration(minutes: 10)));

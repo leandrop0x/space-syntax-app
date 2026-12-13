@@ -310,7 +310,7 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
             keyboardType: const TextInputType.numberWithOptions(
                 signed: true, decimal: true),
             style: const TextStyle(
-                color: _text, fontSize: 14, fontFamily: 'monospace'),
+                color: _text, fontSize: 14, fontFamily: 'IBMPlexMono'),
             onChanged: (v) {
               final p = double.tryParse(v);
               if (p != null && p.isFinite && p.abs() <= 85) {
@@ -326,7 +326,7 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
             keyboardType: const TextInputType.numberWithOptions(
                 signed: true, decimal: true),
             style: const TextStyle(
-                color: _text, fontSize: 14, fontFamily: 'monospace'),
+                color: _text, fontSize: 14, fontFamily: 'IBMPlexMono'),
             onChanged: (v) {
               final p = double.tryParse(v);
               if (p != null && p.isFinite && p.abs() <= 180) {

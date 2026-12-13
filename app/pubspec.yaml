@@ -1,5 +1,5 @@
 name: foreground
-description: "A new Flutter project."
+description: "Free, open-source on-device Space Syntax angular segment analysis (tulip-1024) for street and walkable networks."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -79,7 +79,22 @@ flutter:
   assets:
     - assets/onboarding/
     - assets/samples/
+    - assets/fonts/
     - shorebird.yaml
+
+  fonts:
+    - family: IBMPlexSans
+      fonts:
+        - asset: assets/fonts/IBMPlexSans-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/IBMPlexSans-Bold.ttf
+          weight: 700
+    - family: IBMPlexMono
+      fonts:
+        - asset: assets/fonts/IBMPlexMono-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/IBMPlexMono-Bold.ttf
+          weight: 700
 
   # To add assets to your application, add an assets section, like this:
   # assets:

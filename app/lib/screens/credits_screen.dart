@@ -62,6 +62,8 @@ const _sections = <(String, String, List<_Credit>)>[
           'SpaceGroupUCL/qgisSpaceSyntaxToolkit - Jorge Gil and contributors; RCL cleaner and network segmenter by Ioanna Kolovou (Space Syntax Ltd). The duplicate-removal and endpoint-healing rules follow its cleaner.'),
       _Credit('This app\'s engine',
           'A port, in Rust, of depthmapX\'s tulip-1024 angular segment analysis (salalib, GPLv3) on OpenStreetMap road-centre lines. Its traversal follows salalib\'s: same bucket queue, same per-radius coverage mask, same tie-breaks - because matching the field\'s published numbers means computing the same thing, not something defensible. Every cleanup action is logged in the exported bundle.'),
+      _Credit('IBM Plex typography',
+          'IBM Plex Sans and IBM Plex Mono (c) IBM Corp., licensed under the SIL Open Font License 1.1, bundled for consistent cross-platform layout and full Unicode PDF atlases.'),
     ],
   ),
   (
@@ -217,7 +219,7 @@ class CreditsScreen extends StatelessWidget {
       Text(title.toUpperCase(),
           style: const TextStyle(
               fontSize: 11,
-              fontFamily: 'monospace',
+              fontFamily: 'IBMPlexMono',
               letterSpacing: 1.5,
               color: _accent)),
       Text(sub, style: const TextStyle(fontSize: 11.5, color: _dim)),

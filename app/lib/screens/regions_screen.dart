@@ -347,7 +347,7 @@ class _RegionsScreenState extends State<RegionsScreen> {
                 fontSize: 11,
                 letterSpacing: 1.4,
                 color: _dim,
-                fontFamily: 'monospace')),
+                fontFamily: 'IBMPlexMono')),
         const SizedBox(height: 8),
         Expanded(
           child: regions.isEmpty
@@ -464,7 +464,7 @@ class _RegionsScreenState extends State<RegionsScreen> {
             softWrap: false,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-                fontSize: 9.5, letterSpacing: 1.0, color: color, fontFamily: 'monospace')),
+                fontSize: 9.5, letterSpacing: 1.0, color: color, fontFamily: 'IBMPlexMono')),
       );
 
   Widget _card(Region r, {bool selected = false}) {

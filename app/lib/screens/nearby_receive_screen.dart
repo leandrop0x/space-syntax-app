@@ -159,7 +159,7 @@ class _NearbyReceiveScreenState extends State<NearbyReceiveScreen> {
                                       style: const TextStyle(
                                           color: _text,
                                           fontSize: 14,
-                                          fontFamily: 'monospace'),
+                                          fontFamily: 'IBMPlexMono'),
                                       decoration: InputDecoration(
                                         filled: true,
                                         fillColor: const Color(0xFF161B22),

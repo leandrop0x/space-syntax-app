@@ -569,7 +569,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
               // the coordinates stay: they are the reproducibility key
               Text('$_coords - ${run.gates.length} gates',
                   style: const TextStyle(
-                      fontSize: 12, fontFamily: 'monospace', color: _dim)),
+                      fontSize: 12, fontFamily: 'IBMPlexMono', color: _dim)),
             ]),
           ),
         ),
@@ -745,7 +745,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
             ),
             child: Text(run.error!,
                 maxLines: 4,
-                style: const TextStyle(fontSize: 12, color: _text, fontFamily: 'monospace')),
+                style: const TextStyle(fontSize: 12, color: _text, fontFamily: 'IBMPlexMono')),
           ),
         ],
         const SizedBox(height: 10),
@@ -832,7 +832,7 @@ class _PipelineScreenState extends State<PipelineScreen> {
                       style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
-                          fontFamily: 'monospace',
+                          fontFamily: 'IBMPlexMono',
                           color: s == StageState.running
                               ? _bg
                               : const Color(0xFFB8C2CE))),

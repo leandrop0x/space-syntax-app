@@ -2128,7 +2128,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                                 widget.place,
                                 style: const TextStyle(
                                   fontSize: 12,
-                                  fontFamily: 'monospace',
+                                  fontFamily: 'IBMPlexMono',
                                   color: _dim,
                                 ),
                               ),
@@ -3128,7 +3128,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                 recomputeProgress,
                 style: const TextStyle(
                   fontSize: 12.5,
-                  fontFamily: 'monospace',
+                  fontFamily: 'IBMPlexMono',
                   color: _text,
                 ),
               ),
@@ -3233,7 +3233,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                   isBuffer ? 'Buffer' : '${pct.toStringAsFixed(0)}th pct',
                   style: TextStyle(
                     fontSize: 10.5,
-                    fontFamily: 'monospace',
+                    fontFamily: 'IBMPlexMono',
                     color: isBuffer ? _dim : _bg,
                   ),
                 ),
@@ -3254,7 +3254,7 @@ class _ResultsScreenState extends State<ResultsScreen>
             '$key ${_fmtMetric(measure, s.values[key])} · ${s.lengthM.toStringAsFixed(0)} m',
             style: const TextStyle(
               fontSize: 12,
-              fontFamily: 'monospace',
+              fontFamily: 'IBMPlexMono',
               color: Color(0xFF9AA5B2),
             ),
           ),
@@ -3271,7 +3271,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                       'R$r',
                       style: const TextStyle(
                         fontSize: 9.5,
-                        fontFamily: 'monospace',
+                        fontFamily: 'IBMPlexMono',
                         color: _dim,
                       ),
                     ),
@@ -3279,7 +3279,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                       _fmtMetric(measure, s.values['${measure}_R$r']),
                       style: const TextStyle(
                         fontSize: 12.5,
-                        fontFamily: 'monospace',
+                        fontFamily: 'IBMPlexMono',
                         color: _text,
                       ),
                     ),
@@ -3401,7 +3401,7 @@ class _ResultsScreenState extends State<ResultsScreen>
           label,
           style: TextStyle(
             fontSize: 13,
-            fontFamily: 'monospace',
+            fontFamily: 'IBMPlexMono',
             fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
             color: sel ? _bg : const Color(0xFFB8C2CE),
           ),
@@ -3571,7 +3571,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                         textAlign: TextAlign.end,
                         style: const TextStyle(
                           fontSize: 13.5,
-                          fontFamily: 'monospace',
+                          fontFamily: 'IBMPlexMono',
                           color: Color(0xFFB8C2CE),
                         ),
                       ),
@@ -3625,7 +3625,7 @@ class _ResultsScreenState extends State<ResultsScreen>
         fontSize: 9,
         letterSpacing: 1.1,
         color: Color(0xFF3FB566),
-        fontFamily: 'monospace',
+        fontFamily: 'IBMPlexMono',
       ),
     ),
   );
@@ -3644,7 +3644,7 @@ class _ResultsScreenState extends State<ResultsScreen>
         fontSize: 9,
         letterSpacing: 1.1,
         color: Color(0xFF3FB3C6),
-        fontFamily: 'monospace',
+        fontFamily: 'IBMPlexMono',
       ),
     ),
   );
@@ -3683,7 +3683,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 10.5,
-                        fontFamily: 'monospace',
+                        fontFamily: 'IBMPlexMono',
                         color: _dim,
                         letterSpacing: 0.6,
                       ),
@@ -3765,7 +3765,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                 style: const TextStyle(
                   fontSize: 8.5,
                   letterSpacing: 0.8,
-                  fontFamily: 'monospace',
+                  fontFamily: 'IBMPlexMono',
                   color: Color(0xFFE8A28A),
                 ),
               ),
@@ -3821,7 +3821,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                     r.range,
                     style: const TextStyle(
                       fontSize: 10.5,
-                      fontFamily: 'monospace',
+                      fontFamily: 'IBMPlexMono',
                       color: _text,
                     ),
                   ),
@@ -3830,7 +3830,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                     '${r.count}',
                     style: const TextStyle(
                       fontSize: 9.5,
-                      fontFamily: 'monospace',
+                      fontFamily: 'IBMPlexMono',
                       color: _dim,
                     ),
                   ),
@@ -3912,7 +3912,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                   isBuffer ? 'Buffer' : '${pct.toStringAsFixed(0)}th pct',
                   style: TextStyle(
                     fontSize: 11,
-                    fontFamily: 'monospace',
+                    fontFamily: 'IBMPlexMono',
                     color: isBuffer ? _dim : _bg,
                   ),
                 ),
@@ -3930,7 +3930,7 @@ class _ResultsScreenState extends State<ResultsScreen>
             '${res.isPedestrian ? 'Walkable' : 'Vehicular'}',
             style: const TextStyle(
               fontSize: 12.5,
-              fontFamily: 'monospace',
+              fontFamily: 'IBMPlexMono',
               color: Color(0xFF9AA5B2),
             ),
           ),
@@ -3950,7 +3950,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                           'R$r',
                           style: const TextStyle(
                             fontSize: 10,
-                            fontFamily: 'monospace',
+                            fontFamily: 'IBMPlexMono',
                             color: _dim,
                           ),
                         ),
@@ -3958,7 +3958,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                           _fmtMetric(measure, s.values['${measure}_R$r']),
                           style: const TextStyle(
                             fontSize: 13,
-                            fontFamily: 'monospace',
+                            fontFamily: 'IBMPlexMono',
                             color: _text,
                           ),
                         ),
@@ -4462,7 +4462,7 @@ class _NetworkPainter extends CustomPainter {
             style: TextStyle(
               fontSize: 9 / z,
               color: const Color(0xFFB8C2CE),
-              fontFamily: 'monospace',
+              fontFamily: 'IBMPlexMono',
             ),
           ),
           textDirection: TextDirection.ltr,

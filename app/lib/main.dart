@@ -30,6 +30,7 @@ class ForegroundApp extends StatelessWidget {
       navigatorKey: navigatorKey,
       theme: ThemeData(
         brightness: Brightness.dark,
+        fontFamily: 'IBMPlexSans',
         scaffoldBackgroundColor: const Color(0xFF10141A),
         useMaterial3: true,
         colorScheme: const ColorScheme.dark(

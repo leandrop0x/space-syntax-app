@@ -197,8 +197,7 @@ class _NearbySendScreenState extends State<NearbySendScreen> {
                                     style: const TextStyle(
                                         color: _dim,
                                         fontSize: 13,
-                                        fontFamily: 'Menlo',
-                                        fontFamilyFallback: ['monospace'])),
+                                        fontFamily: 'IBMPlexMono')),
                                 if (tok.isNotEmpty) ...[
                                   const SizedBox(height: 4),
                                   FittedBox(
@@ -209,8 +208,7 @@ class _NearbySendScreenState extends State<NearbySendScreen> {
                                             color: _text,
                                             fontSize: 15,
                                             fontWeight: FontWeight.w600,
-                                            fontFamily: 'Menlo',
-                                            fontFamilyFallback: ['monospace'])),
+                                            fontFamily: 'IBMPlexMono')),
                                   ),
                                 ],
                               ]),

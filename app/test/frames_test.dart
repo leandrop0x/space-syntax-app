@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foreground/atlas_options.dart';
 import 'package:foreground/atlas_pdf.dart';
+
+import 'pdf_text_helper.dart';
 import 'package:foreground/engine.dart' as engine;
 import 'package:foreground/frames.dart';
 import 'package:foreground/models.dart';
@@ -275,20 +277,21 @@ void main() {
     });
 
     final frozenText = latin1.decode(File(frozenPdf).readAsBytesSync());
-    final words = RegExp(r'\(((?:[^()\\]|\\.)*)\)')
-        .allMatches(frozenText)
-        .map((m) => m.group(1)!)
-        .join(' ');
+    final words = extractPdfText(frozenPdf);
     final pageCount = RegExp(r'/Type\s*/Page\b(?!s)').allMatches(frozenText).length;
     expect(pageCount, 2 + 6); // cover + cleaned network + 2 measures * 3 radii
     expect(words, contains('Framed view'));
     expect(words, contains('circle focus r ='));
     expect(words, contains('values from the full study area'));
     expect(frozenText, contains('f*')); // vector even-odd dimming veil outside circle
-    // Zoomed view culls off-page segments, so the frozen PDF is smaller than full study
+    // Zoomed view culls off-page segments, so the frozen PDF draws fewer
+    // vector line segments than the full study (total file bytes include the
+    // embedded TTF font subset, which varies slightly with caption text).
+    final fullText = latin1.decode(File(fullPdf).readAsBytesSync());
+    final lineOp = RegExp(r'\b[0-9.-]+\s+[0-9.-]+\s+l\b');
     expect(
-      File(frozenPdf).lengthSync(),
-      lessThan(File(fullPdf).lengthSync()),
+      lineOp.allMatches(frozenText).length,
+      lessThan(lineOp.allMatches(fullText).length),
     );
   });
 }
