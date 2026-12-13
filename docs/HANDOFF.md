@@ -1,3 +1,19 @@
+## CURRENT STATE — 13 Dec 2026 (read this first; everything below is history)
+
+**Live: Build 51 (`1.1.0+51`), `main` @ `d43425c`.** Curve splitting is a per-study setting, OFF by default (off = build 46 results, on = build 50 results). Gates passed: Rust 107/107 on both Mac slices, `depthmapXcli` v0.9.1 9/9 ACCEPTED, CSV parity (off vs 46, on vs 50), `flutter analyze` 0, `flutter test` 394/394.
+
+| Platform | Build 51 status |
+|---|---|
+| macOS | `mac-51` DMG + `mac-latest.json` on `ss-extracts`, notarized (sha256 `690e137f…`) |
+| iOS / iPadOS | TestFlight VALID (`tools/asc-status.py 51`) |
+| Android | Play internal testing live; closed test (Alpha) submitted. Built with `build-android.sh bundle` because Shorebird credentials expired (`shorebird login` needed before the next OTA patch) |
+| Linux x64 | `linux-51` + `linux-latest` on `ss-extracts` via `.github/workflows/linux-release.yml` (Ubuntu 22.04 baseline); in-app update check reads `linux-latest.json` |
+| Windows x64 | CI engine parity only; the 4 uncommitted installer files belong to another session; do not touch |
+
+**Next (owner-approved 11 Dec 2026):** `SpaceSyntaxApp Docs/SpaceSyntaxApp - Audit Roadmap & Execution Ledger (Post-Build 51).pdf`. L0: root `AGENTS.md`/`CLAUDE.md` + this block (done 13 Dec). L1 → Build 52: OSM Photon/Nominatim place search for Android/Linux/Windows, plus a `coverage.json` check so pins outside pre-built cells skip the 404 probes. L2 → Build 53: bundled fonts + clean `pubspec.yaml` description (**no studio branding**: the app stays an independent open-source community tool). L3–L4 → Builds 54–55: Drive sync on all 5 OSes, tombstones, optional bundle backup. **Never change the store ID `dev.leandrop0x.foreground`.**
+
+---
+
 > **NOTE FOR THE NEXT BUILDER (6 Dec 2026):** the owner ruled that build 50's curve splitting becomes a study setting, off by default — implemented in Build 51 (`1.1.0+51`); see `docs/next-builder-curve-splitting-setting.md` and `docs/review-build50-depthmapx.md`.
 >
 > **WORKSPACE MOVED, 20 November 2026.** The workspace is now `Dropbox/SoftwareDevelopment/Space Syntax App` on the dock (this repo, `ss-extracts`, `ss-wiki`, `SpaceSyntaxApp Docs`, `SpaceSyntaxApp Play`, same layout). **Work from the no-space shortcut `~/SpaceSyntaxApp/space-syntax-app-v2`**; `~/Dropbox/LRP48GBMiniWorking` is retired and every older path below means the new one. External worktrees (`~/dev/ssa-r45-audit`, `ssa-round46`, `ssa-walkable`) were repaired to this repo. Claude sessions opened at the new folder record transcripts under `~/.claude/projects/-Volumes-LRP-48GB-M4Pro-Dock-Dropbox-SoftwareDevelopment-Space-Syntax-App` (the watch tools' default `PROJ_DIR`). Verified rollback copy (outside Dropbox): `Working Projects/SpaceSyntaxApp-migration-rollback-2026-11-20` — deleting it needs the owner's yes. First build after the move: watch for space-in-path failures.

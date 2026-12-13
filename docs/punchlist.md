@@ -1,6 +1,13 @@
-# SpaceSyntaxApp — Punchlist (build 38, iOS/Mac; Android on 37)
+# SpaceSyntaxApp — Punchlist (build 51 on every platform)
 
-**What has been done, in plain English.** Updated 2026-09-18.
+**What has been done, in plain English.** Updated 2026-12-13.
+
+**Now (13 Dec 2026):** Build 51 (`1.1.0+51`) is on the Mac (`mac-51`), iPhone/iPad (TestFlight),
+Android (Play internal testing, closed test submitted) and Linux x64 (`linux-51`). Windows has engine parity in CI
+but no public installer yet. Next is Build 52 (OpenStreetMap place search on Android, Linux and Windows, and
+faster downloads outside the Philippines). See *Audit Roadmap & Execution Ledger (Post-Build 51).pdf*.
+
+**History before Build 39** (the table below was last updated 2026-09-18):
 Every build passes the ship gate: all nine engine entry points verified in the binary,
 CFBundleVersion checked, iCloud entitlement checked.
 
@@ -37,6 +44,21 @@ and 13 (rejected for a stale version number).
 | 36 | **The memory work, finished** — the extract is streamed into the graph (load peak 1400 -> 838 MB), every study's measures live in one columnar store instead of a map per segment (~200 MB per 80k segments), and long runs can estimate choice from a sample of origins: unbiased, about 2.8x faster, and labelled on the legend and every atlas page so it can never pass for exact. |
 | 37 | **Reproducible exports, and an atlas that asks before it builds** — the export bundle now carries the corrections, the cleaning marks and a REPRODUCE.txt naming every file and the command to run the study again; gates live only where the network is edited; a study reopened from the library traces routes again; the cleaning says how many stranded fragments it dropped and how far they ran; and a sixth correction tool spares a roundabout the rule would collapse. On the desktop, exports open a save panel and write where you choose — the Mac had been hiding them inside its own container and pointing you at an iPad folder. And the atlas asks what to print, because a PDF costs its size squared: downtown LA at 10 km — 307,337 segments, five measures, eleven radii — made a 636 MB file that ate 48 GB of memory. The same study, chosen sensibly: 25 pages, 109 MB, 56 seconds. |
 | 38 | **UPLOADED TO TESTFLIGHT 2026-09-18 — the pooled engine and SSC3 reach a phone for the first time.** Everything built the same day for the Mac (one-tap resume + the C1 fix, names, a way home from everywhere, re-run selectively/add radii/move the pin, frames, JPEG/PNG export, the partial-region-cover fix) plus the iOS 26 background-processing plumbing (compiled and shipped; not yet measured on a device — protocol in `docs/background-processing-protocol-2026-09-18.md`). A real bug found and fixed on the way: the small files a finished study writes in the background (its thumbnail, its atlas sidecar) could still be mid-write when the study folder was deleted or reused right after finishing — fixed so the app always waits for them first. Android stays on build 37 for now — its engine library needs the same rebuild, not yet done. The Mac also got a proper "install anywhere" download: `tools/notarize-macos.sh` notarizes and staples both the app and the DMG that carries it, and this build was installed and proven to actually launch clean (not just pass the signing checks that looked fine on an earlier build that still failed to open). |
+
+**Builds 39-51 in brief** (full accounts in `docs/build-NN-change-summary.md` and HANDOFF):
+
+| Build | What it added |
+|---|---|
+| 40 | **The walkable network** (footways, plazas, steps) and the Mac update notice |
+| 41-44 | Review rounds 41-43 brought to every platform; Android caught up from 37 in build 44 |
+| 42 | A walkable copy of a study covers the walkable scale (2 km cap) and downloads only what it needs |
+| 45 | Nearby Wi-Fi transfer between devices and opt-in Google Drive sync on Android |
+| 46 | Unused biometric permissions dropped; credits wording; first full build on all three stores together |
+| 46a | First Shorebird over-the-air patch on Android |
+| 47 | **v2 release (`1.1.0`)**: depthmapX curve alignment, GPLv3 engine licence, security fixes, Windows target |
+| 49 | Full UI, text-wrapping and usability overhaul across all screens |
+| 50 | Study area chosen separately from the map region (only the needed cells are fetched); curve splitting on for every study |
+| 51 | **Curve splitting is a per-study switch, OFF by default** (off = build 46 results, on = build 50), recorded on every export; Linux x64 release with its own update check |
 
 *2026-09-18: build 38 uploaded to TestFlight and installed+verified on the Mac (notarized DMG). Android engine libraries still need a rebuild before an Android build carries any of this. The Android toolchain now also exists on the mini (JDK/SDK/NDK/cargo-ndk, matching the Air's versions), proved with a real cross-platform build — see HANDOFF §0a for two things it surfaced that need an owner decision: a Dropbox-synced signing-key file, and a build-android.sh glob bug now fixed.*
 
