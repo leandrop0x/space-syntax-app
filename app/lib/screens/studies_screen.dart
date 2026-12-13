@@ -34,6 +34,8 @@ import '../tutorial/tutorial.dart'
     show isHeldTutorialStudy, releaseTutorialHold, deleteHeldTutorialStudy;
 import 'tutorial_screen.dart';
 import 'pin_screen.dart';
+import '../user_profile.dart';
+import 'welcome_profile_screen.dart';
 import 'nearby_send_screen.dart';
 import 'nearby_receive_screen.dart';
 import 'pipeline_screen.dart';
@@ -1890,11 +1892,20 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
     );
   }
 
+  Future<void> _editProfile() async {
+    final updated =
+        await showEditProfileDialog(context, UserProfile.load(_docs));
+    if (updated == null) return;
+    UserProfile.save(_docs, updated);
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final studies = _studies();
+    final profile = UserProfile.load(_docs);
     return WindowTitle(
-      title: 'Studies',
+      title: profile?.possessiveAppTitle ?? 'SpaceSyntax App',
       child: Scaffold(
         backgroundColor: _bg,
         body: SafeArea(
@@ -1907,7 +1918,13 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
             final page = Padding(
                 padding: EdgeInsets.all(pad),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const SizedBox(height: 16),
+                  BrandTitleLockup(
+                    profile: profile,
+                    iconSize: 28,
+                    fontSize: 18,
+                    onTap: _editProfile,
+                  ),
+                  const SizedBox(height: 10),
                   Row(children: [
                     const Flexible(
                       child: Text('Studies',

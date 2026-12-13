@@ -12,6 +12,7 @@ import 'dart:math' as math;
 
 import '../atlas_data.dart' show noValueClass, noValueHex;
 import '../atlas_pdf.dart';
+import '../user_profile.dart';
 import '../atlas_options.dart';
 import '../export_share.dart';
 import '../share_anchor.dart';
@@ -2725,7 +2726,8 @@ class _ResultsScreenState extends State<ResultsScreen>
       final osm = (meta['osm_timestamp'] as String?)?.split('T').first;
       final names = [for (final seg in res.segments) seg.name];
       final outDir = Directory('$appDocs/exports')..createSync(recursive: true);
-      final today = DateTime.now().toIso8601String().split('T').first;
+      final exportStamp = formatExportDateTime(DateTime.now());
+      final analystName = UserProfile.loadCurrent()?.fullName;
       for (final f in targets) {
         final spec = SheetSpec(
           frame: f,
@@ -2739,7 +2741,8 @@ class _ResultsScreenState extends State<ResultsScreen>
           splitCurvedRoads: _splitCurvedRoads,
           isPedestrian: res.isPedestrian,
           satOpacity: satOpacity,
-          date: today,
+          date: exportStamp,
+          analystName: analystName,
           osmDate: (osm == null || osm == 'unknown') ? null : osm,
           engineBuild: (meta['engine_build'] as num?)?.toInt(),
         );
@@ -2991,6 +2994,8 @@ class _ResultsScreenState extends State<ResultsScreen>
         foreground: _foregroundSetting,
         foregroundOnly: choice.foregroundOnly,
         frame: chosenFrame,
+        analystName: UserProfile.loadCurrent()?.fullName,
+        exportedAt: DateTime.now(),
         tilesDir: '$docs/tiles',
         // What is on screen is what prints. The slider is the preview: only the
         // eye can judge whether violet and indigo still separate from a

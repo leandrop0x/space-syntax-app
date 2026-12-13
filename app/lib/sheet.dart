@@ -68,7 +68,8 @@ class SheetSpec {
   final bool splitCurvedRoads;
   final bool isPedestrian;
   final double satOpacity;
-  final String date; // yyyy-mm-dd
+  final String date; // yyyy-mm-dd HH:MM TZ (or yyyy-mm-dd)
+  final String? analystName;
   final String? osmDate; // the OpenStreetMap snapshot, when known
   final String appVersion; // "1.0.0 (38)"
   final int? engineBuild; // the engine whose numbers these are
@@ -85,6 +86,7 @@ class SheetSpec {
     this.isPedestrian = false,
     required this.satOpacity,
     required this.date,
+    this.analystName,
     this.osmDate,
     this.appVersion = '',
     this.engineBuild,
@@ -105,7 +107,7 @@ class SheetSpec {
         '${atlasNainNote(frame.measure, nainFormula: nainFormula)}'
         '${atlasMotorwayNote(motorwaysOut)}'
         '${atlasCurveSplitNote(splitCurvedRoads, isPedestrian: isPedestrian)}'
-        '${atlasAttribution(date)}$osm';
+        '${atlasAttribution(date, analystName: analystName)}$osm';
   }
 
   String get pageLabel => [

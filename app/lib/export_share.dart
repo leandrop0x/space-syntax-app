@@ -13,6 +13,9 @@ import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:share_plus/share_plus.dart';
 
+import 'atlas_pdf.dart' show formatExportDateTime;
+import 'user_profile.dart';
+
 /// Where the last run's bundle sits, in the words of the person's own device
 /// (the cleanup sheet's footer). The iPhone/iPad words are the ones it has
 /// always had; Android keeps it in the app's private storage, which Files does
@@ -45,13 +48,17 @@ String reproduceNoteForTest(bool hasEdits,
         bool includeRn = true,
         bool nainPaper = true,
         bool excludeMotorways = false,
-        bool splitCurvedRoads = false}) =>
+        bool splitCurvedRoads = false,
+        String? analystName,
+        DateTime? exportedAt}) =>
     _reproduceNote(hasEdits,
         graphVariant: graphVariant,
         includeRn: includeRn,
         nainPaper: nainPaper,
         excludeMotorways: excludeMotorways,
-        splitCurvedRoads: splitCurvedRoads);
+        splitCurvedRoads: splitCurvedRoads,
+        analystName: analystName,
+        exportedAt: exportedAt);
 
 String _reproduceNote(bool hasEdits,
     {String graphVariant = 'vehicular',
@@ -59,7 +66,9 @@ String _reproduceNote(bool hasEdits,
     bool includeRn = true,
     bool nainPaper = true,
     bool excludeMotorways = false,
-    bool splitCurvedRoads = false}) {
+    bool splitCurvedRoads = false,
+    String? analystName,
+    DateTime? exportedAt}) {
   final corrections = hasEdits
       ? '  corrections.json       manual corrections - link, unlink, extend,\n'
           '                         straighten, gate - replayed in this order on\n'
@@ -127,8 +136,16 @@ String _reproduceNote(bool hasEdits,
           '  between junctions (the default).\n'
           '\n'
       : '';
+  final expTime = exportedAt ?? DateTime.now();
+  final exportMeta = StringBuffer();
+  if (analystName != null && analystName.trim().isNotEmpty) {
+    exportMeta.writeln('Analyst:  ${analystName.trim()}');
+  }
+  exportMeta.writeln(
+      'Exported: ${formatExportDateTime(expTime)} (${expTime.toUtc().toIso8601String()})');
   return 'SpaceSyntaxApp study bundle\n'
       '===========================\n'
+      '$exportMeta'
       '\n'
       'WHAT IS HERE\n'
       '\n'
@@ -299,6 +316,7 @@ Future<String> _zipBundle(String docs, String label, String studyDir) async {
         as Map<String, dynamic>;
     nainPaper = (man['nain_formula'] as Map?)?['NAIN'] == '(NC + 2)^1.2 / TD';
   } catch (_) {}
+  final analystName = UserProfile.load(docs)?.fullName;
   encoder.addArchiveFile(ArchiveFile.string(
       'REPRODUCE.txt',
       _reproduceNote(hasEdits,
@@ -307,7 +325,9 @@ Future<String> _zipBundle(String docs, String label, String studyDir) async {
           includeRn: includeRn,
           nainPaper: nainPaper,
           excludeMotorways: excludeMotorways,
-          splitCurvedRoads: splitCurvedRoads)));
+          splitCurvedRoads: splitCurvedRoads,
+          analystName: analystName,
+          exportedAt: DateTime.now())));
   encoder.close();
   return zipPath;
 }

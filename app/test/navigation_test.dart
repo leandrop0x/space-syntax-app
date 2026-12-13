@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:foreground/main.dart';
 import 'package:foreground/paths.dart';
 import 'package:foreground/study_store.dart';
+import 'package:foreground/user_profile.dart';
 
 final titles = <String>[];
 
@@ -50,6 +51,14 @@ void main() {
     containerRoot = root.path;
     Directory(appDocs).createSync(recursive: true);
     File('$appDocs/onboarded').writeAsStringSync('1');
+    UserProfile.save(
+      appDocs,
+      UserProfile(
+        firstName: 'Leandro',
+        lastName: 'Poco',
+        updated: DateTime.utc(2026, 12, 13),
+      ),
+    );
     // an analysis the app did not survive: a start manifest and a checkpoint
     final dir = '$appDocs/studies/14.5547_121.0244';
     updateStudyMeta(dir, {
@@ -80,7 +89,7 @@ void main() {
     expect(find.text('Makati CBD'), findsWidgets);
     expect(find.textContaining('Interrupted - 66% done, saved'), findsWidgets);
     expect(find.widgetWithText(FilledButton, 'Continue'), findsOneWidget);
-    expect(titles.last, 'Studies');
+    expect(titles.last, "Leandro's SpaceSyntax App");
   });
 
   testWidgets('Esc and ⌘[ go back, ⌘R opens Regions, ⌘⇧H goes home', (t) async {
@@ -94,7 +103,7 @@ void main() {
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pumpAndSettle();
     expect(find.text('Map regions'), findsNothing);
-    expect(titles.last, 'Studies');
+    expect(titles.last, "Leandro's SpaceSyntax App");
     // two screens deep, then ⌘⇧H straight home
     await _chord(t, [LogicalKeyboardKey.metaLeft], LogicalKeyboardKey.keyR);
     await t.tap(find.text('Download a new area'));
@@ -104,7 +113,7 @@ void main() {
         LogicalKeyboardKey.keyH);
     expect(find.text('Download an area'), findsNothing);
     expect(find.text('Map regions'), findsNothing);
-    expect(titles.last, 'Studies');
+    expect(titles.last, "Leandro's SpaceSyntax App");
     // ⌘[ : back
     await _chord(t, [LogicalKeyboardKey.metaLeft], LogicalKeyboardKey.keyR);
     await _chord(t, [LogicalKeyboardKey.metaLeft], LogicalKeyboardKey.bracketLeft);
@@ -122,7 +131,7 @@ void main() {
     await t.tap(find.byIcon(Icons.home_outlined));
     await t.pumpAndSettle();
     expect(find.text('Drop a pin'), findsNothing);
-    expect(titles.last, 'Studies');
+    expect(titles.last, "Leandro's SpaceSyntax App");
   });
 
   testWidgets('Esc in a text box leaves the box, not the screen', (t) async {

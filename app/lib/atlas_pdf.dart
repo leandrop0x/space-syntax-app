@@ -64,9 +64,24 @@ String atlasSubject(String? studyName, double lat, double lon) {
   return (studyName == null || studyName.isEmpty) ? coords : '$studyName  ($coords)';
 }
 
-String atlasAttribution(String date) =>
-    'Map data (c) OpenStreetMap contributors, ODbL 1.0. Satellite imagery: '
-    'Esri, Maxar, Earthstar Geographics. Generated $date by SpaceSyntaxApp.';
+/// Formats an export timestamp in local date & 24-hour time with timezone,
+/// e.g. `"2026-12-13 20:42 PST"`.
+String formatExportDateTime(DateTime dt) {
+  final l = dt.toLocal();
+  String p2(int n) => n.toString().padLeft(2, '0');
+  final tz = l.timeZoneName.trim();
+  final base =
+      '${l.year}-${p2(l.month)}-${p2(l.day)} ${p2(l.hour)}:${p2(l.minute)}';
+  return tz.isEmpty ? base : '$base $tz';
+}
+
+String atlasAttribution(String date, {String? analystName}) {
+  final by = (analystName != null && analystName.trim().isNotEmpty)
+      ? '${analystName.trim()} via SpaceSyntaxApp'
+      : 'SpaceSyntaxApp';
+  return 'Map data (c) OpenStreetMap contributors, ODbL 1.0. Satellite imagery: '
+      'Esri, Maxar, Earthstar Geographics. Generated $date by $by.';
+}
 
 const atlasMapNote = 'Quantile classes within the study area; the faded spectrum '
     'beyond the broken circle is the analysed buffer - values '
@@ -286,6 +301,8 @@ Future<String> buildAtlasPdf({
   ForegroundSetting? foreground,
   bool foregroundOnly = false,
   StudyFrame? frame,
+  String? analystName,
+  DateTime? exportedAt,
   // tests read the page text, which a compressed document hides
   bool compress = true,
   // tests only: build on this isolate, so what the PDF library prints can be
@@ -293,6 +310,7 @@ Future<String> buildAtlasPdf({
   bool inProcess = false,
 }) async {
   final (fontReg, fontBold) = await _loadAtlasFonts();
+  final exportTs = exportedAt ?? DateTime.now();
   return inProcess
       ? _buildSync(
           enginePayloadPath: enginePayloadPath,
@@ -316,6 +334,8 @@ Future<String> buildAtlasPdf({
           foreground: foreground,
           foregroundOnly: foregroundOnly,
           frame: frame,
+          analystName: analystName,
+          exportedAt: exportTs,
           compress: compress,
           fontRegularBytes: fontReg,
           fontBoldBytes: fontBold,
@@ -342,6 +362,8 @@ Future<String> buildAtlasPdf({
           foreground: foreground,
           foregroundOnly: foregroundOnly,
           frame: frame,
+          analystName: analystName,
+          exportedAt: exportTs,
           compress: compress,
           fontRegularBytes: fontReg,
           fontBoldBytes: fontBold,
@@ -488,6 +510,8 @@ Future<String> _buildSync({
   ForegroundSetting? foreground,
   bool foregroundOnly = false,
   StudyFrame? frame,
+  String? analystName,
+  DateTime? exportedAt,
   bool compress = true,
   Uint8List? fontRegularBytes,
   Uint8List? fontBoldBytes,
@@ -515,7 +539,7 @@ Future<String> _buildSync({
         ? pw.ThemeData.withFont(base: ttfBase, bold: ttfBold)
         : null,
   );
-  final now = DateTime.now().toIso8601String().split('T').first;
+  final exportStamp = formatExportDateTime(exportedAt ?? DateTime.now());
   final cleaning = res.cleaning;
   // A named study still has to carry its coordinates: the name is a label,
   // the pin is data (owner ruling 2026-08-22).
@@ -524,7 +548,7 @@ Future<String> _buildSync({
   final pageSubject = frame == null ? subject : '$subject  -  ${frame.name}';
   final frameNote = atlasFrameNote(frame);
 
-  final attribution = atlasAttribution(now);
+  final attribution = atlasAttribution(exportStamp, analystName: analystName);
 
   // the site label that sits beside the pin on every map page
   final siteLabel =
@@ -612,6 +636,9 @@ Future<String> _buildSync({
             '${withForeground ? 'The ${foregroundOnly ? '' : 'closing '}pages isolate the foreground network: streets with ${fg.pdfRule} (your setting on the results screen).' : ''}',
             style: const pw.TextStyle(fontSize: 11, lineSpacing: 2)),
         pw.SizedBox(height: 16),
+        if (analystName != null && analystName.trim().isNotEmpty)
+          _coverRow('Analyst', analystName.trim()),
+        _coverRow('Exported', exportStamp),
         _coverRow('Location', coords),
         if (frame != null) _coverRow('Framed view', _frameCoverDescription(frame)),
         _coverRow(

@@ -3,6 +3,7 @@ import 'paths.dart';
 import 'pipeline.dart' show StudyRun;
 import 'screens/nav.dart';
 import 'screens/studies_screen.dart';
+import 'screens/welcome_profile_screen.dart';
 
 void main() async {
   // Storage root first: every screen builds its paths in field initialisers
@@ -71,7 +72,7 @@ class ForegroundApp extends StatelessWidget {
       // Around the navigator, so shortcuts and the menu work on every
       // screen, not just the first (P12).
       builder: (context, child) => AppNavigation(child: child!),
-      home: const StudiesScreen(),
+      home: const ProfileGate(child: StudiesScreen()),
     );
   }
 }
