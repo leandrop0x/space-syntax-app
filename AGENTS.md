@@ -15,9 +15,9 @@ in `app/`.
 **Owner:** Leandro Poco. Urbanist and space syntax expert, not a systems
 programmer. Explain in plain English, short and scannable.
 
-## Live state (updated 13 Dec 2026, Build 52 shipped)
+## Live state (updated 13 Dec 2026, Build 53 shipped)
 
-- **Live build:** `1.1.0+52` (Build 52), `main` at `a745ae6`.
+- **Live build:** `1.1.0+53` (Build 53), `main` at `532d7b1`.
 - **Build 52 adds:** OpenStreetMap place search (Android/Linux/Windows) and the
   `coverage.json` download pre-check. Engine unchanged since Build 51, where
   curve splitting became a per-study setting, OFF by default (off = build 46
@@ -25,19 +25,18 @@ programmer. Explain in plain English, short and scannable.
 
 | Platform | Where it is | How it is built |
 |---|---|---|
-| macOS (universal) | `mac-52` + `mac-latest.json` on `leandrop0x/ss-extracts` | `tools/build-macos.sh`, `tools/notarize-macos.sh` |
-| iOS / iPadOS | TestFlight, build 52 VALID | `tools/build-ios.sh`, `tools/upload-ios.sh`, `tools/asc-status.py 52` |
-| Android | Play: internal testing + closed test (Alpha) | `tools/build-android.sh bundle` (Shorebird needs `shorebird login` again) |
-| Linux x64 | `linux-52` + `linux-latest` on `ss-extracts` (mirrored by hand: no `SS_EXTRACTS_TOKEN` secret) | `.github/workflows/linux-release.yml`, `tools/build-linux.sh` |
+| macOS (universal) | `mac-53` + `mac-latest.json` on `leandrop0x/ss-extracts` | `tools/build-macos.sh`, `tools/notarize-macos.sh` |
+| iOS / iPadOS | TestFlight, build 53 VALID | `tools/build-ios.sh`, `tools/upload-ios.sh`, `tools/asc-status.py 53` |
+| Android | Play internal testing live + Alpha in review (Shorebird-enabled) | `tools/build-android.sh play` (Shorebird OTA patches enabled from `1.1.0+53`) |
+| Linux x64 | `linux-53` + `linux-latest` on `ss-extracts` (mirrored by hand: no `SS_EXTRACTS_TOKEN` secret) | `.github/workflows/linux-release.yml`, `tools/build-linux.sh` |
 | Windows x64 | CI engine parity only, no public installer yet | `.github/workflows/windows-release.yml`, `tools/build-windows.ps1` |
 
 **Active plan:** `SpaceSyntaxApp Docs/SpaceSyntaxApp - Audit Roadmap &
 Execution Ledger (Post-Build 51).pdf` (one level above this repo).
 - L0: these pointer files and a status refresh.
 - L1, Build 52: SHIPPED 13 Dec.
-- L2, Build 53: bundled fonts, and a clean `pubspec.yaml` description.
-- L3–L4, Builds 54–55: Google Drive sync on all 5 platforms, delete
-  tombstones, optional bundle backup.
+- L2 + L3, Build 53: SHIPPED 13 Dec (bundled IBM Plex fonts + Unicode PDFs + 5-platform Google Drive sync + tombstones + iCloud 1 MB quota guard).
+- L4 (Optional): on-demand full study `.zip` bundle backup to Google Drive.
 
 ## Never do these
 

@@ -1,20 +1,18 @@
 ## CURRENT STATE — 13 Dec 2026 (read this first; everything below is history)
 
-**Live: Build 52 (`1.1.0+52`), `main` @ `a745ae6`.** Dart-only build on top of Build 51 (engine untouched, results identical to 51). Adds: OpenStreetMap place search where Apple Maps is absent (`app/lib/osm_search.dart`: Photon as you type after 450 ms; Nominatim only on Enter, max 1/s, per its usage policy; never alongside Apple Maps), and the `coverage.json` pre-check in `app/lib/extracts.dart` (methods spec R2.3): pins outside the 14 pre-built PH regions go straight to Overpass with zero GitHub requests, and a study straddling a coverage edge now gets its whole network from Overpass instead of a silently partial one. Gates: `flutter analyze` 0, `flutter test` 420 passed / 7 skipped / 0 failed (394 at 51 + 26 new), 9/9 `ss_*` symbols in every binary.
+**Live: Build 53 (`1.1.0+53`), `main` @ `532d7b1`.** Bundles **Phase L2 + Phase L3** on top of Build 52 (engine untouched since Build 51, results identical). Adds: bundled SIL OFL 1.1 **IBM Plex Sans & Mono** typography across all 12 screens, PNG/JPEG frame sheets, and **PDF Atlases** (zero Helvetica Unicode warnings on accented names like `Plaça`, `Straße`, `Ñ`); clean open-source metadata (`dev.leandrop0x.foreground` untouched, no studio branding); **5-platform opt-in Google Drive sync** (`drive.appdata` + Desktop loopback PKCE + iOS `ASWebAuthenticationSession` + native Keychain + automatic 1-time Apple iCloud -> Drive merge, while keeping zero-login iCloud default on Apple); **delete tombstones** so deleted studies stay deleted across devices; gzip compression for large `edits` (>4 KB); and an **80% iCloud 1 MB quota warning banner**. Gates: `flutter analyze` 0, `flutter test` 433 passed / 7 skipped / 0 failed, `9/9` `ss_*` symbols in every binary.
 
-| Platform | Build 52 status |
+| Platform | Build 53 status |
 |---|---|
-| macOS | `mac-52` DMG + `mac-latest.json` on `ss-extracts`; notarized + stapled (sha256 `2c3f7c7f…774e`, 31,127,389 B); launched and stayed up |
-| iOS / iPadOS | TestFlight VALID (`tools/asc-status.py 52`), delivery `c7dde16d-08b3-44a7-aaaa-6e8b9258cc83` |
-| Android | AAB (sha256 `ed5c637c…c91e`) via `build-android.sh bundle` (Shorebird still needs `shorebird login`); Play internal testing live 13 Dec 12:42; closed test (Alpha) + Data safety update ("In-app search history": collected, not shared, ephemeral, optional, app functionality) submitted for review. Owner drags the AAB in (Play web upload limit) |
-| Linux x64 | CI built `linux-52` on `leandrop0x/space-syntax-app`; **mirrored by hand** to `ss-extracts` `linux-52` + `linux-latest.json` (sha256 `98ae6623…c906`) because the repo has no `SS_EXTRACTS_TOKEN` secret — same as build 51 |
+| macOS | `mac-53` DMG + `mac-latest.json` on `ss-extracts`; notarized + stapled (ID `38b358d6-48f7-461f-8794-644ece864043`, sha256 `5c9f7c73…d520`, 31,886,104 B); launched with 0 `amfid` errors |
+| iOS / iPadOS | TestFlight **VALID** (`tools/asc-status.py 53`), delivery `1d74cbc0-e98c-4273-814d-d440f9603ef5` |
+| Android | **Shorebird-enabled** Play bundle (`shorebird release android`, sha256 `2d7f2e8f…ff8e`, 72 MB, `9/9` symbols across 3 ABIs); Play **Internal testing** live 13 Dec 20:33; **Closed testing - Alpha** submitted (`In review`). Future Dart-only Android fixes can patch via `shorebird patch --platforms=android --release-version=1.1.0+53` |
+| Linux x64 | CI run `49085411969` green (with `DRIVE_DESKTOP_CLIENT_SECRET` injected); mirrored to `ss-extracts` `linux-53` + `linux-latest.json` (sha256 `252dd9fb…9544`) |
 | Windows x64 | CI engine parity only; the 4 uncommitted installer files belong to another session; do not touch |
 
-**Published 13 Dec (owner's yes):** `coverage.json` on the `extracts` release (1,027 cells, 14 regions, sha256 `c07c606a…0426`; regenerate with `ss-extracts/make_coverage.py`, or `build_cells.py` writes it); privacy policy on `ss-extracts` main (OpenStreetMap search; Linux covered). Note: the weekly `build-extracts.yml` uploads `cells/*` to `extracts`, which now includes a fresh `coverage.json` for the same regions.
+**OAuth clients (project `spacesyntaxapp` #991993815670):** `SpaceSyntaxApp Desktop` (client ID in `drive_oauth.dart`; secret stored git-ignored in `~/keys/spacesyntaxapp/drive-oauth.env` and GitHub Actions secret `DRIVE_DESKTOP_CLIENT_SECRET`) and `SpaceSyntaxApp iOS` (`dev.leandrop0x.foreground`, URL scheme registered in `ios/Runner/Info.plist`). Privacy policy updated and live on `ss-extracts` (`ad2b86e`).
 
-**Old builds archived** (13 Dec, owner's request) outside Dropbox: `/Volumes/LRP 48GB M4Pro Dock/SpaceSyntaxApp-build-archive/` (AAB 49–50, DMG 47–51). Only build 52 artefacts remain in Dropbox.
-
-**Next:** L2 → Build 53: bundled open-licence UI + mono fonts (same widths on every OS, full Unicode in the atlas) + clean `pubspec.yaml` description (**no studio branding**: the app stays an independent open-source community tool). L3–L4 → Builds 54–55: Drive sync on all 5 OSes, tombstones, optional bundle backup. Plan: `SpaceSyntaxApp Docs/SpaceSyntaxApp - Audit Roadmap & Execution Ledger (Post-Build 51).pdf`; overview: `SpaceSyntaxApp Docs/SpaceSyntaxApp - Technical Introduction & Architecture (A3, Build 52 candidate).pdf`. **Never change the store ID `dev.leandrop0x.foreground`.**
+**Audit roadmap status:** **L0, L1, L2, and L3 ALL SHIPPED** (Builds 52–53). Optional **L4** (on-demand full study `.zip` bundle backup to Google Drive) remains optional. Next user-requested feature: **First-start personalization** (First Name + Last Name stored on-device → `"<FirstName>'s SpaceSyntaxApp"` beside the app icon, editable anytime). **Never change store ID `dev.leandrop0x.foreground`.**
 
 ---
 
