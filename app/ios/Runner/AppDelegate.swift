@@ -1,6 +1,8 @@
+import AuthenticationServices
 import BackgroundTasks
 import Flutter
 import MapKit
+import Security
 import UIKit
 
 /// §8: the identifier registered in Info.plist's BGTaskSchedulerPermittedIdentifiers.
@@ -108,6 +110,72 @@ private let continuedProcessingId = "dev.leandrop0x.foreground.analysis"
         store.removeObject(forKey: key)
         result(store.synchronize())
 
+      case "keychainGet":
+        guard let args = call.arguments as? [String: Any],
+              let account = args["account"] as? String else {
+          result(nil)
+          return
+        }
+        let q: [String: Any] = [
+          kSecClass as String: kSecClassGenericPassword,
+          kSecAttrService as String: "dev.leandrop0x.foreground.drive",
+          kSecAttrAccount as String: account,
+          kSecReturnData as String: true,
+          kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        if status == errSecSuccess, let data = item as? Data,
+           let str = String(data: data, encoding: .utf8) {
+          result(str)
+        } else {
+          result(nil)
+        }
+
+      case "keychainSet":
+        guard let args = call.arguments as? [String: Any],
+              let account = args["account"] as? String,
+              let value = args["value"] as? String,
+              let data = value.data(using: .utf8) else {
+          result(false)
+          return
+        }
+        let match: [String: Any] = [
+          kSecClass as String: kSecClassGenericPassword,
+          kSecAttrService as String: "dev.leandrop0x.foreground.drive",
+          kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(match as CFDictionary)
+        var add = match
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        result(SecItemAdd(add as CFDictionary, nil) == errSecSuccess)
+
+      case "keychainDelete":
+        guard let args = call.arguments as? [String: Any],
+              let account = args["account"] as? String else {
+          result(true)
+          return
+        }
+        let q: [String: Any] = [
+          kSecClass as String: kSecClassGenericPassword,
+          kSecAttrService as String: "dev.leandrop0x.foreground.drive",
+          kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(q as CFDictionary)
+        result(true)
+
+      case "webAuth":
+        guard let args = call.arguments as? [String: Any],
+              let urlStr = args["url"] as? String,
+              let url = URL(string: urlStr),
+              let scheme = args["callbackScheme"] as? String else {
+          result(FlutterError(code: "bad_args", message: "url and callbackScheme required",
+                              details: nil))
+          return
+        }
+        self.startWebAuth(url: url, scheme: scheme, result: result)
+
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -117,6 +185,36 @@ private let continuedProcessingId = "dev.leandrop0x.foreground.analysis"
   /// Another device changed something: tell Dart so the library can refresh.
   @objc private func cloudChangedExternally(_ note: Notification) {
     cloudChannel?.invokeMethod("changed", arguments: nil)
+  }
+
+  private var activeAuthSession: ASWebAuthenticationSession?
+
+  private func startWebAuth(url: URL, scheme: String, result: @escaping FlutterResult) {
+    DispatchQueue.main.async {
+      let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) {
+        [weak self] callbackURL, error in
+        self?.activeAuthSession = nil
+        if let callbackURL = callbackURL {
+          result(callbackURL.absoluteString)
+        } else if let nsErr = error as NSError?,
+                  nsErr.domain == ASWebAuthenticationSessionErrorDomain,
+                  nsErr.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
+          result(FlutterError(code: "canceled", message: "Cancelled", details: nil))
+        } else {
+          result(FlutterError(code: "auth_failed",
+                              message: error?.localizedDescription ?? "Sign-in failed",
+                              details: nil))
+        }
+      }
+      session.presentationContextProvider = self
+      session.prefersEphemeralWebBrowserSession = false
+      self.activeAuthSession = session
+      if !session.start() {
+        self.activeAuthSession = nil
+        result(FlutterError(code: "auth_failed", message: "Could not start browser sign-in",
+                            details: nil))
+      }
+    }
   }
 
   /// §8: keeps a foreground-started analysis running when the analyst
@@ -393,5 +491,15 @@ final class PlaceSearchChannel: NSObject, MKLocalSearchCompleterDelegate {
       return item.location.coordinate
     }
     return item.placemark.coordinate
+  }
+}
+
+extension AppDelegate: ASWebAuthenticationPresentationContextProviding {
+  func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    if let win = scenes.flatMap({ $0.windows }).first(where: { $0.isKeyWindow }) {
+      return win
+    }
+    return scenes.first?.windows.first ?? UIWindow()
   }
 }

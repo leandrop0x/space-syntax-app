@@ -76,7 +76,8 @@ service concerned:
   iPad and Mac, scanning uses Apple's built-in vision and sends nothing; on
   Windows and Linux, studies are received via the typed transfer code without a camera.
 - **Google Drive, only if you turn on "Sync pins with Google Drive"**
-  (Android). See "Sync between your own devices".
+  (Android, iPhone/iPad, Mac, Windows and Linux; off by default). See "Sync
+  between your own devices".
 
 These services have their own privacy practices, which we do not control. The
 map, imagery and search requests carry the map area you are working in —
@@ -89,7 +90,7 @@ are, is derived from where you were standing.
 | Satellite imagery (Esri) | yes | yes | yes | yes | yes |
 | Apple map search (only when you type) | no | yes | yes | no | no |
 | OpenStreetMap place search, Photon and Nominatim (only when you type) | yes | no | no | yes | yes |
-| Sync of a study's setup | Google Drive, if you turn it on | iCloud, if you use iCloud | iCloud, if you use iCloud | local only | local only |
+| Sync of a study's setup | Google Drive, if you turn it on | iCloud by default, or Google Drive if you turn it on | iCloud by default, or Google Drive if you turn it on | Google Drive, if you turn it on | Google Drive, if you turn it on |
 | Update check | Shorebird, at launch | no (App Store / TestFlight) | GitHub, daily | Microsoft Store / manual | GitHub, daily |
 | QR scanner diagnostics (only when you scan) | Google ML Kit | no | no | no (typed code) | no (typed code) |
 | Nearby transfer | local network only | local network only | local network only | local network only | local network only |
@@ -100,17 +101,21 @@ storage on the device.
 
 ## Sync between your own devices
 
-On Apple devices, the app can copy a study's *setup* — its pin, radii, name
+On Apple devices, the app copies a study's *setup* — its pin, radii, name
 and your manual corrections, around two kilobytes — through your own private
-iCloud account. On Android, if you turn on **Sync pins with Google Drive** (off
-unless you turn it on), the same setup is kept in a hidden app folder in **your
-own Google Drive**, which only this app can read. The app asks Google for
-access to that folder alone, not to your other files. In both cases the data
-sits in your account, not with us, and we cannot see it. Results are never
-synced. Turning sync off stops it and deletes nothing. To remove the copies,
-delete the app's hidden data in Google Drive (Settings → Manage apps →
-SpaceSyntaxApp → Delete hidden app data) or in iCloud settings. iCloud and
-Google Drive do not sync with each other.
+iCloud account by default. On any platform (Android, iPhone/iPad, Mac, Windows
+or Linux), if you turn on **Sync pins with Google Drive** (off unless you turn
+it on), the same setup is kept in a hidden app folder in **your own Google
+Drive**, which only this app can read. When turned on from an Apple device,
+existing iCloud pins merge into Google Drive automatically so all five
+platforms share one synced library. The app asks Google for access to that
+folder alone, not to your other files. In both cases the data sits in your
+account, not with us, and we cannot see it. Results are never synced. Deleting
+a study inside the app writes a tiny deletion marker so it is removed from
+your other synced devices instead of re-appearing. Turning sync off stops it
+and deletes nothing. To remove the copies, delete the app's hidden data in
+Google Drive (Settings → Manage apps → SpaceSyntaxApp → Delete hidden app
+data) or in iCloud settings.
 
 ## Sending a study to a nearby device
 

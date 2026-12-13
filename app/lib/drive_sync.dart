@@ -18,7 +18,8 @@ import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:http/http.dart' as http;
 
-import 'cloud_sync.dart' show CloudBackend;
+import 'cloud_sync.dart' show CloudBackend, mergeICloudIntoLocal;
+import 'drive_oauth.dart' show DriveOAuthClient, OAuthDriveFiles, createPlatformDriveOAuth;
 import 'paths.dart' show appDocs;
 
 const driveAppDataScope = 'https://www.googleapis.com/auth/drive.appdata';
@@ -76,6 +77,9 @@ class DriveCloudBackend implements CloudBackend {
 
   @override
   bool get pollsOnForeground => true;
+
+  @override
+  int? get byteLimit => null;
 
   /// Drive operations one at a time: pushes are fired without waiting, and two
   /// at once for a study not yet in Drive would create it twice.
@@ -342,24 +346,46 @@ class GoogleDriveFiles implements DriveFiles {
 
 DriveSyncSwitch _appSwitch() => DriveSyncSwitch(File('$appDocs/.drive_sync'));
 
+DriveOAuthClient? _platformOAuth;
+DriveOAuthClient get _oauth => _platformOAuth ??= createPlatformDriveOAuth();
+
 /// The Android backend: the real Drive behind the Library's switch.
 CloudBackend androidDriveBackend() => DriveCloudBackend(GoogleDriveFiles(), _appSwitch);
 
-/// What the Library's "Sync pins with Google Drive" switch does (Android).
+/// Cross-platform Drive backend for macOS, iOS, Linux, and Windows.
+CloudBackend crossPlatformDriveBackend() =>
+    DriveCloudBackend(OAuthDriveFiles(_oauth), _appSwitch);
+
+/// What the Library's "Sync pins with Google Drive" switch does across all 5 OSes.
 class DriveSyncControl {
   static bool get isOn => _appSwitch().on;
 
   /// Signs in and asks for the Drive permission; the switch turns on only if
-  /// that succeeded. Returns null on success, else why not.
-  static Future<String?> turnOn() async {
-    final why = await GoogleDriveFiles.signIn();
-    if (why == null) _appSwitch().set(true);
+  /// that succeeded. On Apple devices, also performs a 1-time merge of any
+  /// existing iCloud pins into local storage so the next sync carries them
+  /// into Google Drive automatically. Returns null on success, else why not.
+  static Future<String?> turnOn({String? docs}) async {
+    final why = Platform.isAndroid
+        ? await GoogleDriveFiles.signIn()
+        : await _oauth.signIn();
+    if (why == null) {
+      if (Platform.isIOS || Platform.isMacOS) {
+        try {
+          await mergeICloudIntoLocal(docs ?? appDocs);
+        } catch (_) {}
+      }
+      _appSwitch().set(true);
+    }
     return why;
   }
 
   /// Signs out and stops syncing. Deletes nothing, here or in Drive.
   static Future<void> turnOff() async {
     _appSwitch().set(false);
-    await GoogleDriveFiles.signOut();
+    if (Platform.isAndroid) {
+      await GoogleDriveFiles.signOut();
+    } else {
+      await _oauth.signOut();
+    }
   }
 }

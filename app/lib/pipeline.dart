@@ -212,6 +212,7 @@ void saveEdits(String docs, String studyId, List<NetEdit> edits) {
       updateStudyMeta(dir.path, {'updated': DateTime.now().toUtc().toIso8601String()});
     } catch (_) {}
   }
+  clearLocalTombstone(docs, studyId);
   final mine = localStudy(docs, studyId);
   if (mine != null) unawaited(CloudSync.push(mine));
 }
@@ -1231,6 +1232,7 @@ class StudyRun extends ChangeNotifier {
               graphFp: normalized['graph_fp'] as String?,
               originsFp: normalized['origins_fp'] as String?);
           _finishFiles();
+          clearLocalTombstone(params.docs, studyId);
           final mine = localStudy(params.docs, studyId);
           if (mine != null) unawaited(CloudSync.push(mine));
           unawaited(buildStudySidecars(sdir));

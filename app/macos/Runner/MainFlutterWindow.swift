@@ -1,6 +1,7 @@
 import Cocoa
 import FlutterMacOS
 import MapKit
+import Security
 
 class MainFlutterWindow: NSWindow {
   private var cloudChannel: FlutterMethodChannel?
@@ -104,6 +105,60 @@ class MainFlutterWindow: NSWindow {
         }
         store.removeObject(forKey: key)
         result(store.synchronize())
+
+      case "keychainGet":
+        guard let args = call.arguments as? [String: Any],
+              let account = args["account"] as? String else {
+          result(nil)
+          return
+        }
+        let q: [String: Any] = [
+          kSecClass as String: kSecClassGenericPassword,
+          kSecAttrService as String: "dev.leandrop0x.foreground.drive",
+          kSecAttrAccount as String: account,
+          kSecReturnData as String: true,
+          kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        if status == errSecSuccess, let data = item as? Data,
+           let str = String(data: data, encoding: .utf8) {
+          result(str)
+        } else {
+          result(nil)
+        }
+
+      case "keychainSet":
+        guard let args = call.arguments as? [String: Any],
+              let account = args["account"] as? String,
+              let value = args["value"] as? String,
+              let data = value.data(using: .utf8) else {
+          result(false)
+          return
+        }
+        let match: [String: Any] = [
+          kSecClass as String: kSecClassGenericPassword,
+          kSecAttrService as String: "dev.leandrop0x.foreground.drive",
+          kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(match as CFDictionary)
+        var add = match
+        add[kSecValueData as String] = data
+        result(SecItemAdd(add as CFDictionary, nil) == errSecSuccess)
+
+      case "keychainDelete":
+        guard let args = call.arguments as? [String: Any],
+              let account = args["account"] as? String else {
+          result(true)
+          return
+        }
+        let q: [String: Any] = [
+          kSecClass as String: kSecClassGenericPassword,
+          kSecAttrService as String: "dev.leandrop0x.foreground.drive",
+          kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(q as CFDictionary)
+        result(true)
 
       default:
         result(FlutterMethodNotImplemented)

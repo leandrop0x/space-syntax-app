@@ -3,6 +3,7 @@
 // (P9); the study running right now shows its live progress and re-attaches
 // on tap (P12).
 
+import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:io';
 import '../paths.dart';
@@ -218,29 +219,88 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
     }
   }
 
-  /// P34 (Android only): the switch for syncing pins through Google Drive.
+  /// L3.1 (all 5 OSes): the switch for syncing pins through Google Drive.
+  /// On Apple devices, zero-login iCloud stays active by default and Google
+  /// Drive is an opt-in cross-OS bridge.
   Widget _driveRow() {
     final on = DriveSyncControl.isOn;
+    final apple = Platform.isIOS || Platform.isMacOS;
+    final label = on
+        ? 'Sync pins with Google Drive: on'
+        : apple
+            ? 'Sync: iCloud · Google Drive: off'
+            : 'Sync pins with Google Drive: off';
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: InkWell(
+        key: const ValueKey('sync-drive-row'),
         onTap: _driveDialog,
         borderRadius: BorderRadius.circular(8),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(on ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
-                size: 15, color: on ? _teal : _dim),
+            Icon(
+              on || apple
+                  ? Icons.cloud_done_outlined
+                  : Icons.cloud_off_outlined,
+              size: 15,
+              color: on ? _teal : _dim,
+            ),
             const SizedBox(width: 6),
-            Text('Sync pins with Google Drive: ${on ? 'on' : 'off'}',
-                style: TextStyle(fontSize: 12.5, color: on ? _teal : _dim)),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, color: on ? _teal : _dim),
+              ),
+            ),
           ]),
         ),
       ),
     );
   }
 
+  /// L3.2: warn Apple iCloud users once their KVS usage reaches 80% of 1 MB.
+  Widget _quotaBanner() {
+    final q = CloudSync.lastQuota;
+    if (q == null || !q.nearLimit) return const SizedBox.shrink();
+    return Container(
+      key: const ValueKey('icloud-quota-banner'),
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: _surface,
+        border: Border.all(color: _amber.withValues(alpha: 0.7)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(children: [
+        const Icon(Icons.warning_amber_rounded, size: 18, color: _amber),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            'iCloud sync is ${q.percent}% full (of Apple\'s 1 MB limit). '
+            'Switch to Google Drive sync for unlimited pin & correction storage.',
+            style: const TextStyle(fontSize: 12, color: _text, height: 1.35),
+          ),
+        ),
+        const SizedBox(width: 8),
+        TextButton(
+          onPressed: _driveDialog,
+          style: TextButton.styleFrom(
+            foregroundColor: _teal,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: const Text('Switch', style: TextStyle(fontSize: 12)),
+        ),
+      ]),
+    );
+  }
+
   Future<void> _driveDialog() async {
+    final apple = Platform.isIOS || Platform.isMacOS;
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
@@ -261,21 +321,27 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                     : (v) async {
                         setD2(() => busy = true);
                         if (v) {
-                          final why = await DriveSyncControl.turnOn();
+                          final why = await DriveSyncControl.turnOn(docs: _docs);
                           if (why != null) _snack(why);
                         } else {
                           await DriveSyncControl.turnOff();
                         }
                         on = DriveSyncControl.isOn;
                         setD2(() => busy = false);
-                        if (on) _sync(force: true);
+                        if (on || apple) _sync(force: true);
                         if (mounted) setState(() {});
                       },
               ),
-              const Text(
-                  'Pins and corrections only - results stay on this phone. '
-                  'Stored in your own Google Drive.',
-                  style: TextStyle(color: _dim, fontSize: 13)),
+              Text(
+                apple
+                    ? 'Pins and corrections only - results stay on this device. '
+                        'Stored in your own Google Drive so Mac, iPhone, iPad, '
+                        'Android, Linux and Windows share one library. Existing '
+                        'iCloud pins merge into Drive automatically when turned on.'
+                    : 'Pins and corrections only - results stay on this device. '
+                        'Stored in your own Google Drive.',
+                style: const TextStyle(color: _dim, fontSize: 13),
+              ),
             ]),
             actions: [
               TextButton(
@@ -602,7 +668,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
             style: const TextStyle(color: _text, fontSize: 17)),
         content: const Text(
           'Removes this study and its saved results from this device. '
-          'Synced pins in iCloud or Google Drive are untouched.',
+          'If cloud sync is on, it is also removed from your other devices.',
           style: TextStyle(color: _dim, fontSize: 13.5, height: 1.45),
         ),
         actions: [
@@ -616,9 +682,20 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
       ),
     );
     if (ok != true) return;
+    final shouldSyncDelete = studySyncs(_docs, e.id);
+    final variant = e.graphVariant;
+    final region = e.isRegion;
     try {
       final d = Directory(e.dir);
       if (d.existsSync()) d.deleteSync(recursive: true);
+      if (shouldSyncDelete) {
+        unawaited(recordStudyDelete(
+          _docs,
+          e.id,
+          graphVariant: variant,
+          isRegion: region,
+        ));
+      }
     } catch (err) {
       _snack('$err');
     }
@@ -1868,7 +1945,8 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 13, color: _dim)),
-                  if (Platform.isAndroid) _driveRow(),
+                  _driveRow(),
+                  _quotaBanner(),
                   _continueBanner(studies),
                   _updateBanner(),
                   if (studies.isNotEmpty) ...[
