@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Privacy Policy
 
-_Last updated: 13 December 2026 (draft for build 52; not yet published)_
+_Last updated: 13 December 2026_
 
 SpaceSyntaxApp is a space syntax analysis tool for street networks. It is
 made by Leandro Nicholas R. Poco (Consilio Operazioni Inc., Metro Manila,
@@ -12,7 +12,7 @@ yourself. Two parts of the Android app, its update check and its QR-code
 scanner, send the technical details described below to their makers.**
 
 This policy covers the SpaceSyntaxApp apps for Android, iPhone and iPad, Mac,
-and Windows. Where a platform differs, the text says so; the table at the end of
+Windows and Linux. Where a platform differs, the text says so; the table at the end of
 "What leaves your device" gathers it in one place.
 
 ## What the app does with your location
@@ -59,9 +59,9 @@ service concerned:
   Foundation) only when you press Enter. Names from the maps already on your
   device are searched on the device and never sent; nothing is sent unless you
   type. Apple devices use Apple's search instead, never both.
-- **The Mac app's update check.** Once a day at most, the Mac app checks a
-  small file on GitHub to see whether a newer build exists. It sends nothing
-  about you or your studies.
+- **The Mac and Linux apps' update check.** Once a day at most, the Mac and
+  Linux apps check a small file on GitHub to see whether a newer build exists.
+  It sends nothing about you or your studies.
 - **The Android app's update check (Shorebird).** When the Android app starts,
   it asks Shorebird, the service that delivers its updates, whether a newer
   version exists. It sends the app's identifier and version, the phone's
@@ -74,7 +74,7 @@ service concerned:
   device's make, model and OS version, the app's name and version, and how fast
   scanning ran. Google says it does not pass this to third parties. On iPhone,
   iPad and Mac, scanning uses Apple's built-in vision and sends nothing; on
-  Windows, studies are received via the typed transfer code without a camera.
+  Windows and Linux, studies are received via the typed transfer code without a camera.
 - **Google Drive, only if you turn on "Sync pins with Google Drive"**
   (Android). See "Sync between your own devices".
 
@@ -83,16 +83,16 @@ map, imagery and search requests carry the map area you are working in —
 which, if you used the location button or started the tutorial from where you
 are, is derived from where you were standing.
 
-| | Android | iPhone / iPad | Mac | Windows |
-|---|---|---|---|---|
-| Map and street data (GitHub extracts, Overpass) | yes | yes | yes | yes |
-| Satellite imagery (Esri) | yes | yes | yes | yes |
-| Apple map search (only when you type) | no | yes | yes | no |
-| OpenStreetMap place search, Photon and Nominatim (only when you type) | yes | no | no | yes |
-| Sync of a study's setup | Google Drive, if you turn it on | iCloud, if you use iCloud | iCloud, if you use iCloud | local only |
-| Update check | Shorebird, at launch | no (App Store / TestFlight) | GitHub, daily | Microsoft Store / manual |
-| QR scanner diagnostics (only when you scan) | Google ML Kit | no | no | no (typed code) |
-| Nearby transfer | local network only | local network only | local network only | local network only |
+| | Android | iPhone / iPad | Mac | Windows | Linux |
+|---|---|---|---|---|---|
+| Map and street data (GitHub extracts, Overpass) | yes | yes | yes | yes | yes |
+| Satellite imagery (Esri) | yes | yes | yes | yes | yes |
+| Apple map search (only when you type) | no | yes | yes | no | no |
+| OpenStreetMap place search, Photon and Nominatim (only when you type) | yes | no | no | yes | yes |
+| Sync of a study's setup | Google Drive, if you turn it on | iCloud, if you use iCloud | iCloud, if you use iCloud | local only | local only |
+| Update check | Shorebird, at launch | no (App Store / TestFlight) | GitHub, daily | Microsoft Store / manual | GitHub, daily |
+| QR scanner diagnostics (only when you scan) | Google ML Kit | no | no | no (typed code) | no (typed code) |
+| Nearby transfer | local network only | local network only | local network only | local network only | local network only |
 
 Nothing else leaves the device. The street networks you analyse, the results,
 your manual corrections and your notes are written to the app's private
