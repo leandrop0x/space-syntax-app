@@ -1,18 +1,16 @@
 ## CURRENT STATE — 13 Dec 2026 (read this first; everything below is history)
 
-**Live: Build 53 (`1.1.0+53`), `main` @ `532d7b1`.** Bundles **Phase L2 + Phase L3** on top of Build 52 (engine untouched since Build 51, results identical). Adds: bundled SIL OFL 1.1 **IBM Plex Sans & Mono** typography across all 12 screens, PNG/JPEG frame sheets, and **PDF Atlases** (zero Helvetica Unicode warnings on accented names like `Plaça`, `Straße`, `Ñ`); clean open-source metadata (`dev.leandrop0x.foreground` untouched, no studio branding); **5-platform opt-in Google Drive sync** (`drive.appdata` + Desktop loopback PKCE + iOS `ASWebAuthenticationSession` + native Keychain + automatic 1-time Apple iCloud -> Drive merge, while keeping zero-login iCloud default on Apple); **delete tombstones** so deleted studies stay deleted across devices; gzip compression for large `edits` (>4 KB); and an **80% iCloud 1 MB quota warning banner**. Gates: `flutter analyze` 0, `flutter test` 433 passed / 7 skipped / 0 failed, `9/9` `ss_*` symbols in every binary.
+**Live: Build 54 (`1.1.0+54`), `main` @ `7b7b3b7`.** Builds on Build 53 (L0–L3 all shipped; engine untouched since Build 51, results identical). Adds: required first-start on-device name entry (`profile.json`, no servers/accounts) displaying **`[Logo] <FirstName>'s SpaceSyntax App`** (logo first on the left) in the Library header and desktop window title (editable anytime), plus **Analyst full name and exact export date & time** (`YYYY-MM-DD HH:MM <TZ>`) across **PDF Atlas covers/footers**, **PNG/JPEG Frame Sheets**, and **`REPRODUCE.txt`**. Gates: `flutter analyze` 0, `flutter test` 438 passed / 7 skipped / 0 failed, `9/9` `ss_*` symbols in every binary.
 
-| Platform | Build 53 status |
+| Platform | Build 54 status |
 |---|---|
-| macOS | `mac-53` DMG + `mac-latest.json` on `ss-extracts`; notarized + stapled (ID `38b358d6-48f7-461f-8794-644ece864043`, sha256 `5c9f7c73…d520`, 31,886,104 B); launched with 0 `amfid` errors |
-| iOS / iPadOS | TestFlight **VALID** (`tools/asc-status.py 53`), delivery `1d74cbc0-e98c-4273-814d-d440f9603ef5` |
-| Android | **Shorebird-enabled** Play bundle (`shorebird release android`, sha256 `2d7f2e8f…ff8e`, 72 MB, `9/9` symbols across 3 ABIs); Play **Internal testing** live 13 Dec 20:33; **Closed testing - Alpha** submitted (`In review`). Future Dart-only Android fixes can patch via `shorebird patch --platforms=android --release-version=1.1.0+53` |
-| Linux x64 | CI run `49085411969` green (with `DRIVE_DESKTOP_CLIENT_SECRET` injected); mirrored to `ss-extracts` `linux-53` + `linux-latest.json` (sha256 `252dd9fb…9544`) |
+| macOS | `mac-54` DMG + `mac-latest.json` on `ss-extracts`; notarized + stapled (ID `6ad06840-1284-426b-ab1e-b755fe52b381`, sha256 `2140ebba…45d9`, 32,046,952 B); launched with 0 `amfid` errors |
+| iOS / iPadOS | TestFlight **VALID** (`tools/asc-status.py 54`), delivery `1cd8060a-9361-47f5-ada9-9b3a4b5c3247` |
+| Android | **Shorebird-enabled** Play bundle (`shorebird release android`, sha256 `0a629b1c…0f54`, 72 MB, `9/9` symbols across 3 ABIs); Play **Internal testing** live 13 Dec 21:09; **Closed testing - Alpha** submitted (`In review`). Future Dart-only Android fixes can patch via `shorebird patch --platforms=android --release-version=1.1.0+54` |
+| Linux x64 | CI run `49111151710` green (with `DRIVE_DESKTOP_CLIENT_SECRET` injected); mirrored to `ss-extracts` `linux-54` + `linux-latest.json` (sha256 `4117ffd3…206a`) |
 | Windows x64 | CI engine parity only; the 4 uncommitted installer files belong to another session; do not touch |
 
-**OAuth clients (project `spacesyntaxapp` #991993815670):** `SpaceSyntaxApp Desktop` (client ID in `drive_oauth.dart`; secret stored git-ignored in `~/keys/spacesyntaxapp/drive-oauth.env` and GitHub Actions secret `DRIVE_DESKTOP_CLIENT_SECRET`) and `SpaceSyntaxApp iOS` (`dev.leandrop0x.foreground`, URL scheme registered in `ios/Runner/Info.plist`). Privacy policy updated and live on `ss-extracts` (`ad2b86e`).
-
-**Audit roadmap status:** **L0, L1, L2, and L3 ALL SHIPPED** (Builds 52–53). Optional **L4** (on-demand full study `.zip` bundle backup to Google Drive) remains optional. Next user-requested feature: **First-start personalization** (First Name + Last Name stored on-device → `"<FirstName>'s SpaceSyntaxApp"` beside the app icon, editable anytime). **Never change store ID `dev.leandrop0x.foreground`.**
+**Audit roadmap status:** **L0, L1, L2, and L3 ALL SHIPPED** (Builds 52–53) + **Build 54** first-start personalisation & export attribution/timestamps. Optional **L4** (on-demand full study `.zip` bundle backup to Google Drive) remains optional. **Never change store ID `dev.leandrop0x.foreground`.**
 
 ---
 
