@@ -66,7 +66,15 @@ for arch in arm64 x86_64; do
 done
 
 echo "== app"
-cd app && ~/dev/flutter/bin/flutter build macos --release
+OAUTH_DEFINES=()
+if [ -z "$DRIVE_DESKTOP_CLIENT_SECRET" ] && [ -f "$HOME/keys/spacesyntaxapp/drive-oauth.env" ]; then
+  # shellcheck disable=SC1091
+  source "$HOME/keys/spacesyntaxapp/drive-oauth.env"
+fi
+if [ -n "$DRIVE_DESKTOP_CLIENT_SECRET" ]; then
+  OAUTH_DEFINES+=("--dart-define=DRIVE_DESKTOP_CLIENT_SECRET=$DRIVE_DESKTOP_CLIENT_SECRET")
+fi
+cd app && ~/dev/flutter/bin/flutter build macos --release "${OAUTH_DEFINES[@]}"
 APP=build/macos/Build/Products/Release/SpaceSyntaxApp.app
 
 echo "== embed engine + provisioning, sign with Developer ID"

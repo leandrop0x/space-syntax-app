@@ -59,6 +59,8 @@ jobs:
           cache: true
 
       - name: Build, test, and package SpaceSyntaxApp for Linux x64
+        env:
+          DRIVE_DESKTOP_CLIENT_SECRET: ${{ secrets.DRIVE_DESKTOP_CLIENT_SECRET }}
         run: ./tools/build-linux.sh
 
       - name: Read version, build number, and SHA-256

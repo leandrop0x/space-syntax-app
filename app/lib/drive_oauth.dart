@@ -37,7 +37,8 @@ const _googleTokenEndpoint = 'https://oauth2.googleapis.com/token';
 class DriveOAuthConfig {
   static const String desktopClientId = String.fromEnvironment(
     'DRIVE_DESKTOP_CLIENT_ID',
-    defaultValue: '',
+    defaultValue:
+        '991993815670-rbeqd80j47jdbqv1nfb7cfetjepq49nm.apps.googleusercontent.com',
   );
   static const String desktopClientSecret = String.fromEnvironment(
     'DRIVE_DESKTOP_CLIENT_SECRET',
@@ -45,7 +46,8 @@ class DriveOAuthConfig {
   );
   static const String iosClientId = String.fromEnvironment(
     'DRIVE_IOS_CLIENT_ID',
-    defaultValue: '',
+    defaultValue:
+        '991993815670-h8oh5n7lnb5k44uf4p8osongfv0qojkv.apps.googleusercontent.com',
   );
 
   @visibleForTesting

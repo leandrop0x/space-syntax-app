@@ -106,7 +106,11 @@ VERSION_LINE=$(grep -E '^version:' pubspec.yaml | head -1 | awk '{print $2}')
 BUILD_NAME="${VERSION_LINE%+*}"
 BUILD_NUM="${VERSION_LINE#*+}"
 
-flutter build linux --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUM"
+OAUTH_DEFINES=()
+if [ -n "${DRIVE_DESKTOP_CLIENT_SECRET:-}" ]; then
+  OAUTH_DEFINES+=("--dart-define=DRIVE_DESKTOP_CLIENT_SECRET=$DRIVE_DESKTOP_CLIENT_SECRET")
+fi
+flutter build linux --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUM" "${OAUTH_DEFINES[@]}"
 cd "$ROOT"
 
 BUNDLE_DIR="$ROOT/app/build/linux/$BUNDLE_ARCH/release/bundle"
