@@ -126,6 +126,19 @@ and a retry skips what is already on disk. Source priority for any study:
 Overpass tiled sipping.** The manifest records which region and OSM vintage
 fed the study.
 
+**Pre-built coverage check (R2.3, build 52).** Before asking GitHub for any
+pre-built cell, the app reads `coverage.json` from the `extracts` release (kept
+on the device for a week; written by ss-extracts' `build_cells.py` /
+`make_coverage.py`): the covered regions, on the 0.05-degree grid, and the
+name of every cell that exists. A study uses pre-built cells only if **every**
+cell its extent touches lies wholly inside a covered region; then only listed
+cells are fetched, and unlisted cells inside a region are empty ground (what
+their 404 used to mean). Otherwise, including a study that straddles a coverage
+edge, the whole extent goes to Overpass with no GitHub requests. Without a
+readable coverage file the app probes every cell, as before build 52. The
+data a study receives inside coverage is unchanged; a straddling study now gets
+the complete network instead of a partial one.
+
 - Source: OSM via Overpass API (online mode) or a previously cached extract (offline mode). Cache every extract with its timestamp; the manifest records source and timestamp.
 - Retain per-way tags: `highway`, `name`, `ref`, `oneway`, `junction`, `bridge`, `tunnel`, `layer`, `access`, `motor_vehicle`, `foot`, `area`, `service`, `roundabout`.
 - Retain OSM way IDs and node IDs through the whole pipeline (needed for `segment_id` derivation and audit logs).

@@ -2,11 +2,12 @@
 // channel in the two Runner files: MKLocalSearchCompleter for suggestions as
 // the analyst types, MKLocalSearch to turn one into a coordinate.
 //
-// This is the only part of search that leaves the device, and only when
+// On Apple platforms this is the only part of search that leaves the device, and only when
 // something is typed into the search field: the text, and the area the map is
 // showing so suggestions are nearby ones. The privacy policy says so. Where
-// the channel does not exist — Android, tests, a build without it — the whole
-// section is simply absent; nothing falls back to another service.
+// the channel does not exist — Android, Linux, Windows, tests, a build without
+// it — this section is absent and the search field offers OpenStreetMap search
+// instead (osm_search.dart, build 52); never both at once.
 
 import 'dart:io';
 

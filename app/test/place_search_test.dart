@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foreground/apple_search.dart';
+import 'package:foreground/osm_search.dart';
 import 'package:foreground/paths.dart';
 import 'package:foreground/place_index.dart';
 import 'package:foreground/regions.dart';
@@ -268,16 +269,27 @@ void main() {
   group('the search field', () {
     final idx = PlaceIndex(clusterPlaces(scanMapBytes(_cell()), 'London'));
     final picks = <(double, double, String)>[];
+    final osmAsked = <Uri>[];
     TestDefaultBinaryMessenger messenger() =>
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
     setUpAll(() {
       containerRoot = Directory.systemTemp.createTempSync('place_field').path;
     });
-    setUp(picks.clear);
+    setUp(() {
+      picks.clear();
+      osmAsked.clear();
+      // no test reaches OpenStreetMap: Photon and Nominatim answer here
+      OsmSearch.debugFetch = (u) async {
+        osmAsked.add(u);
+        return u.host == OsmSearch.photonHost ? _photonAnswer : _nominatimAnswer;
+      };
+    });
     tearDown(() {
       AppleSearch.debugPlatformOverride = null;
       messenger().setMockMethodCallHandler(AppleSearch.channel, null);
+      OsmSearch.debugFetch = null;
+      OsmSearch.debugReset();
     });
 
     Future<void> show(WidgetTester t) async {
@@ -438,5 +450,99 @@ void main() {
       await type(t, 't'); // one letter: still nothing sent
       expect(calls, ['available']);
     });
+
+    // L1.1 (build 52): OpenStreetMap where Apple Maps is absent
+    Future<void> settle(WidgetTester t) async {
+      await t.pump(const Duration(milliseconds: 500)); // past the 450 ms pause
+      await t.pump();
+    }
+
+    testWidgets('Android: an OpenStreetMap section, below, labelled', (t) async {
+      AppleSearch.debugPlatformOverride = false;
+      await show(t);
+      await type(t, 'trafalgar');
+      await settle(t);
+      expect(find.text('APPLE MAPS'), findsNothing);
+      expect(find.text('OPENSTREETMAP'), findsOneWidget);
+      expect(find.text('what you type here is sent to OpenStreetMap search'),
+          findsOneWidget);
+      expect(find.text('Search data \u00a9 OpenStreetMap contributors'), findsOneWidget);
+      final local = t.getTopLeft(find.byKey(const ValueKey('place-search-local')));
+      final osm = t.getTopLeft(find.byKey(const ValueKey('place-search-osm')));
+      expect(osm.dy, greaterThan(local.dy));
+      // typing asks Photon, once, after the pause; never Nominatim
+      expect(osmAsked.map((u) => u.host).toList(), [OsmSearch.photonHost]);
+      expect(osmAsked.single.queryParameters['q'], 'trafalgar');
+      expect(find.text('Not here? Press Enter to search OpenStreetMap fully'),
+          findsOneWidget);
+      // a pick moves the map to Photon's coordinate
+      await t.tap(find.text('Trafalgar Studios'));
+      await t.pump();
+      expect(picks.single, (51.5068, -0.127, 'Trafalgar Studios'));
+    });
+
+    testWidgets('Enter asks Nominatim, and only Enter does', (t) async {
+      AppleSearch.debugPlatformOverride = false;
+      await show(t);
+      await type(t, 'notre dame');
+      await settle(t);
+      expect(osmAsked.where((u) => u.host == OsmSearch.nominatimHost), isEmpty);
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await t.pump();
+      await t.pump();
+      expect(osmAsked.last.host, OsmSearch.nominatimHost);
+      expect(find.text('Notre-Dame'), findsOneWidget);
+      expect(find.text('Not here? Press Enter to search OpenStreetMap fully'),
+          findsNothing);
+      await t.tap(find.text('Notre-Dame'));
+      await t.pump();
+      expect(picks.single, (48.853, 2.3499, 'Notre-Dame'));
+    });
+
+    testWidgets('offline: the section says so, and local search still works', (t) async {
+      AppleSearch.debugPlatformOverride = false;
+      OsmSearch.debugFetch = (u) async => null;
+      await show(t);
+      await type(t, 'trafalgar');
+      await settle(t);
+      expect(find.text('Trafalgar Square'), findsWidgets); // from the device
+      expect(
+          find.text('No suggestions yet - press Enter to search OpenStreetMap fully'),
+          findsOneWidget);
+    });
+
+    testWidgets('an Apple device never asks OpenStreetMap', (t) async {
+      AppleSearch.debugPlatformOverride = true;
+      messenger().setMockMethodCallHandler(AppleSearch.channel, (c) async {
+        return c.method == 'available' ? true : const [];
+      });
+      await show(t);
+      await type(t, 'trafalgar');
+      await settle(t);
+      expect(find.text('APPLE MAPS'), findsOneWidget);
+      expect(find.text('OPENSTREETMAP'), findsNothing);
+      // Enter on an Apple device closes the list as before; still nothing sent
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await t.pump();
+      expect(osmAsked, isEmpty);
+    });
+
+    testWidgets('nothing goes to OpenStreetMap for one letter', (t) async {
+      AppleSearch.debugPlatformOverride = false;
+      await show(t);
+      await type(t, 't');
+      await settle(t);
+      expect(osmAsked, isEmpty);
+    });
   });
 }
+
+const _photonAnswer = '''
+{"type":"FeatureCollection","features":[
+ {"type":"Feature","geometry":{"type":"Point","coordinates":[-0.127,51.5068]},
+  "properties":{"name":"Trafalgar Studios","street":"Whitehall","city":"London","country":"United Kingdom"}}
+]}''';
+
+const _nominatimAnswer = '''
+[{"lat":"48.8530","lon":"2.3499","name":"Notre-Dame",
+  "display_name":"Notre-Dame, Paris, France"}]''';

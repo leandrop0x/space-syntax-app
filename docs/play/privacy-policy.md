@@ -1,6 +1,6 @@
 # SpaceSyntaxApp — Privacy Policy
 
-_Last updated: 30 November 2026_
+_Last updated: 13 December 2026 (draft for build 52; not yet published)_
 
 SpaceSyntaxApp is a space syntax analysis tool for street networks. It is
 made by Leandro Nicholas R. Poco (Consilio Operazioni Inc., Metro Manila,
@@ -50,8 +50,15 @@ service concerned:
   and Mac). What you type, together with the area the map is showing so that
   suggestions are nearby ones, is sent to Apple's map search. Street and
   square names from the maps already on your device are searched on the
-  device and never sent; nothing goes to Apple unless you type. The Android
-  and Windows apps have no Apple search.
+  device and never sent; nothing goes to Apple unless you type.
+- **OpenStreetMap place search, only if you type in the search field**
+  (Android, Windows and Linux, which have no Apple search). What you type,
+  together with the centre of the map so that suggestions are nearby ones, is
+  sent to Photon (photon.komoot.io, run by komoot) as suggestions appear, and
+  to Nominatim (nominatim.openstreetmap.org, run by the OpenStreetMap
+  Foundation) only when you press Enter. Names from the maps already on your
+  device are searched on the device and never sent; nothing is sent unless you
+  type. Apple devices use Apple's search instead, never both.
 - **The Mac app's update check.** Once a day at most, the Mac app checks a
   small file on GitHub to see whether a newer build exists. It sends nothing
   about you or your studies.
@@ -81,6 +88,7 @@ are, is derived from where you were standing.
 | Map and street data (GitHub extracts, Overpass) | yes | yes | yes | yes |
 | Satellite imagery (Esri) | yes | yes | yes | yes |
 | Apple map search (only when you type) | no | yes | yes | no |
+| OpenStreetMap place search, Photon and Nominatim (only when you type) | yes | no | no | yes |
 | Sync of a study's setup | Google Drive, if you turn it on | iCloud, if you use iCloud | iCloud, if you use iCloud | local only |
 | Update check | Shorebird, at launch | no (App Store / TestFlight) | GitHub, daily | Microsoft Store / manual |
 | QR scanner diagnostics (only when you scan) | Google ML Kit | no | no | no (typed code) |

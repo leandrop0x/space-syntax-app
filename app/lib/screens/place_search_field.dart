@@ -7,6 +7,11 @@
 //   APPLE MAPS     — Apple's search, for places not downloaded yet. Only on
 //                    iOS and macOS, only when the channel exists, and only
 //                    once something is typed: the text goes to Apple.
+//   OPENSTREETMAP  — (build 52) the same job where Apple Maps is absent:
+//                    Android, Linux, Windows. Photon suggests as you type;
+//                    Enter asks Nominatim for a fuller search
+//                    (osm_search.dart). Never shown beside Apple Maps, so
+//                    the typed text only ever goes to one service.
 //
 // Picking a result hands its coordinate to the screen, which moves its map.
 
@@ -15,6 +20,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../apple_search.dart';
+import '../osm_search.dart';
 import '../paths.dart';
 import '../place_index.dart';
 
@@ -50,9 +56,16 @@ class PlaceSearchFieldState extends State<PlaceSearchField> {
   final _tapGroup = Object();
   PlaceIndex? _index;
   bool _apple = false;
+  // Apple Maps absent: OpenStreetMap search instead. False until the
+  // platform check answers, so an Apple device never asks both.
+  bool _osm = false;
   List<PlaceEntry> _local = const [];
   List<AppleSuggestion> _appleHits = const [];
   bool _appleWaiting = false;
+  List<OsmPlace> _osmHits = const [];
+  bool _osmWaiting = false;
+  // the hits came from Enter (Nominatim), not typing (Photon)
+  bool _osmFull = false;
   Timer? _debounce;
   int _seq = 0;
   String? _resolving;
@@ -64,7 +77,13 @@ class PlaceSearchFieldState extends State<PlaceSearchField> {
     super.initState();
     _portal.show();
     AppleSearch.available().then((a) {
-      if (mounted) setState(() => _apple = a);
+      if (!mounted) return;
+      setState(() {
+        _apple = a;
+        _osm = !a;
+      });
+      // typed before the check answered: ask now
+      if (_ctl.text.trim().length >= 2) _changed(_ctl.text);
     });
     _focus.addListener(() {
       if (_focus.hasFocus) _loadIndex();
@@ -109,10 +128,30 @@ class PlaceSearchFieldState extends State<PlaceSearchField> {
     _searchLocal();
     _debounce?.cancel();
     final seq = ++_seq;
-    if (!_apple || q.trim().length < 2) {
+    if (q.trim().length < 2 || (!_apple && !_osm)) {
       setState(() {
         _appleHits = const [];
         _appleWaiting = false;
+        _osmHits = const [];
+        _osmWaiting = false;
+        _osmFull = false;
+      });
+      return;
+    }
+    if (_osm) {
+      setState(() {
+        _osmWaiting = true;
+        _osmFull = false;
+      });
+      // Photon is asked only after a pause in typing, not per keystroke
+      _debounce = Timer(const Duration(milliseconds: 450), () async {
+        final at = widget.near();
+        final hits = await OsmSearch.suggest(q, lat: at.lat, lon: at.lon);
+        if (!mounted || seq != _seq) return;
+        setState(() {
+          _osmHits = hits;
+          _osmWaiting = false;
+        });
       });
       return;
     }
@@ -129,6 +168,24 @@ class PlaceSearchFieldState extends State<PlaceSearchField> {
     });
   }
 
+  /// Enter: the fuller OpenStreetMap search (Nominatim), never as you type.
+  Future<void> _submitted(String q) async {
+    if (!_osm || q.trim().length < 2) return;
+    _debounce?.cancel();
+    final seq = ++_seq;
+    setState(() {
+      _osmWaiting = true;
+      _osmFull = true;
+    });
+    final at = widget.near();
+    final hits = await OsmSearch.search(q, lat: at.lat, lon: at.lon);
+    if (!mounted || seq != _seq) return;
+    setState(() {
+      _osmHits = hits;
+      _osmWaiting = false;
+    });
+  }
+
   void _pick(double lat, double lon, String label) {
     _debounce?.cancel();
     _seq++;
@@ -138,6 +195,9 @@ class PlaceSearchFieldState extends State<PlaceSearchField> {
       _local = const [];
       _appleHits = const [];
       _appleWaiting = false;
+      _osmHits = const [];
+      _osmWaiting = false;
+      _osmFull = false;
     });
     widget.onPick(lat, lon, label);
   }
@@ -245,6 +305,36 @@ class PlaceSearchFieldState extends State<PlaceSearchField> {
                                     () => _pickApple(s),
                                   ),
                             ],
+                            if (_osm) ...[
+                              const Divider(height: 14, color: _border),
+                              _section(
+                                'OPENSTREETMAP',
+                                'what you type here is sent to OpenStreetMap search',
+                                key: const ValueKey('place-search-osm'),
+                              ),
+                              if (_osmWaiting)
+                                _note(_osmFull
+                                    ? 'Searching OpenStreetMap…'
+                                    : 'Asking OpenStreetMap…')
+                              else if (_ctl.text.trim().length < 2)
+                                _note('Type at least two letters')
+                              else if (_osmHits.isEmpty)
+                                _note(_osmFull
+                                    ? 'Nothing found on OpenStreetMap, or no connection'
+                                    : 'No suggestions yet - press Enter to search OpenStreetMap fully')
+                              else ...[
+                                for (final p in _osmHits)
+                                  _row(
+                                    Icons.place_outlined,
+                                    p.title,
+                                    p.subtitle,
+                                    () => _pick(p.lat, p.lon, p.title),
+                                  ),
+                                if (!_osmFull)
+                                  _note('Not here? Press Enter to search OpenStreetMap fully'),
+                              ],
+                              _note('Search data © OpenStreetMap contributors'),
+                            ],
                           ],
                         ),
                       ),
@@ -259,6 +349,9 @@ class PlaceSearchFieldState extends State<PlaceSearchField> {
               focusNode: _focus,
               groupId: _tapGroup,
               onChanged: _changed,
+              onSubmitted: _submitted,
+              // OpenStreetMap: Enter searches, so the list must stay open
+              onEditingComplete: _osm ? () {} : null,
               textInputAction: TextInputAction.search,
               style: const TextStyle(color: _text, fontSize: 14),
               decoration: InputDecoration(
