@@ -24,7 +24,7 @@ programmer. Explain in plain English, short and scannable.
 |---|---|---|
 | macOS (universal) | `mac-55` + `mac-latest.json` on `leandrop0x/ss-extracts` | `tools/build-macos.sh`, `tools/notarize-macos.sh` |
 | iOS / iPadOS | TestFlight, build 55 VALID | `tools/build-ios.sh`, `tools/upload-ios.sh`, `tools/asc-status.py 55` |
-| Android | Shorebird-enabled `SpaceSyntaxApp-55.aab` ready in `SpaceSyntaxApp Play/` (for Play Console upload) | `tools/build-android.sh play` (Shorebird OTA patches enabled from `1.1.0+55`) |
+| Android | Uploaded to Play Console (`SpaceSyntaxApp-55.aab`, Shorebird-enabled `1.1.0+55`) | `tools/build-android.sh play` (Shorebird OTA patches enabled from `1.1.0+55`) |
 | Linux x64 | `linux-55` + `linux-latest` on `ss-extracts` (mirrored by hand: no `SS_EXTRACTS_TOKEN` secret) | `.github/workflows/linux-release.yml`, `tools/build-linux.sh` |
 | Windows x64 | CI engine parity only, no public installer yet | `.github/workflows/windows-release.yml`, `tools/build-windows.ps1` |
 

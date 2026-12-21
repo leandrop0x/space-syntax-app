@@ -2,7 +2,7 @@
 
 **What has been done, in plain English.** Updated 2026-12-21.
 
-**Now (21 Dec 2026):** Build 55 (`1.1.0+55`) is live on Mac (`mac-55`), iPhone/iPad (TestFlight VALID), and Linux x64 (`linux-55`), with the Shorebird-enabled Android bundle (`SpaceSyntaxApp-55.aab`) ready in `SpaceSyntaxApp Play/` for Play Console upload. Windows has engine parity in CI but no public installer yet.
+**Now (21 Dec 2026):** Build 55 (`1.1.0+55`) is live across Mac (`mac-55`), iPhone/iPad (TestFlight VALID), Android (Shorebird-enabled `1.1.0+55` uploaded to Play Console), and Linux x64 (`linux-55`). Windows has engine parity in CI but no public installer yet.
 
 **History before Build 39** (the table below was last updated 2026-09-18):
 Every build passes the ship gate: all nine engine entry points verified in the binary,

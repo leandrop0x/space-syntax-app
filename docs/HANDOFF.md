@@ -6,7 +6,7 @@
 |---|---|
 | macOS | `mac-55` DMG + `mac-latest.json` on `ss-extracts`; notarized + stapled (ID `702f6aa4-efee-49c2-9719-2332a9dcc86e`, sha256 `076e8162…5dbf`, 31 MB); launched with 0 `amfid` errors |
 | iOS / iPadOS | TestFlight **VALID** (`tools/asc-status.py 55`), delivery `e54d8de1-22be-4123-b858-1c96ad2a1006` |
-| Android | **Shorebird-enabled** Play bundle (`shorebird release android`, sha256 `319c156b…eb6c`, 72 MB, `9/9` symbols across 3 ABIs); placed in `SpaceSyntaxApp Play/SpaceSyntaxApp-55.aab` ready for Play Console upload. Future Dart-only Android fixes can patch via `shorebird patch --platforms=android --release-version=1.1.0+55` |
+| Android | **Shorebird-enabled** Play bundle (`shorebird release android`, sha256 `319c156b…eb6c`, 72 MB, `9/9` symbols across 3 ABIs); uploaded to Play Console 21 Dec. Future Dart-only Android fixes can patch via `shorebird patch --platforms=android --release-version=1.1.0+55` |
 | Linux x64 | CI run `50780903491` green; mirrored to `ss-extracts` `linux-55` + `linux-latest.json` (sha256 `f9f3d641…c6f5`) |
 | Windows x64 | CI engine parity only; the 4 uncommitted installer files belong to another session; do not touch |
 
