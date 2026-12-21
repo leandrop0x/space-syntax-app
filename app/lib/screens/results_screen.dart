@@ -15,6 +15,7 @@ import '../atlas_pdf.dart';
 import '../user_profile.dart';
 import '../atlas_options.dart';
 import '../export_share.dart';
+import '../qgis_export.dart';
 import '../share_anchor.dart';
 import '../pipeline.dart' show studyIdOf, StudyParams, prepareRouting;
 import '../study_store.dart'
@@ -2608,72 +2609,90 @@ class _ResultsScreenState extends State<ResultsScreen>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetCtx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 10),
-            ListTile(
-              leading: const Icon(Icons.folder_zip_outlined, color: _text),
-              title: const Text(
-                'Study bundle (zip)',
-                style: TextStyle(color: _text, fontSize: 15),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              ListTile(
+                leading: const Icon(Icons.folder_zip_outlined, color: _text),
+                title: const Text(
+                  'Study bundle (zip)',
+                  style: TextStyle(color: _text, fontSize: 15),
+                ),
+                subtitle: const Text(
+                  'CSV, GeoJSON, cleaning log, manifest',
+                  style: TextStyle(color: _dim, fontSize: 12),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _shareBundle();
+                },
               ),
-              subtitle: const Text(
-                'CSV, GeoJSON, cleaning log, manifest',
-                style: TextStyle(color: _dim, fontSize: 12),
+              ListTile(
+                key: const ValueKey('export-qgis-package'),
+                leading: const Icon(Icons.map_outlined, color: _text),
+                title: const Text(
+                  'QGIS package (zip)',
+                  style: TextStyle(color: _text, fontSize: 15),
+                ),
+                subtitle: const Text(
+                  'Ready-to-open .qgs project, styled NACH/NAIN layers, GeoJSON & CSV',
+                  style: TextStyle(color: _dim, fontSize: 12),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _exportQgisPackage();
+                },
               ),
-              onTap: () {
-                Navigator.pop(sheetCtx);
-                _shareBundle();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.bookmark_add_outlined, color: _text),
-              title: const Text(
-                'Save this view as a frame',
-                style: TextStyle(color: _text, fontSize: 15),
+              ListTile(
+                leading: const Icon(Icons.bookmark_add_outlined, color: _text),
+                title: const Text(
+                  'Save this view as a frame',
+                  style: TextStyle(color: _text, fontSize: 15),
+                ),
+                subtitle: const Text(
+                  'A named view to come back to, and to export',
+                  style: TextStyle(color: _dim, fontSize: 12),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _saveFrame();
+                },
               ),
-              subtitle: const Text(
-                'A named view to come back to, and to export',
-                style: TextStyle(color: _dim, fontSize: 12),
+              ListTile(
+                leading: const Icon(Icons.image_outlined, color: _text),
+                title: const Text(
+                  'Picture of a frame (JPEG or PNG)',
+                  style: TextStyle(color: _text, fontSize: 15),
+                ),
+                subtitle: const Text(
+                  'A page of the atlas for exactly this area',
+                  style: TextStyle(color: _dim, fontSize: 12),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _exportPicture();
+                },
               ),
-              onTap: () {
-                Navigator.pop(sheetCtx);
-                _saveFrame();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.image_outlined, color: _text),
-              title: const Text(
-                'Picture of a frame (JPEG or PNG)',
-                style: TextStyle(color: _text, fontSize: 15),
+              ListTile(
+                leading: const Icon(Icons.picture_as_pdf_outlined, color: _text),
+                title: const Text(
+                  'Atlas PDF',
+                  style: TextStyle(color: _text, fontSize: 15),
+                ),
+                subtitle: const Text(
+                  'A4 landscape - full study, current circle focus, or a frozen view',
+                  style: TextStyle(color: _dim, fontSize: 12),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _shareAtlas();
+                },
               ),
-              subtitle: const Text(
-                'A page of the atlas for exactly this area',
-                style: TextStyle(color: _dim, fontSize: 12),
-              ),
-              onTap: () {
-                Navigator.pop(sheetCtx);
-                _exportPicture();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.picture_as_pdf_outlined, color: _text),
-              title: const Text(
-                'Atlas PDF',
-                style: TextStyle(color: _text, fontSize: 15),
-              ),
-              subtitle: const Text(
-                'A4 landscape - full study, current circle focus, or a frozen view',
-                style: TextStyle(color: _dim, fontSize: 12),
-              ),
-              onTap: () {
-                Navigator.pop(sheetCtx);
-                _shareAtlas();
-              },
-            ),
-            const SizedBox(height: 10),
-          ],
+              const SizedBox(height: 10),
+            ],
+          ),
         ),
       ),
     );
@@ -2696,6 +2715,50 @@ class _ResultsScreenState extends State<ResultsScreen>
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  Future<void> _exportQgisPackage() async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    try {
+      final meta = readStudyMeta(_studyDir) ?? const {};
+      final rawName = (widget.studyName?.trim().isNotEmpty ?? false)
+          ? widget.studyName!.trim()
+          : ((meta['name'] as String?)?.trim().isNotEmpty ?? false)
+              ? (meta['name'] as String).trim()
+              : _title;
+      final safe = fileSafe(rawName).isEmpty
+          ? exportLabel(widget.studyName, _studyId)
+          : fileSafe(rawName);
+      final outDir = Directory('$appDocs/exports')..createSync(recursive: true);
+      final zipPath = '${outDir.path}/${safe}_qgis.zip';
+      await exportQgisPackage(
+        results: res,
+        outZipPath: zipPath,
+        studyName: rawName,
+        studyDir: _studyDir,
+        studyM: widget.studyM,
+        isRegion: isRegion,
+        splitCurvedRoads: _splitCurvedRoads,
+        nainFormula: _nainFormula,
+        activeMeasure: measure,
+        activeRadius: radius,
+      );
+      if (!mounted) return;
+      await _deliver(
+        zipPath,
+        '${safe}_qgis.zip',
+        'QGIS package - $rawName',
+        'application/zip',
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('QGIS export failed: $e')));
       }
     } finally {
       if (mounted) setState(() => _sharing = false);
