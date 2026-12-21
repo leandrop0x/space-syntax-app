@@ -1,16 +1,16 @@
-## CURRENT STATE — 13 Dec 2026 (read this first; everything below is history)
+## CURRENT STATE — 21 Dec 2026 (read this first; everything below is history)
 
-**Live: Build 54 (`1.1.0+54`), `main` @ `7b7b3b7`.** Builds on Build 53 (L0–L3 all shipped; engine untouched since Build 51, results identical). Adds: required first-start on-device name entry (`profile.json`, no servers/accounts) displaying **`[Logo] <FirstName>'s SpaceSyntax App`** (logo first on the left) in the Library header and desktop window title (editable anytime), plus **Analyst full name and exact export date & time** (`YYYY-MM-DD HH:MM <TZ>`) across **PDF Atlas covers/footers**, **PNG/JPEG Frame Sheets**, and **`REPRODUCE.txt`**. Gates: `flutter analyze` 0, `flutter test` 438 passed / 7 skipped / 0 failed, `9/9` `ss_*` symbols in every binary.
+**Live: Build 55 (`1.1.0+55`), `main` @ `4c4650a`.** Adds: (1) full UI wrapping, truncation & overlay-collision fixes across all screens (`StudiesScreen` header & brand lockup, `ResultsScreen` cleanup report / picture export / phone overlays, scrollable `PipelineScreen` compact layout, `InspectorScreen` safe-area fixes, `RegionsScreen` card badges, `Nearby` / `Credits` / `Atlas` / `Tutorial` polish), (2) **Your location** button + live blue GPS dot on `ResultsScreen`, `InspectorScreen`, `PinScreen`, and `RegionDownloadScreen`, and (3) two engine fixes for divided avenues in pedestrian analysis — `R6.0` midpoint distance guard (`clean.rs`) so separated dual carriageways are never dropped as duplicates, and pedestrian rescue (`graph.rs`) of tagged `footway=sidewalk`/`crossing` ways serving excluded `foot=no` motor avenues (verified on Orchard Central, Singapore; bundled tutorial samples regenerated). Gates: `cargo test` 95+14 passed on both arm64 & x86_64, **9/9 `depthmapX` v0.9.1 oracle ACCEPTED** (Spearman 1.0, CH err `<= 5.9e-8`), `flutter analyze` 0, `flutter test` 441 passed / 7 skipped / 0 failed, `9/9` `ss_*` symbols in every binary.
 
-| Platform | Build 54 status |
+| Platform | Build 55 status |
 |---|---|
-| macOS | `mac-54` DMG + `mac-latest.json` on `ss-extracts`; notarized + stapled (ID `6ad06840-1284-426b-ab1e-b755fe52b381`, sha256 `2140ebba…45d9`, 32,046,952 B); launched with 0 `amfid` errors |
-| iOS / iPadOS | TestFlight **VALID** (`tools/asc-status.py 54`), delivery `1cd8060a-9361-47f5-ada9-9b3a4b5c3247` |
-| Android | **Shorebird-enabled** Play bundle (`shorebird release android`, sha256 `0a629b1c…0f54`, 72 MB, `9/9` symbols across 3 ABIs); Play **Internal testing** live 13 Dec 21:09; **Closed testing - Alpha** submitted (`In review`). Future Dart-only Android fixes can patch via `shorebird patch --platforms=android --release-version=1.1.0+54` |
-| Linux x64 | CI run `49111151710` green (with `DRIVE_DESKTOP_CLIENT_SECRET` injected); mirrored to `ss-extracts` `linux-54` + `linux-latest.json` (sha256 `4117ffd3…206a`) |
+| macOS | `mac-55` DMG + `mac-latest.json` on `ss-extracts`; notarized + stapled (ID `702f6aa4-efee-49c2-9719-2332a9dcc86e`, sha256 `076e8162…5dbf`, 31 MB); launched with 0 `amfid` errors |
+| iOS / iPadOS | TestFlight **VALID** (`tools/asc-status.py 55`), delivery `e54d8de1-22be-4123-b858-1c96ad2a1006` |
+| Android | **Shorebird-enabled** Play bundle (`shorebird release android`, sha256 `319c156b…eb6c`, 72 MB, `9/9` symbols across 3 ABIs); placed in `SpaceSyntaxApp Play/SpaceSyntaxApp-55.aab` ready for Play Console upload. Future Dart-only Android fixes can patch via `shorebird patch --platforms=android --release-version=1.1.0+55` |
+| Linux x64 | CI run `50780903491` green; mirrored to `ss-extracts` `linux-55` + `linux-latest.json` (sha256 `f9f3d641…c6f5`) |
 | Windows x64 | CI engine parity only; the 4 uncommitted installer files belong to another session; do not touch |
 
-**Audit roadmap status:** **L0, L1, L2, and L3 ALL SHIPPED** (Builds 52–53) + **Build 54** first-start personalisation & export attribution/timestamps. Optional **L4** (on-demand full study `.zip` bundle backup to Google Drive) remains optional. **Never change store ID `dev.leandrop0x.foreground`.**
+**Prior state (13 Dec 2026 — Build 54):** `1.1.0+54` added first-start on-device name entry (`profile.json`, `[Logo] <FirstName>'s SpaceSyntax App`) and Analyst name + export date/time on PDF Atlas, PNG/JPEG sheets, and `REPRODUCE.txt`. All audit phases L0–L3 shipped in Builds 52–53. **Never change store ID `dev.leandrop0x.foreground`.**
 
 ---
 

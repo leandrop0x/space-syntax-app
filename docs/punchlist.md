@@ -1,11 +1,8 @@
-# SpaceSyntaxApp — Punchlist (build 54 on every platform)
+# SpaceSyntaxApp — Punchlist (build 55)
 
-**What has been done, in plain English.** Updated 2026-12-13.
+**What has been done, in plain English.** Updated 2026-12-21.
 
-**Now (13 Dec 2026):** Build 54 (`1.1.0+54`) is on the Mac (`mac-54`), iPhone/iPad (TestFlight VALID),
-Android (Shorebird-enabled Play internal testing live; closed test Alpha in review) and Linux x64 (`linux-54`).
-Windows has engine parity in CI but no public installer yet. All core audit phases (L0–L3) plus first-start
-personalisation and export attribution/timestamps are shipped.
+**Now (21 Dec 2026):** Build 55 (`1.1.0+55`) is live on Mac (`mac-55`), iPhone/iPad (TestFlight VALID), and Linux x64 (`linux-55`), with the Shorebird-enabled Android bundle (`SpaceSyntaxApp-55.aab`) ready in `SpaceSyntaxApp Play/` for Play Console upload. Windows has engine parity in CI but no public installer yet.
 
 **History before Build 39** (the table below was last updated 2026-09-18):
 Every build passes the ship gate: all nine engine entry points verified in the binary,
@@ -45,10 +42,11 @@ and 13 (rejected for a stale version number).
 | 37 | **Reproducible exports, and an atlas that asks before it builds** — the export bundle now carries the corrections, the cleaning marks and a REPRODUCE.txt naming every file and the command to run the study again; gates live only where the network is edited; a study reopened from the library traces routes again; the cleaning says how many stranded fragments it dropped and how far they ran; and a sixth correction tool spares a roundabout the rule would collapse. On the desktop, exports open a save panel and write where you choose — the Mac had been hiding them inside its own container and pointing you at an iPad folder. And the atlas asks what to print, because a PDF costs its size squared: downtown LA at 10 km — 307,337 segments, five measures, eleven radii — made a 636 MB file that ate 48 GB of memory. The same study, chosen sensibly: 25 pages, 109 MB, 56 seconds. |
 | 38 | **UPLOADED TO TESTFLIGHT 2026-09-18 — the pooled engine and SSC3 reach a phone for the first time.** Everything built the same day for the Mac (one-tap resume + the C1 fix, names, a way home from everywhere, re-run selectively/add radii/move the pin, frames, JPEG/PNG export, the partial-region-cover fix) plus the iOS 26 background-processing plumbing (compiled and shipped; not yet measured on a device — protocol in `docs/background-processing-protocol-2026-09-18.md`). A real bug found and fixed on the way: the small files a finished study writes in the background (its thumbnail, its atlas sidecar) could still be mid-write when the study folder was deleted or reused right after finishing — fixed so the app always waits for them first. Android stays on build 37 for now — its engine library needs the same rebuild, not yet done. The Mac also got a proper "install anywhere" download: `tools/notarize-macos.sh` notarizes and staples both the app and the DMG that carries it, and this build was installed and proven to actually launch clean (not just pass the signing checks that looked fine on an earlier build that still failed to open). |
 
-**Builds 39-54 in brief** (full accounts in `docs/build-NN-change-summary.md` and HANDOFF):
+**Builds 39-55 in brief** (full accounts in `docs/build-NN-change-summary.md` and HANDOFF):
 
 | Build | What it added |
 |---|---|
+| 55 | **UI wrapping polish, Your location button & pedestrian divided-avenue fix** — fixed text truncation, wrapping and overlay collisions across all screens; added a **Your location** button + live blue GPS dot to Results and Network Inspector maps (and upgraded Pin & Region maps); fixed duplicate-line removal so divided-road carriageways separated by a median are kept, and rescued tagged sidewalks & crosswalks along excluded (`foot=no`) avenues such as Orchard Road (9/9 `depthmapX` oracle ACCEPTED) |
 | 40 | **The walkable network** (footways, plazas, steps) and the Mac update notice |
 | 41-44 | Review rounds 41-43 brought to every platform; Android caught up from 37 in build 44 |
 | 42 | A walkable copy of a study covers the walkable scale (2 km cap) and downloads only what it needs |
