@@ -1,16 +1,16 @@
 ## CURRENT STATE — 21 Dec 2026 (read this first; everything below is history)
 
-**Live: Build 55 (`1.1.0+55`), `main` @ `4c4650a`.** Adds: (1) full UI wrapping, truncation & overlay-collision fixes across all screens (`StudiesScreen` header & brand lockup, `ResultsScreen` cleanup report / picture export / phone overlays, scrollable `PipelineScreen` compact layout, `InspectorScreen` safe-area fixes, `RegionsScreen` card badges, `Nearby` / `Credits` / `Atlas` / `Tutorial` polish), (2) **Your location** button + live blue GPS dot on `ResultsScreen`, `InspectorScreen`, `PinScreen`, and `RegionDownloadScreen`, and (3) two engine fixes for divided avenues in pedestrian analysis — `R6.0` midpoint distance guard (`clean.rs`) so separated dual carriageways are never dropped as duplicates, and pedestrian rescue (`graph.rs`) of tagged `footway=sidewalk`/`crossing` ways serving excluded `foot=no` motor avenues (verified on Orchard Central, Singapore; bundled tutorial samples regenerated). Gates: `cargo test` 95+14 passed on both arm64 & x86_64, **9/9 `depthmapX` v0.9.1 oracle ACCEPTED** (Spearman 1.0, CH err `<= 5.9e-8`), `flutter analyze` 0, `flutter test` 441 passed / 7 skipped / 0 failed, `9/9` `ss_*` symbols in every binary.
+**Live: Build 56 (`1.1.0+56`) on macOS / iOS / Linux, and Build 55 (`1.1.0+55`) + Shorebird OTA Patch #1 on Android (`main` @ `6ded154`).** Adds **Export → QGIS package (`.zip`)** (`app/lib/qgis_export.dart`, wired in `ResultsScreen`) for any saved study without re-running: double-click `<study>.qgs` in local WGS 84 UTM metres (`EPSG:326xx`/`327xx`), pre-styled 7-class NACH/NAIN layers matching the app & PDF Atlas, full `data/segments.geojson` + `tables/segments.csv` (with `WKT`, `NAIN_tk`, `NAIN_mt`, `CH`, `TD`, `NC`), `tables/summary_stats.csv`, standalone `styles/*.qml`, study context layers (pin, boundary, gates), Esri & OSM XYZ basemaps, `audit/`, and `README_QGIS.txt`. Pure Dart change (zero Rust engine diffs). Gates: `flutter analyze` 0, `flutter test --concurrency=2` 444 passed / 7 skipped / 0 failed (including strict XML parse validation of `.qgs`/`.qml`), `cargo test` 95+14 passed on arm64 & x86_64, `9/9` `ss_*` symbols in every binary.
 
-| Platform | Build 55 status |
+| Platform | Current live status |
 |---|---|
-| macOS | `mac-55` DMG + `mac-latest.json` on `ss-extracts`; notarized + stapled (ID `702f6aa4-efee-49c2-9719-2332a9dcc86e`, sha256 `076e8162…5dbf`, 31 MB); launched with 0 `amfid` errors |
-| iOS / iPadOS | TestFlight **VALID** (`tools/asc-status.py 55`), delivery `e54d8de1-22be-4123-b858-1c96ad2a1006` |
-| Android | **Shorebird-enabled** Play bundle (`shorebird release android`, sha256 `319c156b…eb6c`, 72 MB, `9/9` symbols across 3 ABIs); uploaded to Play Console 21 Dec. Future Dart-only Android fixes can patch via `shorebird patch --platforms=android --release-version=1.1.0+55` |
-| Linux x64 | CI run `50780903491` green; mirrored to `ss-extracts` `linux-55` + `linux-latest.json` (sha256 `f9f3d641…c6f5`) |
+| Android | **Shorebird OTA Patch #1** (`patch_id 946796`, `stable`, 100% rollout, 1.29 MB, 0 native/asset diffs) live on Play Store `1.1.0+55` — no Play Console upload needed |
+| macOS | `mac-56` DMG + `mac-latest.json` on `ss-extracts`; notarized + stapled (ID `1e6c8e78-4d56-440a-8bd7-fa548a45df56`, sha256 `c9be3554…5cf7`, 30.7 MB); launched with 0 `amfid` errors |
+| iOS / iPadOS | TestFlight **VALID** (`tools/asc-status.py 56`, `9/9` FFI symbols), delivery `9764711a-83dd-410e-86f9-3788772bd20a` |
+| Linux x64 | CI run `50820360921` green; mirrored to `ss-extracts` `linux-56` + `linux-latest.json` (sha256 `301bd855…bed7`, 19.4 MB) |
 | Windows x64 | CI engine parity only; the 4 uncommitted installer files belong to another session; do not touch |
 
-**Prior state (13 Dec 2026 — Build 54):** `1.1.0+54` added first-start on-device name entry (`profile.json`, `[Logo] <FirstName>'s SpaceSyntax App`) and Analyst name + export date/time on PDF Atlas, PNG/JPEG sheets, and `REPRODUCE.txt`. All audit phases L0–L3 shipped in Builds 52–53. **Never change store ID `dev.leandrop0x.foreground`.**
+**Prior state (21 Dec 2026 — Build 55, `1.1.0+55`):** Full UI wrapping/truncation fixes across all screens, **Your location** button + live blue GPS dot on all map screens, and two pedestrian divided-avenue fixes (`R6.0` midpoint guard in `clean.rs` + sidewalk/crossing rescue for excluded `foot=no` avenues in `graph.rs`, verified on Orchard Central, Singapore; **9/9 `depthmapX` v0.9.1 oracle ACCEPTED**, Spearman 1.0, CH err `<= 5.9e-8`). **Never change store ID `dev.leandrop0x.foreground`.**
 
 ---
 
