@@ -1183,7 +1183,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
         content: Row(mainAxisSize: MainAxisSize.min, children: [
           SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: _text)),
           SizedBox(width: 16),
-          Text('Re-running…', style: TextStyle(color: _text)),
+          Flexible(child: Text('Re-running…', style: TextStyle(color: _text))),
         ]),
       ),
     );
@@ -1220,7 +1220,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
         content: Row(mainAxisSize: MainAxisSize.min, children: [
           SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: _text)),
           SizedBox(width: 16),
-          Text('Running…', style: TextStyle(color: _text)),
+          Flexible(child: Text('Running…', style: TextStyle(color: _text))),
         ]),
       ),
     );
@@ -1779,8 +1779,11 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.system_update, size: 18, color: _teal),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: Icon(Icons.system_update, size: 18, color: _teal),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1796,29 +1799,6 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                     style: const TextStyle(fontSize: 11.5, color: _dim, height: 1.3)),
             ]),
           ),
-          const SizedBox(width: 8),
-          TextButton(
-            onPressed: () {
-              skipUpdate(_docs, info.build);
-              setState(() => _updateInfo = null);
-            },
-            child: const Text('Skip this build', style: TextStyle(fontSize: 12.5, color: _dim)),
-          ),
-          if (canDownload)
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: _text,
-                foregroundColor: _bg,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-              ),
-              onPressed: () async {
-                try {
-                  await Process.run(
-                      Platform.isLinux ? 'xdg-open' : 'open', [info.url]);
-                } catch (_) {}
-              },
-              child: const Text('Download', style: TextStyle(fontWeight: FontWeight.w600)),
-            ),
         ]),
         // The project's own rule for identifying a Mac build is its sha256,
         // not its version number — shown so the person can check what they
@@ -1832,6 +1812,42 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                 style: const TextStyle(
                     fontSize: 10.5, color: _dim, fontFamily: 'IBMPlexMono')),
           ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              TextButton(
+                onPressed: () {
+                  skipUpdate(_docs, info.build);
+                  setState(() => _updateInfo = null);
+                },
+                child: const Text('Skip this build',
+                    style: TextStyle(fontSize: 12.5, color: _dim)),
+              ),
+              if (canDownload)
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _text,
+                    foregroundColor: _bg,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                  ),
+                  onPressed: () async {
+                    try {
+                      await Process.run(
+                          Platform.isLinux ? 'xdg-open' : 'open', [info.url]);
+                    } catch (_) {}
+                  },
+                  child: const Text('Download',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                ),
+            ],
+          ),
+        ),
       ]),
     );
   }
@@ -1926,13 +1942,13 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                   ),
                   const SizedBox(height: 10),
                   Row(children: [
-                    const Flexible(
+                    const Expanded(
                       child: Text('Studies',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: _text)),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: RoundNavButton(
@@ -1969,25 +1985,32 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
                   if (studies.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     Row(children: [
-                      InkWell(
-                        onTap: _pickSort,
-                        borderRadius: BorderRadius.circular(14),
-                        child: Container(
-                          height: 38,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: BoxDecoration(
-                            color: _surface,
-                            border: Border.all(color: _border),
-                            borderRadius: BorderRadius.circular(14),
+                      Flexible(
+                        child: InkWell(
+                          onTap: _pickSort,
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            height: 38,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            decoration: BoxDecoration(
+                              color: _surface,
+                              border: Border.all(color: _border),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              const Icon(Icons.swap_vert, size: 15, color: _dim),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(_sort.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12.5, color: _text)),
+                              ),
+                            ]),
                           ),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            const Icon(Icons.swap_vert, size: 15, color: _dim),
-                            const SizedBox(width: 6),
-                            Text(_sort.label,
-                                style: const TextStyle(fontSize: 12.5, color: _text)),
-                          ]),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       const Spacer(),
                       _viewToggle(Icons.grid_view_rounded, true, 'Thumbnails'),
                       const SizedBox(width: 6),

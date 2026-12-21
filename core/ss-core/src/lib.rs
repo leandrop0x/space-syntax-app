@@ -3076,4 +3076,126 @@ mod tests {
         let json_on = serde_json::to_string(&on.summary).unwrap();
         assert!(json_on.contains("motorways_excluded_top"));
     }
+
+    /// R6.0 midpoint guard: two equal-length carriageways splitting at A and
+    /// rejoining at B around a 10 m median must both survive, while a
+    /// coincident digitisation duplicate on top of one carriageway is removed.
+    #[test]
+    fn duplicate_removal_keeps_separated_dual_carriageway() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let mut add = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            nodes.push(RawNode { id: nid, lat: lat0 + y / 111_320.0, lon: lon0 + x / 111_320.0 });
+            nid
+        };
+        let a = add(0.0, 0.0, &mut nodes);
+        let b = add(200.0, 0.0, &mut nodes);
+        let n1 = add(20.0, 5.0, &mut nodes);
+        let n2 = add(180.0, 5.0, &mut nodes);
+        let s1 = add(20.0, -5.0, &mut nodes);
+        let s2 = add(180.0, -5.0, &mut nodes);
+        let d1 = add(20.0, 5.1, &mut nodes);
+        let d2 = add(180.0, 5.1, &mut nodes);
+        let w_end = add(-100.0, 0.0, &mut nodes);
+        let e_end = add(300.0, 0.0, &mut nodes);
+        let ways = vec![
+            RawWay { id: 1, nodes: vec![w_end, a], tags: tags(&[("highway", "primary"), ("name", "Boulevard")]) },
+            RawWay { id: 2, nodes: vec![b, e_end], tags: tags(&[("highway", "primary"), ("name", "Boulevard")]) },
+            // Northbound & southbound carriageways separated by 10 m, identical length
+            RawWay { id: 3, nodes: vec![a, n1, n2, b], tags: tags(&[("highway", "primary"), ("name", "Boulevard"), ("oneway", "yes")]) },
+            RawWay { id: 4, nodes: vec![b, s2, s1, a], tags: tags(&[("highway", "primary"), ("name", "Boulevard"), ("oneway", "yes")]) },
+            // True coincident duplicate of northbound carriageway (distinct interior nodes)
+            RawWay { id: 5, nodes: vec![a, d1, d2, b], tags: tags(&[("highway", "primary"), ("name", "Boulevard"), ("oneway", "yes")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 600.0,
+            nodes, ways, relations: vec![],
+        };
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 400.0, study_box: None,
+            radii: vec![400.0], include_rn: false, gates: vec![], edits: vec![],
+            params: Params::for_variant(model::GraphVariant::Pedestrian),
+        };
+        let res = run_study(&ex, &cfg);
+        assert_eq!(res.summary.duplicates_removed, 1, "only coincident dup removed: {:?}", res.log);
+        assert!(res.segs.iter().any(|s| s.way_ids.contains(&3)), "north carriageway kept");
+        assert!(res.segs.iter().any(|s| s.way_ids.contains(&4)), "south carriageway kept");
+    }
+
+    /// Pedestrian Orchard Road pattern: when a motor avenue is excluded for
+    /// `foot=no`, its tagged `footway=sidewalk` promenades and `footway=crossing`
+    /// crosswalks are rescued (they ARE the walkable network), while sidewalks
+    /// and crossings serving a kept street stay excluded as duplicates.
+    #[test]
+    fn pedestrian_rescues_sidewalks_and_crossings_of_excluded_avenue() {
+        let lat0 = 0.0;
+        let lon0 = 101.0;
+        let mut nodes = Vec::new();
+        let mut nid = 0i64;
+        let mut add = |x: f64, y: f64, nodes: &mut Vec<RawNode>| -> i64 {
+            nid += 1;
+            nodes.push(RawNode { id: nid, lat: lat0 + y / 111_320.0, lon: lon0 + x / 111_320.0 });
+            nid
+        };
+        // Excluded avenue (foot=no) along y = 0, x = -200..200
+        let o0 = add(-200.0, 0.0, &mut nodes);
+        let om = add(0.0, 0.0, &mut nodes);
+        let o1 = add(200.0, 0.0, &mut nodes);
+        // North and south sidewalks (footway=sidewalk) at y = +12 and y = -12
+        let sw_n0 = add(-200.0, 12.0, &mut nodes);
+        let sw_nm = add(0.0, 12.0, &mut nodes);
+        let sw_n1 = add(200.0, 12.0, &mut nodes);
+        let sw_s0 = add(-200.0, -12.0, &mut nodes);
+        let sw_sm = add(0.0, -12.0, &mut nodes);
+        let sw_s1 = add(200.0, -12.0, &mut nodes);
+        // Kept residential street far away along y = 120, x = -200..200
+        let r0 = add(-200.0, 120.0, &mut nodes);
+        let rm = add(0.0, 120.0, &mut nodes);
+        let r1 = add(200.0, 120.0, &mut nodes);
+        // Connector from south sidewalk up to residential street so one piece >= 500 m
+        let link_n = add(-200.0, 120.0, &mut nodes);
+        let _ = link_n;
+        // Duplicate sidewalk & crossing along the KEPT residential street
+        let rs0 = add(-200.0, 126.0, &mut nodes);
+        let rsm = add(0.0, 126.0, &mut nodes);
+        let rs1 = add(200.0, 126.0, &mut nodes);
+        let r_opp = add(0.0, 114.0, &mut nodes);
+
+        let ways = vec![
+            // Excluded avenue (foot=no)
+            RawWay { id: 10, nodes: vec![o0, om, o1], tags: tags(&[("highway", "primary"), ("name", "Orchard Rd"), ("foot", "no")]) },
+            // Tagged sidewalks beside excluded avenue -> MUST BE RESCUED
+            RawWay { id: 11, nodes: vec![sw_n0, sw_nm, sw_n1], tags: tags(&[("highway", "footway"), ("footway", "sidewalk")]) },
+            RawWay { id: 12, nodes: vec![sw_s0, sw_sm, sw_s1], tags: tags(&[("highway", "footway"), ("footway", "sidewalk")]) },
+            // Crossing across excluded avenue (shares om with excluded way 10) -> MUST BE RESCUED
+            RawWay { id: 13, nodes: vec![sw_nm, om, sw_sm], tags: tags(&[("highway", "footway"), ("footway", "crossing")]) },
+            // Side street connecting north sidewalk to kept residential street
+            RawWay { id: 14, nodes: vec![sw_n0, r0], tags: tags(&[("highway", "residential"), ("name", "Side St")]) },
+            // Kept residential street
+            RawWay { id: 20, nodes: vec![r0, rm, r1], tags: tags(&[("highway", "residential"), ("name", "Quiet St")]) },
+            // Tagged sidewalk & crossing beside KEPT residential street -> MUST STAY EXCLUDED
+            RawWay { id: 21, nodes: vec![rs0, rsm, rs1], tags: tags(&[("highway", "footway"), ("footway", "sidewalk")]) },
+            RawWay { id: 22, nodes: vec![rsm, rm, r_opp], tags: tags(&[("highway", "footway"), ("footway", "crossing")]) },
+        ];
+        let ex = Extract {
+            source: "fixture".into(), timestamp: "-".into(),
+            pin_lat: lat0, pin_lon: lon0, fetch_radius_m: 600.0,
+            nodes, ways, relations: vec![],
+        };
+        let cfg = StudyConfig {
+            pin_lat: lat0, pin_lon: lon0, study_radius_m: 400.0, study_box: None,
+            radii: vec![400.0], include_rn: false, gates: vec![], edits: vec![],
+            params: Params::for_variant(model::GraphVariant::Pedestrian),
+        };
+        let res = run_study(&ex, &cfg);
+        assert!(res.segs.iter().any(|s| s.way_ids.contains(&11)), "north sidewalk beside foot=no avenue rescued");
+        assert!(res.segs.iter().any(|s| s.way_ids.contains(&12)), "south sidewalk beside foot=no avenue rescued");
+        assert!(res.segs.iter().any(|s| s.way_ids.contains(&13)), "crossing across foot=no avenue rescued");
+        assert!(res.segs.iter().all(|s| !s.way_ids.contains(&21)), "sidewalk beside kept street still excluded");
+        assert!(res.segs.iter().all(|s| !s.way_ids.contains(&22)), "crossing across kept street still excluded");
+    }
 }

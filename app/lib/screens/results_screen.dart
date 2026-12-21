@@ -37,6 +37,7 @@ import 'dart:convert';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../engine.dart' as engine;
+import '../location.dart';
 import '../mercator.dart' as merc;
 import '../models.dart';
 import '../tiles.dart';
@@ -116,6 +117,10 @@ class ResultsScreen extends StatefulWidget {
   /// P29: what the analyst chose to end the tutorial with.
   final void Function(TutorialExit exit)? onTutorialExit;
   final bool? splitCurvedRoads;
+
+  /// Optional test seam for "Your location" (defaults to GPS [currentLatLon]).
+  final Future<(double, double)> Function()? locate;
+
   const ResultsScreen({
     super.key,
     required this.results,
@@ -131,6 +136,7 @@ class ResultsScreen extends StatefulWidget {
     this.splitCurvedRoads,
     this.tutorial,
     this.onTutorialExit,
+    this.locate,
   });
 
   @override
@@ -145,6 +151,8 @@ class _ResultsScreenState extends State<ResultsScreen>
   late String radius = res.radii.contains('1200') ? '1200' : res.radii.first;
   bool showNames = false;
   bool recomputing = false;
+  bool _locating = false;
+  Offset? _myLocationLocal;
   double satOpacity = 0.0;
   SegmentResult? selected;
   final _transform = TransformationController();
@@ -553,6 +561,132 @@ class _ResultsScreenState extends State<ResultsScreen>
     ).animate(CurvedAnimation(parent: _flyCtl, curve: Curves.easeInOutCubic));
     _flyCtl.forward(from: 0);
   }
+
+  Matrix4 _matrixForLocation(Offset local) {
+    final fit = _NetworkPainter.fitFor(res, _mapSize);
+    final c = fit.toCanvas(local);
+    final wantDisplaySpan = 500.0 / _groundPerDisplay;
+    final streetZ = (math.min(_mapSize.width, _mapSize.height) /
+            (wantDisplaySpan * fit.scale))
+        .clamp(1.0, 40.0);
+    final curZ = _transform.value.getMaxScaleOnAxis();
+    final z = math.max(curZ, streetZ).clamp(0.5, 40.0);
+    return Matrix4.identity()
+      ..setEntry(0, 0, z)
+      ..setEntry(1, 1, z)
+      ..setEntry(0, 3, _mapSize.width / 2 - c.dx * z)
+      ..setEntry(1, 3, _mapSize.height / 2 - c.dy * z);
+  }
+
+  /// Show the analyst's current GPS position as a blue dot and fly to it when
+  /// it falls inside this study's map.
+  Future<void> _locateMe() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    try {
+      final (lat, lon) = await (widget.locate ?? currentLatLon)();
+      if (!mounted) return;
+      final local = res.mercLocal(lat, lon);
+      setState(() => _myLocationLocal = local);
+      final b = res.bounds;
+      final margin = math.max(b.width, b.height) * 0.15 + 200.0;
+      final inside = b.left.isFinite && b.inflate(margin).contains(local);
+      if (!inside) {
+        final km = (local.distance * _groundPerDisplay) / 1000.0;
+        _snack('Your location is ${km.toStringAsFixed(1)} km from this study.');
+        return;
+      }
+      if (_mapSize.width > 0 && _mapSize.height > 0) {
+        _fly = Matrix4Tween(
+          begin: _transform.value.clone(),
+          end: _matrixForLocation(local),
+        ).animate(
+          CurvedAnimation(parent: _flyCtl, curve: Curves.easeInOutCubic),
+        );
+        _flyCtl.forward(from: 0);
+      }
+    } catch (e) {
+      if (mounted) _snack('$e');
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
+  Widget _locateButton({bool labelled = false}) => Tooltip(
+    message: 'Centre map on your location',
+    child: InkWell(
+      key: const ValueKey('results-my-location'),
+      onTap: _locating ? null : _locateMe,
+      borderRadius: BorderRadius.circular(22),
+      child: Container(
+        height: labelled ? 40 : 44,
+        width: labelled ? null : 44,
+        padding: labelled
+            ? const EdgeInsets.symmetric(horizontal: 12)
+            : EdgeInsets.zero,
+        decoration: BoxDecoration(
+          color: _surface.withValues(alpha: 0.92),
+          border: Border.all(
+            color: _myLocationLocal != null
+                ? const Color(0xFF3FB3C6)
+                : _border,
+          ),
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: labelled
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _locating
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: _dim,
+                          ),
+                        )
+                      : Icon(
+                          Icons.my_location,
+                          size: 16,
+                          color: _myLocationLocal != null
+                              ? const Color(0xFF3FB3C6)
+                              : const Color(0xFFB8C2CE),
+                        ),
+                  const SizedBox(width: 6),
+                  const Text(
+                    'Your location',
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: _text,
+                    ),
+                  ),
+                ],
+              )
+            : Center(
+                child: _locating
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: _dim,
+                        ),
+                      )
+                    : Icon(
+                        Icons.my_location,
+                        size: 18,
+                        color: _myLocationLocal != null
+                            ? const Color(0xFF3FB3C6)
+                            : const Color(0xFFB8C2CE),
+                      ),
+              ),
+      ),
+    ),
+  );
 
   /// Ground radius (in metres) of the circle inscribed in the current viewport.
   double _liveCircleRadiusM() {
@@ -1730,6 +1864,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                     : null,
                 _tutOn && _tut!.card.screen.highInBoth ? _bothMask : null,
                 circleFocus && activeFrame?.clip == null,
+                _myLocationLocal,
               ),
             ),
           ),
@@ -1991,9 +2126,10 @@ class _ResultsScreenState extends State<ResultsScreen>
         ),
         Positioned(
           left: 14,
-          bottom: selected == null
-              ? (legendOpen ? barTotal + 58 : barTotal + 12)
-              : barTotal + 162,
+          bottom: (selected == null
+                  ? (legendOpen ? barTotal + 58 : barTotal + 12)
+                  : barTotal + 162) +
+              (pathMode != null && routeInfo.isNotEmpty ? 54 : 0),
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: legendOpen
@@ -2005,14 +2141,25 @@ class _ResultsScreenState extends State<ResultsScreen>
         ),
         Positioned(
           right: 12,
-          bottom: selected == null ? barTotal + 12 : barTotal + 162,
+          bottom: (selected == null ? barTotal + 12 : barTotal + 162) +
+              (pathMode != null && routeInfo.isNotEmpty ? 54 : 0),
           child: _anchor('satellite', _satSlider(width: 104)),
         ),
-        Positioned(
-          right: 12,
-          bottom: selected == null ? barTotal + 62 : barTotal + 212,
-          child: _attribution(),
-        ),
+        if (!legendOpen)
+          Positioned(
+            right: 12,
+            bottom: (selected == null ? barTotal + 62 : barTotal + 212) +
+                (pathMode != null && routeInfo.isNotEmpty ? 54 : 0),
+            child: _locateButton(),
+          ),
+        if (!legendOpen)
+          Positioned(
+            left: 12,
+            right: 64,
+            bottom: (selected == null ? barTotal + 62 : barTotal + 212) +
+                (pathMode != null && routeInfo.isNotEmpty ? 54 : 0),
+            child: _attribution(),
+          ),
         if (selected != null)
           Positioned(
             left: 0,
@@ -2329,7 +2476,12 @@ class _ResultsScreenState extends State<ResultsScreen>
                   Positioned.fill(
                     child: Container(color: _bg, child: _anchor('map', _map())),
                   ),
-                  Positioned(right: 10, bottom: 8, child: _attribution()),
+                  Positioned(
+                    right: 12,
+                    bottom: 34,
+                    child: _locateButton(labelled: true),
+                  ),
+                  Positioned(left: 12, right: 10, bottom: 8, child: _attribution()),
                   if (recomputing) _recomputeOverlay(),
                   if (_tutOn) _tutorialLayer(true),
                 ],
@@ -2615,80 +2767,84 @@ class _ResultsScreenState extends State<ResultsScreen>
             ),
             content: SizedBox(
               width: 420,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Which',
-                    style: TextStyle(fontSize: 12.5, color: _dim),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _chip(
-                        here.name,
-                        which == here.name,
-                        () => setD(() => which = here.name),
-                      ),
-                      for (final f in frames)
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Which',
+                      style: TextStyle(fontSize: 12.5, color: _dim),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
                         _chip(
-                          f.name,
-                          which == f.name,
-                          () => setD(() => which = f.name),
+                          here.name,
+                          which == here.name,
+                          () => setD(() => which = here.name),
                         ),
-                      if (frames.length > 1)
+                        for (final f in frames)
+                          _chip(
+                            f.name,
+                            which == f.name,
+                            () => setD(() => which = f.name),
+                          ),
+                        if (frames.length > 1)
+                          _chip(
+                            'All ${frames.length} frames',
+                            which == '*',
+                            () => setD(() => which = '*'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Format',
+                      style: TextStyle(fontSize: 12.5, color: _dim),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
                         _chip(
-                          'All ${frames.length} frames',
-                          which == '*',
-                          () => setD(() => which = '*'),
+                          'JPEG',
+                          format == SheetFormat.jpeg,
+                          () => setD(() => format = SheetFormat.jpeg),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Format',
-                    style: TextStyle(fontSize: 12.5, color: _dim),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      _chip(
-                        'JPEG',
-                        format == SheetFormat.jpeg,
-                        () => setD(() => format = SheetFormat.jpeg),
-                      ),
-                      _chip(
-                        'PNG',
-                        format == SheetFormat.png,
-                        () => setD(() => format = SheetFormat.png),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Width',
-                    style: TextStyle(fontSize: 12.5, color: _dim),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final w in sheetWidths)
-                        _chip('$w px', width == w, () => setD(() => width = w)),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Laid out as a page of the atlas - title, legend, scale bar, '
-                    'north arrow, attribution - with the measure, radius and '
-                    'filter each frame was saved with.',
-                    style: TextStyle(fontSize: 11.5, color: _dim, height: 1.4),
-                  ),
-                ],
+                        _chip(
+                          'PNG',
+                          format == SheetFormat.png,
+                          () => setD(() => format = SheetFormat.png),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Width',
+                      style: TextStyle(fontSize: 12.5, color: _dim),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final w in sheetWidths)
+                          _chip('$w px', width == w, () => setD(() => width = w)),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Laid out as a page of the atlas - title, legend, scale bar, '
+                      'north arrow, attribution - with the measure, radius and '
+                      'filter each frame was saved with.',
+                      style: TextStyle(fontSize: 11.5, color: _dim, height: 1.4),
+                    ),
+                  ],
+                ),
               ),
             ),
             actions: [
@@ -3393,23 +3549,22 @@ class _ResultsScreenState extends State<ResultsScreen>
   Widget _chip(String label, bool sel, VoidCallback onTap) => GestureDetector(
     onTap: onTap,
     child: Container(
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      constraints: const BoxConstraints(minHeight: 40),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
         color: sel ? _text : _surface.withValues(alpha: 0.92),
         border: Border.all(color: sel ? _text : _border),
         borderRadius: BorderRadius.circular(20),
       ),
-      child: Center(
-        widthFactor: 1,
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontFamily: 'IBMPlexMono',
-            fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-            color: sel ? _bg : const Color(0xFFB8C2CE),
-          ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 13,
+          fontFamily: 'IBMPlexMono',
+          fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+          color: sel ? _bg : const Color(0xFFB8C2CE),
         ),
       ),
     ),
@@ -3454,10 +3609,12 @@ class _ResultsScreenState extends State<ResultsScreen>
         ),
         // The number matters because this value prints: an analyst who found
         // a setting that works for a city should be able to repeat it.
-        SizedBox(
-          width: 26,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 28),
           child: Text(
             '${(satOpacity * 100).round()}',
+            maxLines: 1,
+            softWrap: false,
             textAlign: TextAlign.right,
             style: TextStyle(
               fontSize: 10.5,
@@ -3472,14 +3629,19 @@ class _ResultsScreenState extends State<ResultsScreen>
 
   Widget _attribution() => Column(
     crossAxisAlignment: CrossAxisAlignment.end,
+    mainAxisSize: MainAxisSize.min,
     children: [
       if (satOpacity > 0.05)
         Text(
           esriWorldImagery.attribution,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 8.5, color: _dim),
         ),
       const Text(
         'Map data (c) OpenStreetMap contributors ODbL',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(fontSize: 8.5, color: _dim),
       ),
     ],
@@ -3570,7 +3732,8 @@ class _ResultsScreenState extends State<ResultsScreen>
                       ),
                     ),
                     const SizedBox(width: 12),
-                    Flexible(
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 165),
                       child: Text(
                         row.$2,
                         textAlign: TextAlign.end,
@@ -3764,14 +3927,18 @@ class _ResultsScreenState extends State<ResultsScreen>
             children: [
               const Icon(Icons.functions, size: 11, color: Color(0xFFE8A28A)),
               const SizedBox(width: 4),
-              Text(
-                'CHOICE SAMPLED '
-                '${(((res.choiceSampled!['fraction'] as num?)?.toDouble() ?? 0) * 100).round()}%',
-                style: const TextStyle(
-                  fontSize: 8.5,
-                  letterSpacing: 0.8,
-                  fontFamily: 'IBMPlexMono',
-                  color: Color(0xFFE8A28A),
+              Flexible(
+                child: Text(
+                  'CHOICE SAMPLED '
+                  '${(((res.choiceSampled!['fraction'] as num?)?.toDouble() ?? 0) * 100).round()}%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 8.5,
+                    letterSpacing: 0.8,
+                    fontFamily: 'IBMPlexMono',
+                    color: Color(0xFFE8A28A),
+                  ),
                 ),
               ),
             ],
@@ -3940,15 +4107,15 @@ class _ResultsScreenState extends State<ResultsScreen>
             ),
           ),
           const SizedBox(height: 8),
-          SizedBox(
-            height: 42,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
               children: [
                 for (final r in res.radii)
                   Padding(
                     padding: const EdgeInsets.only(right: 14),
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
@@ -4020,6 +4187,9 @@ class _NetworkPainter extends CustomPainter {
 
   /// Live circular focus lens centred in the viewport while zooming & panning.
   final bool liveCircleFocus;
+
+  /// Current device GPS location in pin-relative Mercator metres, if requested.
+  final Offset? myLocationLocal;
   // repaints on pinch (constant screen widths) and on tile arrival
   _NetworkPainter(
     this.res,
@@ -4039,6 +4209,7 @@ class _NetworkPainter extends CustomPainter {
     this.guessIdx,
     this.both,
     this.liveCircleFocus = false,
+    this.myLocationLocal,
   ]) : super(repaint: Listenable.merge([transform, tiles]));
 
   Path _pathOf(SegmentResult s, _Fit fit) {
@@ -4498,6 +4669,12 @@ class _NetworkPainter extends CustomPainter {
       );
       _paintStudyCircle(canvas, fit, z);
     }
+    if (myLocationLocal != null) {
+      final p = fit.toCanvas(myLocationLocal!);
+      canvas.drawCircle(p, 14.0 / z, Paint()..color = const Color(0x382D8CFF));
+      canvas.drawCircle(p, 7.5 / z, Paint()..color = Colors.white);
+      canvas.drawCircle(p, 5.5 / z, Paint()..color = const Color(0xFF2D8CFF));
+    }
   }
 
   @override
@@ -4512,6 +4689,7 @@ class _NetworkPainter extends CustomPainter {
       old.highlight != highlight ||
       old.clipFrame != clipFrame ||
       old.liveCircleFocus != liveCircleFocus ||
+      old.myLocationLocal != myLocationLocal ||
       old.plain != plain ||
       old.guessIdx != guessIdx ||
       old.both != both;

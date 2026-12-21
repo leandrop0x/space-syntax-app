@@ -259,25 +259,41 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
               right: 10,
               bottom: 10,
               child: Tooltip(
-                message: 'Use my location',
+                message: 'Centre map on your location',
                 child: InkWell(
+                  key: const ValueKey('region-my-location'),
                   onTap: _locating ? null : _locate,
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: BorderRadius.circular(20),
                   child: Container(
-                    width: 44,
-                    height: 44,
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     decoration: BoxDecoration(
                       color: const Color(0xE6161B22),
                       border: Border.all(color: _border),
-                      borderRadius: BorderRadius.circular(22),
+                      borderRadius: BorderRadius.circular(20),
                     ),
-                    child: _locating
-                        ? const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: _dim))
-                        : const Icon(Icons.my_location,
-                            size: 18, color: Color(0xFFB8C2CE)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      _locating
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: _dim),
+                            )
+                          : const Icon(Icons.my_location,
+                              size: 16, color: Color(0xFFB8C2CE)),
+                      const SizedBox(width: 6),
+                      const Text(
+                        'Your location',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: _text,
+                        ),
+                      ),
+                    ]),
                   ),
                 ),
               ),
@@ -338,9 +354,11 @@ class _RegionDownloadScreenState extends State<RegionDownloadScreen> {
       ]),
       const SizedBox(height: 10),
       Row(children: [
-        SizedBox(
-          width: 98,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 104),
           child: Text('${_sizeKm.round()} km across',
+              maxLines: 1,
+              softWrap: false,
               style: const TextStyle(
                   color: _text,
                   fontSize: 13.5,

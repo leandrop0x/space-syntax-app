@@ -223,37 +223,7 @@ class _RegionStudyDialogState extends State<RegionStudyDialog> {
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: _splitCurvedRoads
-                                    ? const Color(0xFF3FB3C6)
-                                        .withValues(alpha: 0.16)
-                                    : const Color(0xFF232A33),
-                                border: Border.all(
-                                  color: _splitCurvedRoads
-                                      ? const Color(0xFF3FB3C6)
-                                          .withValues(alpha: 0.7)
-                                      : const Color(0xFF3A4552),
-                                ),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                _splitCurvedRoads ? 'ON' : 'OFF',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.8,
-                                  fontFamily: 'IBMPlexMono',
-                                  color: _splitCurvedRoads
-                                      ? const Color(0xFF3FB3C6)
-                                      : _dim,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
+                            const SizedBox(width: 8),
                             Switch(
                               key: const ValueKey('region-split-curves'),
                               value: _splitCurvedRoads,

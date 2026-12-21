@@ -216,13 +216,16 @@ Future<AtlasChoice?> chooseAtlas(
                     style: TextStyle(
                         color: _dim, fontSize: 10, letterSpacing: 1.1))),
             const SizedBox(height: 8),
-            Wrap(spacing: 7, runSpacing: 7, children: [
-              for (final m in atlasMeasures)
-                chip(m, measures.contains(m), () {
-                  setSheet(() =>
-                      measures.contains(m) ? measures.remove(m) : measures.add(m));
-                }),
-            ]),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(spacing: 7, runSpacing: 7, children: [
+                for (final m in atlasMeasures)
+                  chip(m, measures.contains(m), () {
+                    setSheet(() =>
+                        measures.contains(m) ? measures.remove(m) : measures.add(m));
+                  }),
+              ]),
+            ),
             const SizedBox(height: 16),
             const Align(
                 alignment: Alignment.centerLeft,
@@ -230,13 +233,16 @@ Future<AtlasChoice?> chooseAtlas(
                     style: TextStyle(
                         color: _dim, fontSize: 10, letterSpacing: 1.1))),
             const SizedBox(height: 8),
-            Wrap(spacing: 7, runSpacing: 7, children: [
-              for (final r in radii)
-                chip(r == 'n' ? 'Rn' : 'R$r', picked.contains(r), () {
-                  setSheet(
-                      () => picked.contains(r) ? picked.remove(r) : picked.add(r));
-                }),
-            ]),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(spacing: 7, runSpacing: 7, children: [
+                for (final r in radii)
+                  chip(r == 'n' ? 'Rn' : 'R$r', picked.contains(r), () {
+                    setSheet(
+                        () => picked.contains(r) ? picked.remove(r) : picked.add(r));
+                  }),
+              ]),
+            ),
             const SizedBox(height: 8),
             if (fgSetting == null)
               // filter off: there are no foreground pages to add, and nothing

@@ -19,6 +19,8 @@ class PinMapView extends StatefulWidget {
   /// downloaded regions to outline on the map (complete in teal, incomplete
   /// in amber); empty when there are none
   final List<Region> regions;
+  /// device GPS coordinate (blue dot) when the analyst taps "Your location"
+  final (double, double)? myLocation;
   final bool rounded;
   const PinMapView(
       {super.key,
@@ -27,6 +29,7 @@ class PinMapView extends StatefulWidget {
       required this.tiles,
       required this.onMoved,
       this.regions = const [],
+      this.myLocation,
       this.rounded = true});
 
   @override
@@ -124,7 +127,14 @@ class PinMapViewState extends State<PinMapView> {
               _report();
             },
             child: CustomPaint(
-              painter: _PinMapPainter(widget.tiles, cx, cy, mPerPx, widget.regions),
+              painter: _PinMapPainter(
+                widget.tiles,
+                cx,
+                cy,
+                mPerPx,
+                widget.regions,
+                widget.myLocation,
+              ),
               child: Stack(children: [
                 // crosshair pin at centre
                 Center(
@@ -140,12 +150,12 @@ class PinMapViewState extends State<PinMapView> {
                 ),
                 Positioned(
                   left: 10,
-                  right: 62,
+                  right: 146,
                   bottom: 6,
                   child: Text(widget.tiles.source.attribution,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
+                      textAlign: TextAlign.left,
                       style: const TextStyle(fontSize: 8.5, color: Color(0xCCEDF1F6), shadows: [
                         Shadow(color: Colors.black, blurRadius: 3)
                       ])),
@@ -163,8 +173,15 @@ class _PinMapPainter extends CustomPainter {
   final TileProvider tiles;
   final double cx, cy, mPerPx;
   final List<Region> regions;
-  _PinMapPainter(this.tiles, this.cx, this.cy, this.mPerPx, this.regions)
-      : super(repaint: tiles);
+  final (double, double)? myLocation;
+  _PinMapPainter(
+    this.tiles,
+    this.cx,
+    this.cy,
+    this.mPerPx,
+    this.regions,
+    this.myLocation,
+  ) : super(repaint: tiles);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -231,6 +248,18 @@ class _PinMapPainter extends CustomPainter {
         tp.paint(canvas, rect.topLeft + const Offset(6, 4));
       }
     }
+    if (myLocation != null) {
+      final (lat, lon) = myLocation!;
+      final pt = Offset(
+        size.width / 2 + (merc.mercX(lon) - cx) / mPerPx,
+        size.height / 2 - (merc.mercY(lat) - cy) / mPerPx,
+      );
+      if ((Offset.zero & size).inflate(20).contains(pt)) {
+        canvas.drawCircle(pt, 14, Paint()..color = const Color(0x382D8CFF));
+        canvas.drawCircle(pt, 7.5, Paint()..color = Colors.white);
+        canvas.drawCircle(pt, 5.5, Paint()..color = const Color(0xFF2D8CFF));
+      }
+    }
   }
 
   @override
@@ -238,5 +267,6 @@ class _PinMapPainter extends CustomPainter {
       old.cx != cx ||
       old.cy != cy ||
       old.mPerPx != mPerPx ||
-      old.regions.length != regions.length;
+      old.regions.length != regions.length ||
+      old.myLocation != myLocation;
 }

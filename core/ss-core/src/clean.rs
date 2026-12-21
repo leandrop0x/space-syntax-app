@@ -374,14 +374,16 @@ fn log_contract_drops(
 }
 
 /// R6.0 (after esstoolkit clean_dupl): parallel edges joining the same vertex
-/// pair with near-equal length are digitisation duplicates - keep the shortest.
-/// Distinct-length parallels (real loops, crescents) are kept.
+/// pair with near-equal length AND coincident midpoints are digitisation
+/// duplicates - keep the shortest. Distinct-length parallels (real loops,
+/// crescents) and spatially separated dual carriageways (medians) are kept.
 fn remove_duplicates(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut CleaningSummary) {
     let mut by_pair: BTreeMap<(usize, usize, i8), Vec<usize>> = BTreeMap::new();
     for (i, e) in net.alive_edges() {
         let key = (e.a.min(e.b), e.a.max(e.b), e.level);
         by_pair.entry(key).or_default().push(i);
     }
+    let mid_tol = p.snap_tolerance_m.max(2.0);
     for (_, group) in by_pair {
         if group.len() < 2 {
             continue;
@@ -389,18 +391,23 @@ fn remove_duplicates(net: &mut Net, p: &Params, log: &mut Vec<LogRow>, sum: &mut
         let mut lens: Vec<(f64, usize)> =
             group.iter().map(|&i| (net.edges[i].len(), i)).collect();
         lens.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let min_len = lens[0].0;
-        for &(len, i) in &lens[1..] {
-            if (len - min_len).abs() <= p.snap_tolerance_m {
+        let mut kept: Vec<(f64, Pt)> = Vec::new();
+        for &(len, i) in &lens {
+            let mid = point_along(&net.edges[i].poly, len / 2.0);
+            if let Some(&(klen, _)) = kept.iter().find(|&&(klen, kmid)| {
+                (len - klen).abs() <= p.snap_tolerance_m && mid.dist(&kmid) <= mid_tol
+            }) {
                 sum.duplicates_removed += 1;
                 log.push(LogRow {
                     rule_id: "R6.0".into(),
                     osm_way_ids: net.edges[i].way_ids.clone(),
                     action: "duplicate_removed".into(),
-                    detail: format!("len_m={len:.1} kept_len_m={min_len:.1}"),
+                    detail: format!("len_m={len:.1} kept_len_m={klen:.1}"),
                     at: net.edges[i].poly.first().map(|q| (q.x, q.y)),
                 });
                 net.edges[i].alive = false;
+            } else {
+                kept.push((len, mid));
             }
         }
     }

@@ -108,7 +108,12 @@ class _NearbyReceiveScreenState extends State<NearbyReceiveScreen> {
       appBar: AppBar(
         backgroundColor: _bg,
         foregroundColor: _text,
-        title: const Text('Receive from a nearby device'),
+        title: const Text(
+          'Receive from a nearby device',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 17.5),
+        ),
       ),
       body: SafeArea(
         child: _busy
@@ -139,11 +144,12 @@ class _NearbyReceiveScreenState extends State<NearbyReceiveScreen> {
                 Expanded(
                   child: _typing
                       ? Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 440),
-                            child: Padding(
-                              padding: const EdgeInsets.all(20),
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(20),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 440),
                               child: Column(
+                                  mainAxisSize: MainAxisSize.min,
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
@@ -247,8 +253,9 @@ class _NearbyReceiveScreenState extends State<NearbyReceiveScreen> {
                         : 'Type the code instead'),
                   ),
                 const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
+                  padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
                   child: Text('Both devices must be on the same Wi-Fi or hotspot',
+                      textAlign: TextAlign.center,
                       style: TextStyle(color: _dim, fontSize: 12)),
                 ),
               ]),

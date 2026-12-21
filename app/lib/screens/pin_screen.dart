@@ -103,6 +103,7 @@ class _PinScreenState extends State<PinScreen> {
   final lonCtl = TextEditingController(text: '121.0237');
   final _mapKey = GlobalKey<PinMapViewState>();
   bool _locating = false;
+  (double, double)? _myLocation;
   /// downloaded regions, outlined on the map and offered as places to drop
   /// the pin; read once — the pin screen does not download regions itself
   late final List<Region> _regions = listRegions(appDocs);
@@ -708,6 +709,7 @@ class _PinScreenState extends State<PinScreen> {
       final (lat, lon) = await currentLatLon();
       latCtl.text = lat.toStringAsFixed(5);
       lonCtl.text = lon.toStringAsFixed(5);
+      if (mounted) setState(() => _myLocation = (lat, lon));
       _mapKey.currentState?.moveTo(lat, lon);
     } catch (e) {
       if (mounted) {
@@ -853,6 +855,7 @@ class _PinScreenState extends State<PinScreen> {
       initialLon: double.tryParse(lonCtl.text) ?? 121.0237,
       tiles: tiles,
       regions: _regions,
+      myLocation: _myLocation,
       rounded: rounded,
       onMoved: (lat, lon) {
         latCtl.text = lat.toStringAsFixed(5);
@@ -881,23 +884,46 @@ class _PinScreenState extends State<PinScreen> {
   }
 
   Widget _locateButton() => Tooltip(
-        message: 'Use my location',
+        message: 'Centre map on your location',
         child: InkWell(
+          key: const ValueKey('pin-my-location'),
           onTap: _locating ? null : _locate,
           borderRadius: BorderRadius.circular(22),
           child: Container(
-            width: 44,
-            height: 44,
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               color: const Color(0xE6161B22),
-              border: Border.all(color: _border),
-              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                  color: _myLocation != null ? const Color(0xFF3FB3C6) : _border),
+              borderRadius: BorderRadius.circular(20),
             ),
-            child: _locating
-                ? const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: CircularProgressIndicator(strokeWidth: 2, color: _dim))
-                : const Icon(Icons.my_location, size: 18, color: Color(0xFFB8C2CE)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              _locating
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: _dim),
+                    )
+                  : Icon(
+                      Icons.my_location,
+                      size: 16,
+                      color: _myLocation != null
+                          ? const Color(0xFF3FB3C6)
+                          : const Color(0xFFB8C2CE),
+                    ),
+              const SizedBox(width: 6),
+              const Text(
+                'Your location',
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: _text,
+                ),
+              ),
+            ]),
           ),
         ),
       );
@@ -1386,7 +1412,7 @@ class _PinScreenState extends State<PinScreen> {
             decoration: InputDecoration(
               filled: true,
               fillColor: _surface,
-              hintText: 'Named from the map\'s major roads once it loads',
+              hintText: 'Auto-named from nearby major roads',
               hintStyle: const TextStyle(color: Color(0xFF6E7987), fontSize: 13),
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               enabledBorder: OutlineInputBorder(
@@ -1436,20 +1462,20 @@ class _PinScreenState extends State<PinScreen> {
         key: key,
         onTap: onTap,
         child: Container(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 18),
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
             color: sel ? _text : const Color(0xFF1B212A),
             border: Border.all(color: sel ? _text : const Color(0xFF2A313B)),
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(20),
           ),
-          child: Center(
-              widthFactor: 1,
-              child: Text(label,
-                  style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
-                      color: sel ? _bg : const Color(0xFFB8C2CE)))),
+          child: Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
+                  color: sel ? _bg : const Color(0xFFB8C2CE))),
         ),
       );
 }

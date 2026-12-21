@@ -3,6 +3,8 @@
 // control it points at, and it never blocks the map: card 1 asks for a tap on
 // a street, and every other card leaves the screen usable as it is.
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'tutorial.dart';
@@ -136,7 +138,12 @@ class _TutorialOverlayState extends State<TutorialOverlay> {
                 ),
               ),
             if (widget.wide)
-              Positioned(right: 16, bottom: 16, width: 420, child: panel)
+              Positioned(
+                right: 16,
+                bottom: 16,
+                width: math.min(420.0, math.max(260.0, c.maxWidth - 32)),
+                child: panel,
+              )
             else if (atTop)
               Positioned(
                 left: 10,
@@ -280,37 +287,40 @@ class _TutorialOverlayState extends State<TutorialOverlay> {
 
   Widget _steps() {
     final ctl = widget.ctl;
-    return Wrap(
-      alignment: WrapAlignment.end,
-      spacing: 8,
-      runSpacing: 4,
-      children: [
-        if (widget.onSwitch != null)
-          OutlinedButton(
-            key: const ValueKey('tutorial-switch'),
-            onPressed: widget.onSwitch,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: _text,
-              side: const BorderSide(color: _border),
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          if (widget.onSwitch != null)
+            OutlinedButton(
+              key: const ValueKey('tutorial-switch'),
+              onPressed: widget.onSwitch,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _text,
+                side: const BorderSide(color: _border),
+              ),
+              child: Text(widget.switchLabel ?? 'Switch'),
             ),
-            child: Text(widget.switchLabel ?? 'Switch'),
+          if (!ctl.isFirst)
+            TextButton(
+              key: const ValueKey('tutorial-back'),
+              onPressed: ctl.back,
+              child: const Text('Back', style: TextStyle(color: _dim)),
+            ),
+          FilledButton(
+            key: const ValueKey('tutorial-next'),
+            onPressed: ctl.next,
+            style: FilledButton.styleFrom(
+              backgroundColor: _text,
+              foregroundColor: const Color(0xFF10141A),
+            ),
+            child: Text(ctl.onOptional ? 'Back to the end' : 'Next'),
           ),
-        if (!ctl.isFirst)
-          TextButton(
-            key: const ValueKey('tutorial-back'),
-            onPressed: ctl.back,
-            child: const Text('Back', style: TextStyle(color: _dim)),
-          ),
-        FilledButton(
-          key: const ValueKey('tutorial-next'),
-          onPressed: ctl.next,
-          style: FilledButton.styleFrom(
-            backgroundColor: _text,
-            foregroundColor: const Color(0xFF10141A),
-          ),
-          child: Text(ctl.onOptional ? 'Back to the end' : 'Next'),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

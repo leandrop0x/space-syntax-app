@@ -507,17 +507,27 @@ impl Net {
         // footway beside one of those is not a redundant duplicate, it IS
         // the walkable space there. Deleting it, as the tag-class version
         // did, leaves a real gateway to Venice as a void.
-        let shadow_active =
-            params.variant == GraphVariant::Pedestrian && params.exclude_shadow_footways;
+        let ped = params.variant == GraphVariant::Pedestrian;
+        let shadow_active = ped && params.exclude_shadow_footways;
         let mut street_grid = ShadowGrid::new(50.0f64.max(params.shadow_footway_r_m));
-        if shadow_active {
+        let mut excl_street_grid = ShadowGrid::new(50.0);
+        let mut kept_motor_nodes: std::collections::HashSet<i64> = std::collections::HashSet::new();
+        let mut excl_motor_nodes: std::collections::HashSet<i64> = std::collections::HashSet::new();
+        if ped {
             ways(&mut |w: &RawWay| {
-                if osm::classify(w, params) != Selection::Include || !osm::is_motor_street(&w.tags) {
+                if !osm::is_motor_street(&w.tags) {
                     return;
                 }
                 let pts: Vec<Pt> =
                     w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
-                street_grid.add_polyline(&pts, osm::level_of(&w.tags), params.shadow_footway_r_m);
+                let lvl = osm::level_of(&w.tags);
+                if osm::classify(w, params) == Selection::Include {
+                    street_grid.add_polyline(&pts, lvl, params.shadow_footway_r_m);
+                    kept_motor_nodes.extend(w.nodes.iter().copied());
+                } else {
+                    excl_street_grid.add_polyline(&pts, lvl, 25.0);
+                    excl_motor_nodes.extend(w.nodes.iter().copied());
+                }
             });
         }
 
@@ -539,6 +549,7 @@ impl Net {
         // the wider 15 m orphan search.
         let mut sidewalk_orphan_nodes: std::collections::HashSet<i64> = std::collections::HashSet::new();
         let mut shadow_excluded_way_ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
+        let mut rescued_sidewalk_way_ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
         let mut motorway_len = 0.0;
         let mut motorway_unnamed_len = 0.0;
         let mut motorway_by_name: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
@@ -560,11 +571,46 @@ impl Net {
             }
             street_grid.shadow_fraction(&pts, 0, params.shadow_footway_r_m) > params.shadow_footway_frac
         };
+        let is_rescued_sidewalk = |w: &RawWay| -> bool {
+            if !ped {
+                return false;
+            }
+            let pts: Vec<Pt> = w.nodes.iter().filter_map(|id| node_pos.get(id).copied()).collect();
+            if pts.len() < 2 {
+                return false;
+            }
+            let lvl = osm::level_of(&w.tags);
+            if w.tags.footway.as_deref() == Some("crossing") {
+                if w.nodes.iter().any(|id| kept_motor_nodes.contains(id)) {
+                    return false;
+                }
+                if w.nodes.iter().any(|id| excl_motor_nodes.contains(id)) {
+                    return true;
+                }
+                let len = polyline_len(&pts);
+                let mid = crate::geo::point_along(&pts, len / 2.0);
+                excl_street_grid.nearest_same_level(mid, lvl) <= 15.0
+                    && street_grid.nearest_same_level(mid, lvl) > 5.0
+            } else {
+                // sidewalk / traffic_island / access_aisle / link: rescue when
+                // it serves an excluded motor street (e.g. foot=no avenue) and
+                // does not duplicate a kept motor street.
+                if street_grid.shadow_fraction(&pts, lvl, params.shadow_footway_r_m)
+                    > params.shadow_footway_frac
+                {
+                    return false;
+                }
+                excl_street_grid.shadow_fraction(&pts, lvl, 25.0) > 0.5
+            }
+        };
         ways(&mut |w: &RawWay| {
             let mut sel = osm::classify(w, params);
             if sel == Selection::Include && is_shadowed(w) {
                 sel = Selection::ExcludedShadowFootway;
                 shadow_excluded_way_ids.insert(w.id);
+            } else if sel == Selection::ExcludedSidewalk && is_rescued_sidewalk(w) {
+                sel = Selection::Include;
+                rescued_sidewalk_way_ids.insert(w.id);
             }
             match sel {
                 Selection::Include => {
@@ -640,6 +686,8 @@ impl Net {
         ways(&mut |w: &RawWay| {
             let sel = if shadow_excluded_way_ids.contains(&w.id) {
                 Selection::ExcludedShadowFootway
+            } else if rescued_sidewalk_way_ids.contains(&w.id) {
+                Selection::Include
             } else {
                 osm::classify(w, params)
             };

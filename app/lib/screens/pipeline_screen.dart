@@ -507,13 +507,13 @@ class _PipelineScreenState extends State<PipelineScreen> {
   Widget _buildCompact() => Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _headerRow(),
               const SizedBox(height: 12),
               ..._banners(),
-              Expanded(child: _mapPanel()),
+              SizedBox(height: 220, child: _mapPanel()),
               ..._tailCards(),
             ]),
           ),
@@ -568,6 +568,8 @@ class _PipelineScreenState extends State<PipelineScreen> {
               ]),
               // the coordinates stay: they are the reproducibility key
               Text('$_coords - ${run.gates.length} gates',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                       fontSize: 12, fontFamily: 'IBMPlexMono', color: _dim)),
             ]),
@@ -659,11 +661,16 @@ class _PipelineScreenState extends State<PipelineScreen> {
           Positioned.fill(
             child: pv == null
                 ? Center(
-                    child: Text(
-                        run.stages[0] == StageState.running && run.notes[0].isNotEmpty
-                            ? run.notes[0]
-                            : 'Network preview appears here after Load',
-                        style: const TextStyle(color: _dim, fontSize: 13)))
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Text(
+                          run.stages[0] == StageState.running && run.notes[0].isNotEmpty
+                              ? run.notes[0]
+                              : 'Network preview appears here after Load',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: _dim, fontSize: 13)),
+                    ),
+                  )
                 : CustomPaint(
                     painter: _PreviewPainter(
                         pv.lines,

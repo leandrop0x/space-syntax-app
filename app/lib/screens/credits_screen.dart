@@ -184,14 +184,17 @@ class CreditsScreen extends StatelessWidget {
         const Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Standing on shoulders',
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                    fontSize: 19, fontWeight: FontWeight.w600, color: _text)),
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: _text,
+                    height: 1.15)),
             Text('The research, software & data behind this app',
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: _dim)),
+                style: TextStyle(fontSize: 12, color: _dim, height: 1.25)),
           ]),
         ),
         const SizedBox(width: 8),

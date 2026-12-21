@@ -207,7 +207,8 @@ Apply in this order: **6.0 duplicates → 6.1 roundabouts → (6.2 dual carriage
 
 ### 6.0 Duplicate lines (R6.0)
 
-- Two edges joining the **same vertex pair** with near-equal length (difference ≤ `snap_tolerance`) are digitisation duplicates: keep the shortest, remove the rest, log each removal. Genuinely distinct parallels between the same junctions (a crescent and its chord) differ in length and are kept.
+- Two edges joining the **same vertex pair** with near-equal length (difference ≤ `snap_tolerance`) **and coincident midpoints** (within `max(snap_tolerance, 2.0 m)`) are digitisation duplicates: keep the shortest, remove the rest, log each removal. Genuinely distinct parallels between the same junctions — a crescent and its chord, or two divided-road carriageways separated by a median — are kept (updated Build 55).
+- In **pedestrian** mode (Build 55), explicitly tagged `footway=sidewalk` / `crossing` / `traffic_island` / `access_aisle` / `link` ways that serve an **excluded** motor street (such as a `foot=no` divided avenue like Orchard Road) and do not duplicate a kept motor street are rescued rather than blindly excluded, keeping both walking promenades and crosswalks connected.
 - Mirrors `clean_dupl` in the QGIS Space Syntax Toolkit RCL cleaner (Kolovou / Space Syntax Ltd).
 
 ### 6.1 Roundabouts (R6.1)

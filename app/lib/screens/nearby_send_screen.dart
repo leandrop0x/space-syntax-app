@@ -104,7 +104,12 @@ class _NearbySendScreenState extends State<NearbySendScreen> {
       appBar: AppBar(
         backgroundColor: _bg,
         foregroundColor: _text,
-        title: const Text('Send to a nearby device'),
+        title: const Text(
+          'Send to a nearby device',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 18),
+        ),
       ),
       body: SafeArea(
         child: Center(
@@ -151,8 +156,11 @@ class _NearbySendScreenState extends State<NearbySendScreen> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              const Text('No camera? Enter this code:',
-                                  style: TextStyle(color: _dim, fontSize: 12.5)),
+                              const Expanded(
+                                child: Text('No camera? Enter this code:',
+                                    style: TextStyle(color: _dim, fontSize: 12.5)),
+                              ),
+                              const SizedBox(width: 8),
                               TextButton.icon(
                                 style: TextButton.styleFrom(
                                   foregroundColor: const Color(0xFF6FD3E0),

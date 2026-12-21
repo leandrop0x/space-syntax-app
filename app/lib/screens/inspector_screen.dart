@@ -8,6 +8,7 @@ import '../paths.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../location.dart';
 import '../mercator.dart' as merc;
 import '../models.dart' show LineProps;
 import '../pipeline.dart' show NetEdit;
@@ -63,6 +64,8 @@ class _InspectorScreenState extends State<InspectorScreen> {
   bool showRaw = false;
   bool applying = false;
   bool showNames = false;
+  bool _locating = false;
+  Offset? _myLocationLocal;
   // Junction grips (degree >= 3) and dead-end glyphs (degree == 1),
   // computed from line-endpoint coincidence (owner legend spec, issue #12).
   late final (List<Offset>, List<Offset>) _markers = _computeMarkers(widget.lines);
@@ -226,6 +229,55 @@ class _InspectorScreenState extends State<InspectorScreen> {
     return (p - (a + ab * t)).distance;
   }
 
+  Future<void> _locateMe() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    try {
+      final (lat, lon) = await currentLatLon();
+      if (!mounted) return;
+      final local = Offset(
+        merc.mercX(lon) - merc.mercX(widget.pinLon),
+        merc.mercY(lat) - merc.mercY(widget.pinLat),
+      );
+      setState(() => _myLocationLocal = local);
+      final margin = math.max(bounds.width, bounds.height) * 0.15 + 200.0;
+      if (!bounds.inflate(margin).contains(local)) {
+        final km =
+            (local.distance * math.cos(widget.pinLat * math.pi / 180)) / 1000.0;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Your location is ${km.toStringAsFixed(1)} km from this network.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (_mapSize.width > 0 && _mapSize.height > 0) {
+        final fit = _InspectorPainter.fitFor(bounds, _mapSize);
+        final c = fit.toCanvas(local);
+        final groundPerDisp = math.cos(widget.pinLat * math.pi / 180);
+        final wantSpan = 500.0 / groundPerDisp;
+        final streetZ = (math.min(_mapSize.width, _mapSize.height) /
+                (wantSpan * fit.scale))
+            .clamp(1.0, 40.0);
+        final z = math.max(_transform.value.getMaxScaleOnAxis(), streetZ).clamp(0.5, 40.0);
+        _transform.value = Matrix4.identity()
+          ..setEntry(0, 0, z)
+          ..setEntry(1, 1, z)
+          ..setEntry(0, 3, _mapSize.width / 2 - c.dx * z)
+          ..setEntry(1, 3, _mapSize.height / 2 - c.dy * z);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e', maxLines: 3)));
+      }
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return WindowTitle(
@@ -268,7 +320,8 @@ class _InspectorScreenState extends State<InspectorScreen> {
                       pendingLink,
                       showRaw,
                       showNames,
-                      widget.props),
+                      widget.props,
+                      _myLocationLocal),
                 ),
               ),
             );
@@ -308,7 +361,12 @@ class _InspectorScreenState extends State<InspectorScreen> {
             ]),
           ),
         ),
-        Positioned(right: 12, top: 74, child: _toolbar()),
+        Positioned(
+          right: 12,
+          top: MediaQuery.paddingOf(context).top + 74,
+          bottom: barBase + extraLift + 90,
+          child: SingleChildScrollView(child: _toolbar()),
+        ),
         Positioned(right: 12, bottom: barBase + extraLift + 42, child: _satSlider()),
         Positioned(
           left: 12,
@@ -395,6 +453,40 @@ class _InspectorScreenState extends State<InspectorScreen> {
                 ),
                 child: Icon(showNames ? Icons.label : Icons.label_off,
                     size: 18, color: showNames ? _bg : const Color(0xFFB8C2CE)),
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Tooltip(
+            message: 'Your location',
+            child: InkWell(
+              key: const ValueKey('inspector-my-location'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: _locating ? null : _locateMe,
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: _surface.withValues(alpha: 0.92),
+                  border: Border.all(
+                      color: _myLocationLocal != null
+                          ? const Color(0xFF3FB3C6)
+                          : _border),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: _locating
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: _dim),
+                      )
+                    : Icon(Icons.my_location,
+                        size: 18,
+                        color: _myLocationLocal != null
+                            ? const Color(0xFF3FB3C6)
+                            : const Color(0xFFB8C2CE)),
               ),
             ),
           ),
@@ -622,37 +714,42 @@ class _InspectorScreenState extends State<InspectorScreen> {
   Widget _detailChip(int i) {
     final p = i < widget.props.length ? widget.props[i] : null;
     final name = (p?.name?.isNotEmpty ?? false) ? p!.name! : 'Unnamed way';
-    return SafeArea(
-      child: Container(
-        margin: const EdgeInsets.all(12),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: const Color(0xF2161B22),
-          border: Border.all(color: _border),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(name,
-                  style: const TextStyle(
-                      fontSize: 14.5, fontWeight: FontWeight.w600, color: _text)),
-              const SizedBox(height: 2),
-              Text(
-                  '${p?.highway ?? '?'} - ${p == null ? '?' : p.lengthM.toStringAsFixed(0)} m',
-                  style: const TextStyle(
-                      fontSize: 12, fontFamily: 'IBMPlexMono', color: Color(0xFF9AA5B2))),
-            ]),
-          ),
-          InkWell(
-            onTap: () => setState(() => selected = null),
-            child: const Padding(
-              padding: EdgeInsets.all(6),
-              child: Icon(Icons.close, size: 18, color: _dim),
-            ),
-          ),
-        ]),
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xF2161B22),
+        border: Border.all(color: _border),
+        borderRadius: BorderRadius.circular(14),
       ),
+      child: Row(children: [
+        Expanded(
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+            Text(name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 14.5, fontWeight: FontWeight.w600, color: _text)),
+            const SizedBox(height: 2),
+            Text(
+                '${p?.highway ?? '?'} - ${p == null ? '?' : p.lengthM.toStringAsFixed(0)} m',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 12, fontFamily: 'IBMPlexMono', color: Color(0xFF9AA5B2))),
+          ]),
+        ),
+        InkWell(
+          onTap: () => setState(() => selected = null),
+          child: const Padding(
+            padding: EdgeInsets.all(6),
+            child: Icon(Icons.close, size: 18, color: _dim),
+          ),
+        ),
+      ]),
     );
   }
 }
@@ -685,11 +782,12 @@ class _InspectorPainter extends CustomPainter {
   final bool showRaw;
   final bool showNames;
   final List<LineProps> props;
+  final Offset? myLocationLocal;
   late final double pinMx = merc.mercX(pinLon), pinMy = merc.mercY(pinLat);
   _InspectorPainter(this.lines, this.bounds, this.selected, this.transform,
       this.tiles, this.satOpacity, this.pinLat, this.pinLon, this.junctions,
       this.deadEnds, this.edits, this.pendingLink, this.showRaw, this.showNames,
-      this.props)
+      this.props, [this.myLocationLocal])
       : super(repaint: Listenable.merge([transform, tiles]));
 
   Offset _localOf(double lat, double lon) =>
@@ -918,6 +1016,12 @@ class _InspectorPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2.0 / z);
     }
+    if (myLocationLocal != null) {
+      final p = fit.toCanvas(myLocationLocal!);
+      canvas.drawCircle(p, 14.0 / z, Paint()..color = const Color(0x382D8CFF));
+      canvas.drawCircle(p, 7.5 / z, Paint()..color = Colors.white);
+      canvas.drawCircle(p, 5.5 / z, Paint()..color = const Color(0xFF2D8CFF));
+    }
   }
 
   @override
@@ -928,5 +1032,6 @@ class _InspectorPainter extends CustomPainter {
       old.showRaw != showRaw ||
       old.pendingLink != pendingLink ||
       old.showNames != showNames ||
+      old.myLocationLocal != myLocationLocal ||
       old.edits.length != edits.length;
 }

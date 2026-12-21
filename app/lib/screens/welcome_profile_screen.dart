@@ -55,16 +55,20 @@ class BrandTitleLockup extends StatelessWidget {
         ),
         SizedBox(width: iconSize * 0.36),
         Flexible(
-          child: Text(
-            title,
-            key: const ValueKey('brand-title'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: fontSize,
-              fontWeight: FontWeight.w600,
-              color: _text,
-              letterSpacing: -0.2,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              title,
+              key: const ValueKey('brand-title'),
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontSize: fontSize,
+                fontWeight: FontWeight.w600,
+                color: _text,
+                letterSpacing: -0.2,
+              ),
             ),
           ),
         ),
@@ -206,8 +210,8 @@ class _WelcomeProfileScreenState extends State<WelcomeProfileScreen> {
                   children: [
                     BrandTitleLockup(
                       profile: _previewProfile,
-                      iconSize: 38,
-                      fontSize: 20,
+                      iconSize: 34,
+                      fontSize: 18.5,
                     ),
                     const SizedBox(height: 16),
                     const Text(

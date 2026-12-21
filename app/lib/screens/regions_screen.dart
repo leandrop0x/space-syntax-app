@@ -519,18 +519,8 @@ class _RegionsScreenState extends State<RegionsScreen> {
                           fontWeight: FontWeight.w600,
                           color: _text)),
                 ),
-                const SizedBox(width: 6),
-                if (busy)
-                  _badge('RESUMING', _teal)
-                else if (r.stub)
-                  _badge('NO MANIFEST', _amber)
-                else if (!r.complete)
-                  _badge('INCOMPLETE', _amber)
-                else if (r.squares == 1)
-                  _badge('SQUARES', _green)
-                else
-                  _badge('NO SQUARES', _amber),
-                if (!busy)
+                if (!busy) ...[
+                  const SizedBox(width: 4),
                   SizedBox(
                     width: 28,
                     height: 26,
@@ -557,7 +547,19 @@ class _RegionsScreenState extends State<RegionsScreen> {
                       ],
                     ),
                   ),
+                ],
               ]),
+              const SizedBox(height: 4),
+              if (busy)
+                _badge('RESUMING', _teal)
+              else if (r.stub)
+                _badge('NO MANIFEST', _amber)
+              else if (!r.complete)
+                _badge('INCOMPLETE', _amber)
+              else if (r.squares == 1)
+                _badge('SQUARES', _green)
+              else
+                _badge('NO SQUARES', _amber),
               const SizedBox(height: 4),
               Text(
                   '${r.widthKm.round()} × ${r.heightKm.round()} km · '
