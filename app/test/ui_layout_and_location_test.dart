@@ -234,4 +234,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('km from this study'), findsOneWidget);
   });
+
+  test('iOS Info.plist includes both location purpose strings (ITMS-90683)', () {
+    final plist = File('ios/Runner/Info.plist').readAsStringSync();
+    expect(plist, contains('<key>NSLocationWhenInUseUsageDescription</key>'));
+    expect(
+      plist,
+      contains('<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>'),
+    );
+  });
 }
