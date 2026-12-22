@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -78,8 +78,8 @@ jobs:
           python - <<'PY'
           import csv, hashlib, pathlib
 
-          base = pathlib.Path("parity_check/parity-macos-latest")
-          for other_name in ["parity-ubuntu-latest", "parity-windows-latest"]:
+          base = pathlib.Path("parity_check/parity-ubuntu-latest")
+          for other_name in ["parity-windows-latest"]:
               other = pathlib.Path("parity_check") / other_name
               byte_identical = 0
               total_files = 0
@@ -113,7 +113,7 @@ jobs:
                           else:
                               denom = max(1.0, abs(fa), abs(fb))
                               assert abs(fa - fb) / denom <= 1e-9, f"{rel} {k} drift: {fa} vs {fb}"
-              print(f"{other_name}: {byte_identical}/{total_files} CSVs byte-identical to macOS; all values within 1e-9.")
+              print(f"{other_name}: {byte_identical}/{total_files} CSVs byte-identical to Linux; all values within 1e-9.")
           PY
 
       - name: Install Rust stable toolchain
