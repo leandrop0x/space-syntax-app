@@ -172,7 +172,7 @@ String _reproduceNote(bool hasEdits,
       '  The analysis uses StreetGraph\'s independent continuous-angle segment\n'
       '  engine (Dijkstra with Pareto metric-radius bounds and Brandes 2001\n'
       '  symmetric fractional betweenness; MIT / Apache-2.0).\n'
-      '  Source: github.com/leandrop0x/space-syntax-app\n'
+      '  Source: github.com/leandrop0x/streetgraph\n'
       '\n'
       '    ss-cli run --extract <extract.json> \\\n'
       '      --lat <manifest pin_lat> --lon <manifest pin_lon> \\\n'
