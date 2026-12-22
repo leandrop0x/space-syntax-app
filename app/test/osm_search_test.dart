@@ -83,7 +83,7 @@ void main() {
     });
 
     test('the app names itself, as Nominatim requires', () {
-      expect(osmUserAgent, startsWith('SpaceSyntaxApp/'));
+      expect(osmUserAgent, startsWith('StreetGraph/'));
       expect(osmUserAgent, contains('https://'));
     });
 

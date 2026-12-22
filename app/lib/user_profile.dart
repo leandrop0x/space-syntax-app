@@ -1,5 +1,5 @@
 // On-device analyst profile (first name + last name), prompted once on first
-// start to personalise the app header ("[Logo] Leandro's SpaceSyntax App") and
+// start to personalise the app header ("[Logo] Leandro's StreetGraph") and
 // optionally credit PDF Atlas covers and REPRODUCE.txt exports.
 //
 // Stored strictly on-device in `$appDocs/profile.json` — no accounts, no
@@ -25,13 +25,13 @@ class UserProfile {
 
   String get fullName => '$firstName $lastName'.trim();
 
-  /// "Leandro's SpaceSyntax App" (or "Carlos' SpaceSyntax App" when first name
+  /// "Leandro's StreetGraph" (or "Carlos' StreetGraph" when first name
   /// ends with 's').
   String get possessiveAppTitle {
     final f = firstName.trim();
-    if (f.isEmpty) return 'SpaceSyntax App';
+    if (f.isEmpty) return 'StreetGraph';
     final suffix = f.toLowerCase().endsWith('s') ? "'" : "'s";
-    return '$f$suffix SpaceSyntax App';
+    return '$f$suffix StreetGraph';
   }
 
   Map<String, dynamic> toJson() => {

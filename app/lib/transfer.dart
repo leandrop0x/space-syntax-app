@@ -112,7 +112,7 @@ Future<void> sharePin(String docs, SharedPin pin, {Rect? origin}) async {
   await Share.shareXFiles(
     [XFile(path, mimeType: 'application/json')],
     subject: 'Space syntax pin${pin.name != null ? ' - ${pin.name}' : ''}',
-    text: 'Open in SpaceSyntaxApp to run the same study on another device.',
+    text: 'Open in StreetGraph to run the same study on another device.',
     sharePositionOrigin: origin,
   );
 }
@@ -173,7 +173,7 @@ Future<void> shareStudy(String docs, String studyId, String? name,
   await Share.shareXFiles(
     [XFile(out, mimeType: 'application/zip')],
     subject: 'Space syntax study${name != null ? ' - $name' : ''}',
-    text: 'Open in SpaceSyntaxApp on another device to read this study '
+    text: 'Open in StreetGraph on another device to read this study '
         'without recomputing it. Data (c) OpenStreetMap contributors, ODbL.',
     sharePositionOrigin: origin,
   );

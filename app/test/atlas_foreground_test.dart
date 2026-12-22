@@ -177,9 +177,9 @@ void main() {
     String w(bool a, bool m) =>
         exportLocationWords(isAndroid: a, isMacOS: m, docsPath: '/docs');
     expect(w(false, false),
-        'Bundle exported to Files > SpaceSyntaxApp > export_latest on every run.',
+        'Bundle exported to Files > StreetGraph > export_latest on every run.',
         reason: 'iPhone and iPad unchanged');
-    expect(w(true, false), isNot(contains('Files > SpaceSyntaxApp')));
+    expect(w(true, false), isNot(contains('Files > StreetGraph')));
     expect(w(true, false), contains('private storage'));
     expect(w(false, true), 'Bundle exported to /docs/export_latest on every run.');
   });

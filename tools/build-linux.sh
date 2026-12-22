@@ -206,7 +206,7 @@ cat > "$DEST_APP/dev.leandrop0x.foreground.desktop" <<DESKTOP
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=SpaceSyntaxApp
+Name=StreetGraph
 GenericName=Space Syntax Urban Network Analysis
 Comment=Angular segment analysis (NACH / NAIN) on OpenStreetMap street & pedestrian networks
 Exec=$DEST_OPT/SpaceSyntaxApp

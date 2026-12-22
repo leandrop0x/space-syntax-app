@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "Consilio Operazioni Inc." "\0"
-            VALUE "FileDescription", "SpaceSyntaxApp" "\0"
+            VALUE "FileDescription", "StreetGraph" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "SpaceSyntaxApp" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Leandro Nicholas R. Poco. All rights reserved." "\0"
             VALUE "OriginalFilename", "SpaceSyntaxApp.exe" "\0"
-            VALUE "ProductName", "SpaceSyntaxApp" "\0"
+            VALUE "ProductName", "StreetGraph" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

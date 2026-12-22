@@ -89,7 +89,7 @@ void main() {
     expect(find.text('Makati CBD'), findsWidgets);
     expect(find.textContaining('Interrupted - 66% done, saved'), findsWidgets);
     expect(find.widgetWithText(FilledButton, 'Continue'), findsOneWidget);
-    expect(titles.last, "Leandro's SpaceSyntax App");
+    expect(titles.last, "Leandro's StreetGraph");
   });
 
   testWidgets('Esc and ⌘[ go back, ⌘R opens Regions, ⌘⇧H goes home', (t) async {
@@ -103,7 +103,7 @@ void main() {
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pumpAndSettle();
     expect(find.text('Map regions'), findsNothing);
-    expect(titles.last, "Leandro's SpaceSyntax App");
+    expect(titles.last, "Leandro's StreetGraph");
     // two screens deep, then ⌘⇧H straight home
     await _chord(t, [LogicalKeyboardKey.metaLeft], LogicalKeyboardKey.keyR);
     await t.tap(find.text('Download a new area'));
@@ -113,7 +113,7 @@ void main() {
         LogicalKeyboardKey.keyH);
     expect(find.text('Download an area'), findsNothing);
     expect(find.text('Map regions'), findsNothing);
-    expect(titles.last, "Leandro's SpaceSyntax App");
+    expect(titles.last, "Leandro's StreetGraph");
     // ⌘[ : back
     await _chord(t, [LogicalKeyboardKey.metaLeft], LogicalKeyboardKey.keyR);
     await _chord(t, [LogicalKeyboardKey.metaLeft], LogicalKeyboardKey.bracketLeft);
@@ -131,7 +131,7 @@ void main() {
     await t.tap(find.byIcon(Icons.home_outlined));
     await t.pumpAndSettle();
     expect(find.text('Drop a pin'), findsNothing);
-    expect(titles.last, "Leandro's SpaceSyntax App");
+    expect(titles.last, "Leandro's StreetGraph");
   });
 
   testWidgets('Esc in a text box leaves the box, not the screen', (t) async {
@@ -160,7 +160,7 @@ void main() {
     await t.pumpWidget(const ForegroundApp());
     await t.pumpAndSettle();
     final menus = '${sent.last}';
-    for (final label in ['Go', 'Studies', 'Regions', 'Back', 'SpaceSyntaxApp', 'Window']) {
+    for (final label in ['Go', 'Studies', 'Regions', 'Back', 'StreetGraph', 'Window']) {
       expect(menus, contains(label));
     }
     debugDefaultTargetPlatformOverride = null;

@@ -106,8 +106,8 @@ static void window_method_cb(FlMethodChannel* channel,
                            : "";
     g_autofree gchar* full =
         (raw != nullptr && raw[0] != '\0')
-            ? g_strdup_printf("SpaceSyntaxApp — %s", raw)
-            : g_strdup("SpaceSyntaxApp");
+            ? g_strdup_printf("StreetGraph — %s", raw)
+            : g_strdup("StreetGraph");
     if (self->window != nullptr) {
       gtk_window_set_title(self->window, full);
     }
@@ -160,12 +160,12 @@ static void my_application_activate(GApplication* application) {
   if (should_use_header_bar(window)) {
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "SpaceSyntaxApp");
+    gtk_header_bar_set_title(header_bar, "StreetGraph");
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
     self->header_bar = header_bar;
   }
-  gtk_window_set_title(window, "SpaceSyntaxApp");
+  gtk_window_set_title(window, "StreetGraph");
   gtk_window_set_default_size(window, 1280, 820);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();

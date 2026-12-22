@@ -369,9 +369,10 @@ pub fn write_manifest(
 ) -> std::io::Result<()> {
     let m = json!({
         "format_version": "0.1",
-        "engine": {"name": "ss-core", "version": env!("CARGO_PKG_VERSION"),
-                   "tulip_bins": params.tulip_bins, "weighting": "none",
-                   "depthmapx_validation": "validated against depthmapXcli v0.9.1"},
+        "engine": {"name": "streetgraph-core", "version": env!("CARGO_PKG_VERSION"),
+                   "angular_model": "continuous",
+                   "betweenness": "brandes-2001-fractional",
+                   "weighting": "none"},
         "pin": {"lat": pin.0, "lon": pin.1},
         "study_radius_m": study_radius_m,
         "fetch_radius_m": fetch_radius_m,

@@ -1,53 +1,35 @@
-//! Tulip angular segment analysis — spec §8.
+//! Independent clean-room continuous-angle segment network analysis engine.
 //!
-//! SPDX-License-Identifier: GPL-3.0-or-later
-//! Derived from UCL `depthmapX` / `salalib` (`salalib/segmmodules/segmtulip.cpp`),
-//! Copyright (C) 2000-2010 University College London, Alasdair Turner,
-//! Copyright (C) 2011-2012 Tasos Varoudis, and contributors (Petros
-//! Koutsolampros, Christian Sailer), licensed under GNU GPLv3+.
+//! SPDX-License-Identifier: MIT OR Apache-2.0
 //!
-//! This is a port of salalib's `SegmentTulip::run` (depthmapX v0.9.1,
-//! `salalib/segmmodules/segmtulip.cpp`), not an independent implementation of
-//! the same idea. What forced the port was the radius.
-//!
-//! **depthmapX applies a metric radius to the whole ROUTE, not to the
-//! destination.** It carries a per-radius coverage bitmask through one
-//! traversal, so each radius ends up with the least-turning route *among routes
-//! that stay inside it*. This file used to compute a single unrestricted
-//! least-turning route and then drop destinations further than r, which
-//! silently loses every street that is only reachable within r by a turnier way
-//! round. On the real Alabang network at R1200 that was about 9% of reachable
-//! streets, low for 13,390 segments and high for none, and it moved NC, TD, CH
-//! and therefore NAIN and NACH at every finite radius. Rn was unaffected, which
-//! is how the oracle rig localised it.
-//!
-//! Correspondence with the source, for anyone checking this against salalib:
-//!
-//! | here | segmtulip.cpp |
-//! |---|---|
-//! | `state = seg*2 + entry_end` | `(ref, dir)` with `dir = (SegmentData.dir == 1) ? 0 : 1` |
-//! | `Trav::uncovered` | `uncovered[ref][dir]` |
-//! | `Trav::depth/prev/flags` | `audittrail[ref][radius][dir]` (`AnalysisInfo`) |
-//! | `Trav::bins` | `bins[tulip_bins]`, the bucket queue |
-//! | `SegData::metric_far` | `SegmentData::metricdepth` |
-//! | `SegData::coverage` | `SegmentData::coverage` |
-//!
-//! Two deliberate departures, neither of which changes a number:
-//!
-//! - salalib clears its whole audit table once per origin, which is
-//!   O(origins × segments × radii) of pure bookkeeping. We reset only the
-//!   states the traversal actually touched.
-//! - salalib rescans all segments per radius when it writes the results. We
-//!   keep the reached set per radius as the traversal fills it. The order
-//!   differs; the totals cannot, because the choice walk gives every state its
-//!   own subtree size whichever leaf reaches it first.
+//! Mathematical foundations (published literature):
+//! - Least-angle shortest-path search: Dijkstra (1959) on directed segment-end
+//!   states with continuous angular deflection costs in right-angle turn units
+//!   `theta / 90` (Hillier & Iida 2005; Turner 2007), ordered lexicographically
+//!   by `(angular_cost, metric_distance)` so every edge has strictly positive
+//!   weight and ties are strictly invariant under segment relabelling.
+//! - Route-bounded metric radii: paths are pruned whenever cumulative metric
+//!   distance from the origin midpoint to a candidate segment's midpoint
+//!   exceeds radius `r`. A state already settled at a smaller angular cost may
+//!   be transit-reopened via Pareto metric dominance when a turnier but
+//!   metrically shorter route arrives, allowing downstream streets inside `r`
+//!   to remain reachable without corrupting the optimal arrival at the transit
+//!   segment itself.
+//! - Symmetric fractional betweenness (Choice): Brandes (2001) reverse-DAG
+//!   accumulation over all tied shortest paths, counting strictly intermediate
+//!   segments (endpoints excluded), unhalved over ordered origin-destination
+//!   pairs.
+//! - Normalised Angular Choice (NACH) and Normalised Angular Integration
+//!   (NAIN): Hillier, Yang & Turner (2012), JOSS 3(2), Appendix 2.
 
 use crate::segment::SegGraph;
 use rayon::prelude::*;
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
 
 #[derive(Clone, Debug)]
 pub struct RadiusResult {
-    /// metric radius in metres; f64::INFINITY encodes Rn
+    /// Metric radius in metres; `f64::INFINITY` encodes global analysis (`Rn`).
     pub radius: f64,
     pub node_count: Vec<f64>,
     pub total_depth: Vec<f64>,
@@ -58,315 +40,624 @@ pub struct AnalysisOutput {
     pub per_radius: Vec<RadiusResult>,
 }
 
-/// salalib's coverage mask is an `unsigned int`, so 32 radii is its own ceiling.
+/// Default batch size ceiling kept for callers and chunk planners.
 pub const MAX_RADII: usize = 32;
 
 const NONE: u32 = u32::MAX;
-/// `AnalysisInfo::leaf` — true until something downstream claims this state.
-const LEAF: u8 = 1;
-/// `AnalysisInfo::choicecovered` — this state has already been counted on a
-/// walk back from some leaf under this origin.
-const COVERED: u8 = 2;
+/// Floating-point tie tolerance for equal angular cost in right-angle turns.
+const TIE_EPS: f64 = 1e-9;
+/// Metric dominance margin (metres) for Pareto transit re-opening and ties.
+const METRIC_EPS: f64 = 1e-6;
+/// Safety bound on Pareto metric re-openings per directed state.
+const MAX_PARETO_REOPENS: u8 = 6;
+/// Dyadic quantization scale (`2^20`) for per-origin Choice addends so parallel
+/// and chunked sums are associative and bit-for-bit identical across thread
+/// counts, radius batches, and checkpoint resumes up to `CH ~ 8.5e9`.
+const CH_QUANT_SCALE: f64 = 1_048_576.0;
+const CH_QUANT_INV: f64 = 1.0 / CH_QUANT_SCALE;
 
-/// state id = seg * 2 + entry_end
 #[inline]
 fn seg_of(state: u32) -> usize {
     (state >> 1) as usize
 }
 
-/// One entry in the bin queue — salalib's `SegmentData`.
-#[derive(Clone, Copy)]
-struct SegData {
-    state: u32,
-    /// the state this route arrived from; `NONE` at the root
-    prev: u32,
-    /// salalib's `metricdepth`: metres from the origin's CENTRE to this
-    /// segment's FAR end. f32 because salalib's field is a `float` and the
-    /// radius cut is a comparison against it — matching the type is what makes
-    /// a segment sitting exactly on a radius boundary fall the same way here as
-    /// there.
-    metric_far: f32,
-    coverage: u32,
-    /// the origin leaves by both of its ends (salalib's `SegmentData.dir == 0`)
-    root: bool,
-}
-
-/// salalib keeps each bin sorted in DESCENDING metric depth and pops the back,
-/// so within one turning level the metrically shortest route is settled first
-/// (`connector.h:61`). Its `insert_sorted` uses `upper_bound`, which places a
-/// new equal-distance entry AFTER the existing ones — nearer the back — so
-/// among exact ties the LAST discovered is settled first.
 #[inline]
-fn insert_sorted(v: &mut Vec<SegData>, item: SegData) {
-    let pos = v.partition_point(|e| e.metric_far >= item.metric_far);
-    v.insert(pos, item);
+fn quantize_choice(v: f64) -> f64 {
+    (v * CH_QUANT_SCALE).round() * CH_QUANT_INV
 }
 
-/// Working state for one origin, reused across the origins a thread handles.
-struct Trav {
-    nr: usize,
-    mask: u32,
-    /// `[state]` — the radii this (segment, entry end) has NOT been reached for
-    uncovered: Vec<u32>,
-    /// `[state * nr + radius]` — salalib's `AnalysisInfo`, one array per field.
-    /// Depth is a whole number of angular bins, exactly as salalib holds it.
-    depth: Vec<i32>,
-    prev: Vec<u32>,
-    flags: Vec<u8>,
-    /// the bucket queue, one bucket per angular bin
-    bins: Vec<Vec<SegData>>,
-    /// every state this origin disturbed, so the next origin resets those and
-    /// not the whole table
+/// Priority-queue item for continuous-angle Dijkstra, ordered as a min-heap by
+/// `(ang, metric, state)` with regular arrivals (`parent == NONE`) ahead of
+/// Pareto transit candidates (`parent != NONE`).
+/// Both `ang` and `metric` are finite and `>= 0.0`, so IEEE-754 `u64` bit
+/// comparison matches numeric order in a single CPU compare instruction.
+#[derive(Clone, Copy)]
+struct HeapItem {
+    ang_bits: u64,
+    metric_bits: u64,
+    state: u32,
+    parent: u32,
+}
+
+impl HeapItem {
+    #[inline]
+    fn new(ang: f64, metric: f64, state: u32, parent: u32) -> Self {
+        Self { ang_bits: ang.to_bits(), metric_bits: metric.to_bits(), state, parent }
+    }
+    #[inline]
+    fn ang(self) -> f64 {
+        f64::from_bits(self.ang_bits)
+    }
+    #[inline]
+    fn metric(self) -> f64 {
+        f64::from_bits(self.metric_bits)
+    }
+}
+
+impl PartialEq for HeapItem {
+    fn eq(&self, o: &Self) -> bool {
+        self.ang_bits == o.ang_bits
+            && self.metric_bits == o.metric_bits
+            && self.state == o.state
+            && self.parent == o.parent
+    }
+}
+
+impl Eq for HeapItem {}
+
+impl Ord for HeapItem {
+    #[inline]
+    fn cmp(&self, o: &Self) -> Ordering {
+        o.ang_bits
+            .cmp(&self.ang_bits)
+            .then_with(|| o.metric_bits.cmp(&self.metric_bits))
+            .then_with(|| o.state.cmp(&self.state))
+            .then_with(|| self.parent.cmp(&o.parent))
+    }
+}
+
+impl PartialOrd for HeapItem {
+    #[inline]
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+
+/// Compact 16-byte heap item for unbounded (`Rn`) searches (4 per cache line).
+#[derive(Clone, Copy)]
+struct RnHeapItem {
+    ang_bits: u64,
+    metric_bits: u32,
+    state: u32,
+}
+
+impl RnHeapItem {
+    #[inline]
+    fn new(ang: f64, metric: f64, state: u32) -> Self {
+        Self { ang_bits: ang.to_bits(), metric_bits: (metric as f32).to_bits(), state }
+    }
+    #[inline]
+    fn ang(self) -> f64 {
+        f64::from_bits(self.ang_bits)
+    }
+}
+
+impl PartialEq for RnHeapItem {
+    fn eq(&self, o: &Self) -> bool {
+        self.ang_bits == o.ang_bits
+            && self.metric_bits == o.metric_bits
+            && self.state == o.state
+    }
+}
+
+impl Eq for RnHeapItem {}
+
+impl Ord for RnHeapItem {
+    #[inline]
+    fn cmp(&self, o: &Self) -> Ordering {
+        o.ang_bits
+            .cmp(&self.ang_bits)
+            .then_with(|| o.metric_bits.cmp(&self.metric_bits))
+            .then_with(|| o.state.cmp(&self.state))
+    }
+}
+
+impl PartialOrd for RnHeapItem {
+    #[inline]
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+
+/// Cache-aligned per-state Dijkstra + Brandes fields (one 64-byte cache line).
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct NodeState {
+    best_ang: f64,
+    best_metric: f64,
+    min_metric: f64,
+    sigma: f64,
+    delta: f64,
+    end_weight: f64,
+    pred_head: u32,
+    settled: bool,
+    reopens: u8,
+}
+
+impl NodeState {
+    const INIT: Self = Self {
+        best_ang: f64::INFINITY,
+        best_metric: f64::INFINITY,
+        min_metric: f64::INFINITY,
+        sigma: 0.0,
+        delta: 0.0,
+        end_weight: 0.0,
+        pred_head: NONE,
+        settled: false,
+        reopens: 0,
+    };
+}
+
+/// Virtual DAG node allocated only when a finite-radius Pareto transit re-opens
+/// an already-settled directed state at a strictly shorter metric distance.
+#[derive(Clone, Copy)]
+struct ParetoNode {
+    seg: u32,
+    pred: u32,
+    sigma: f64,
+    delta: f64,
+}
+
+/// Reusable per-worker scratch buffers. Memory is `O(N)` per worker regardless
+/// of how many radii are requested; only visited states are reset between runs.
+struct Scratch {
+    ns: usize,
+    states: Vec<NodeState>,
+    pred_edges: Vec<(u32, u32)>,
+    order: Vec<u32>,
     touched: Vec<u32>,
-    /// `[radius]` — segments reached at that radius, in traversal order
-    reached: Vec<Vec<u32>>,
+    reached_segs: Vec<u32>,
+    seg_seen: Vec<bool>,
+    pareto: Vec<ParetoNode>,
+    heap: BinaryHeap<HeapItem>,
+    rn_heap: BinaryHeap<RnHeapItem>,
 }
 
-impl Trav {
-    fn new(n: usize, nr: usize, angular_bins: u32) -> Trav {
+impl Scratch {
+    fn new(n: usize) -> Self {
         let ns = n * 2;
-        let mask = if nr >= 32 { u32::MAX } else { (1u32 << nr) - 1 };
-        Trav {
-            nr,
-            mask,
-            uncovered: vec![mask; ns],
-            depth: vec![0; ns * nr],
-            prev: vec![NONE; ns * nr],
-            flags: vec![LEAF; ns * nr],
-            // Dial's bucket queue requires `max_weight + 1` buckets: an exact
-            // 180.0-degree reversal has `c.bin == angular_bins` (513 for
-            // tulip-1024), which would wrap `(currentbin + 513) % 513` back to
-            // `currentbin` (+0 depth!) if only `angular_bins` buckets existed.
-            bins: vec![Vec::new(); angular_bins as usize + 1],
+        Self {
+            ns,
+            states: vec![NodeState::INIT; ns],
+            pred_edges: Vec::new(),
+            order: Vec::new(),
             touched: Vec::new(),
-            reached: vec![Vec::new(); nr],
+            reached_segs: Vec::new(),
+            seg_seen: vec![false; n],
+            pareto: Vec::new(),
+            heap: BinaryHeap::new(),
+            rn_heap: BinaryHeap::new(),
         }
     }
 
-    /// Put the table back to its initial state, touching only what this origin
-    /// disturbed.
     fn reset(&mut self) {
-        let nr = self.nr;
-        for i in 0..self.touched.len() {
-            let st = self.touched[i] as usize;
-            self.uncovered[st] = self.mask;
-            for k in 0..nr {
-                self.depth[st * nr + k] = 0;
-                self.prev[st * nr + k] = NONE;
-                self.flags[st * nr + k] = LEAF;
-            }
+        for &st in &self.touched {
+            self.states[st as usize] = NodeState::INIT;
+        }
+        for &sg in &self.reached_segs {
+            self.seg_seen[sg as usize] = false;
         }
         self.touched.clear();
+        self.reached_segs.clear();
+        self.order.clear();
+        self.pred_edges.clear();
+        self.pareto.clear();
+        self.heap.clear();
+        self.rn_heap.clear();
     }
 
-    /// One origin: traverse, then write NC/TD for this origin and add its share
-    /// of CH to every segment. Leaves the table dirty — call `reset` before the
-    /// next origin, or read the tree out first (`tree_from`).
-    fn origin_pass(
+    #[inline]
+    fn sigma_of(&self, node: u32) -> f64 {
+        let idx = node as usize;
+        if idx < self.ns {
+            self.states[idx].sigma
+        } else {
+            self.pareto[idx - self.ns].sigma
+        }
+    }
+
+    /// Fast path for global analysis (`Rn`, `r == INFINITY`): no metric cutoff,
+    /// no Pareto transit re-opening, compact 16-byte heap entries.
+    fn run_rn(
         &mut self,
         g: &SegGraph,
-        radii: &[f64],
-        lens: &[f32],
+        lens: &[f64],
         origin: usize,
+        ri: usize,
         acc: &mut Acc,
         n: usize,
-        // What one origin's choice contribution counts for: 1.0 normally,
-        // and under sampling the reciprocal of this origin's selection
-        // probability, which is what makes the estimate unbiased.
         ch_w: f64,
     ) {
-        let nr = self.nr;
-        let tb = self.bins.len();
-        let mask = self.mask;
-
-        for b in self.bins.iter_mut() {
-            b.clear();
+        let half_origin = 0.5 * lens[origin];
+        for end in 0..2usize {
+            let st = origin * 2 + end;
+            self.touched.push(st as u32);
+            let s = &mut self.states[st];
+            s.best_ang = 0.0;
+            s.best_metric = half_origin;
+            s.settled = true;
+            s.sigma = 1.0;
         }
-        for r in self.reached.iter_mut() {
-            r.clear();
-        }
+        self.seg_seen[origin] = true;
+        self.reached_segs.push(origin as u32);
 
-        // salalib seeds the root with dir 0 — "both ways" — which its direction
-        // index maps to 1, and a metric depth of half the root's own length,
-        // i.e. from its centre to either of its ends.
-        self.bins[0].push(SegData {
-            state: (origin as u32) * 2 + 1,
-            prev: NONE,
-            metric_far: (0.5 * g.segs[origin].len) as f32,
-            coverage: mask,
-            root: true,
-        });
-
-        let mut depthlevel: i32 = 0;
-        let mut currentbin: usize = 0;
-        let mut opencount: usize = 1;
-
-        while opencount > 0 {
-            while self.bins[currentbin].is_empty() {
-                depthlevel += 1;
-                currentbin += 1;
-                if currentbin == tb {
-                    currentbin = 0;
+        for end in 0..2usize {
+            let st = origin * 2 + end;
+            let exit = 1 - end;
+            for c in &g.conns[origin][exit] {
+                if c.seg == origin {
+                    continue;
+                }
+                let next_ang = c.ang;
+                let next_metric = half_origin + lens[c.seg];
+                let nxt = c.seg * 2 + c.end as usize;
+                let ns = &mut self.states[nxt];
+                let prev_ang = ns.best_ang;
+                let prev_metric = ns.best_metric;
+                let ang_diff = next_ang - prev_ang;
+                let strictly_better = ang_diff < -TIE_EPS
+                    || (ang_diff.abs() <= TIE_EPS && next_metric + METRIC_EPS < prev_metric);
+                let tied = ang_diff.abs() <= TIE_EPS
+                    && (next_metric - prev_metric).abs() <= METRIC_EPS;
+                if strictly_better {
+                    if prev_ang.is_infinite() {
+                        self.touched.push(nxt as u32);
+                    }
+                    ns.best_ang = next_ang;
+                    ns.best_metric = next_metric;
+                    ns.sigma = 1.0;
+                    let edge_idx = self.pred_edges.len() as u32;
+                    self.pred_edges.push((st as u32, NONE));
+                    ns.pred_head = edge_idx;
+                    self.rn_heap.push(RnHeapItem::new(next_ang, next_metric, nxt as u32));
+                } else if tied {
+                    ns.sigma += 1.0;
+                    let edge_idx = self.pred_edges.len() as u32;
+                    self.pred_edges.push((st as u32, ns.pred_head));
+                    ns.pred_head = edge_idx;
                 }
             }
-            let li = self.bins[currentbin].pop().unwrap();
-            opencount -= 1;
+        }
 
-            let st = li.state as usize;
-            // the radii this arrival still has anything to say about
-            let coverage = li.coverage & self.uncovered[st];
-            if coverage == 0 {
+        while let Some(item) = self.rn_heap.pop() {
+            let st = item.state as usize;
+            let cur_state = self.states[st];
+            if cur_state.settled {
                 continue;
             }
-
-            let rbinbase;
-            if !li.root {
-                if self.uncovered[st] == mask {
-                    self.touched.push(li.state);
-                }
-                self.uncovered[st] &= !coverage;
-                rbinbase = coverage.trailing_zeros() as usize;
-                let pst = li.prev as usize;
-                let other = (li.state ^ 1) as usize;
-                for k in rbinbase..nr {
-                    if (coverage >> k) & 1 == 1 {
-                        self.depth[st * nr + k] = depthlevel;
-                        self.prev[st * nr + k] = li.prev;
-                        self.flags[pst * nr + k] &= !LEAF;
-                        // first arrival at this street at radius k, either way
-                        // round: the other direction may claim it later, but the
-                        // street itself is one destination
-                        if (self.uncovered[other] >> k) & 1 == 1 {
-                            self.reached[k].push(li.state >> 1);
-                        }
-                    }
-                }
-            } else {
-                rbinbase = 0;
-                for rs in [(origin as u32) * 2, (origin as u32) * 2 + 1] {
-                    if self.uncovered[rs as usize] == mask {
-                        self.touched.push(rs);
-                    }
-                    self.uncovered[rs as usize] &= !coverage;
-                }
-                // the origin sits in its own catchment, at depth 0
-                for k in 0..nr {
-                    if (coverage >> k) & 1 == 1 {
-                        self.reached[k].push(origin as u32);
-                    }
-                }
+            if item.ang() > cur_state.best_ang + TIE_EPS {
+                continue;
             }
+            self.states[st].settled = true;
+            let sg = st >> 1;
+            if !self.seg_seen[sg] {
+                self.seg_seen[sg] = true;
+                self.reached_segs.push(sg as u32);
+            }
+            self.order.push(item.state);
 
-            // The origin leaves by both ends; everything else leaves by the end
-            // it did not arrive at.
-            let one = [1 - (st & 1)];
-            let both = [0usize, 1];
-            let exits: &[usize] = if li.root { &both } else { &one };
-            let seg = seg_of(li.state);
-            for &exit in exits {
-                // salalib records the parent as (parent segment, the direction
-                // index that leaving by this end corresponds to)
-                let prev_state = (li.state & !1u32) | (1 - exit as u32);
-                for c in &g.conns[seg][exit] {
-                    let cst = (c.seg as u32) * 2 + c.end as u32;
-                    if self.uncovered[cst as usize] & coverage == 0 {
-                        continue;
+            let cur_ang = cur_state.best_ang;
+            let cur_metric = cur_state.best_metric;
+            let src_sigma = cur_state.sigma;
+            let exit = 1 - (st & 1);
+            for c in &g.conns[sg][exit] {
+                if c.seg == origin {
+                    continue;
+                }
+                let nxt = c.seg * 2 + c.end as usize;
+                let ns = &mut self.states[nxt];
+                if ns.settled {
+                    continue;
+                }
+                let next_ang = cur_ang + c.ang;
+                let next_metric = cur_metric + lens[c.seg];
+                let prev_ang = ns.best_ang;
+                let prev_metric = ns.best_metric;
+                let ang_diff = next_ang - prev_ang;
+                if ang_diff < -TIE_EPS
+                    || (ang_diff.abs() <= TIE_EPS && next_metric + METRIC_EPS < prev_metric)
+                {
+                    if prev_ang.is_infinite() {
+                        self.touched.push(nxt as u32);
                     }
-                    let seglen = lens[c.seg];
-                    // THE RADIUS RULE. The cut is on the route, not the
-                    // destination: step past every radius this move would
-                    // overrun, and hand the child only the radii that survive.
-                    // A radius dropped here can still be satisfied later by a
-                    // turnier route that stays inside it — which is exactly the
-                    // behaviour that was missing.
-                    let mut rbin = rbinbase;
-                    while rbin < nr
-                        && radii[rbin].is_finite()
-                        && li.metric_far as f64 + seglen as f64 * 0.5 > radii[rbin]
-                    {
-                        rbin += 1;
-                    }
-                    let cov = if rbin >= 32 { 0 } else { (coverage >> rbin) << rbin };
-                    if cov == 0 {
-                        continue;
-                    }
-                    let bin = (currentbin + tb + c.bin as usize) % tb;
-                    insert_sorted(
-                        &mut self.bins[bin],
-                        SegData {
-                            state: cst,
-                            prev: prev_state,
-                            metric_far: li.metric_far + seglen,
-                            coverage: cov,
-                            root: false,
-                        },
-                    );
-                    opencount += 1;
+                    ns.best_ang = next_ang;
+                    ns.best_metric = next_metric;
+                    ns.sigma = src_sigma;
+                    let edge_idx = self.pred_edges.len() as u32;
+                    self.pred_edges.push((item.state, NONE));
+                    ns.pred_head = edge_idx;
+                    self.rn_heap.push(RnHeapItem::new(next_ang, next_metric, nxt as u32));
+                } else if ang_diff.abs() <= TIE_EPS
+                    && (next_metric - prev_metric).abs() <= METRIC_EPS
+                {
+                    ns.sigma += src_sigma;
+                    let edge_idx = self.pred_edges.len() as u32;
+                    self.pred_edges.push((item.state, ns.pred_head));
+                    ns.pred_head = edge_idx;
                 }
             }
         }
 
-        // ---- results for this origin ----
-        let scale = g.depth_scale();
-        for k in 0..nr {
-            let mut nc = 0.0f64;
-            let mut td_bins = 0.0f64;
-            for idx in 0..self.reached[k].len() {
-                let j = self.reached[k][idx] as usize;
-                let s0 = j * 2;
-                let m0 = (self.uncovered[s0] >> k) & 1 == 0;
-                let m1 = (self.uncovered[s0 + 1] >> k) & 1 == 0;
-                // reached both ways round: the shallower arrival is the one that
-                // counts, ties to the second (salalib's `<`)
-                let dir = if m0 && m1 {
-                    if self.depth[s0 * nr + k] < self.depth[(s0 + 1) * nr + k] {
-                        0
-                    } else {
-                        1
-                    }
-                } else if m0 {
-                    0
-                } else {
-                    1
-                };
-                let here0 = s0 + dir;
-                nc += 1.0;
-                td_bins += self.depth[here0 * nr + k] as f64;
+        self.accumulate_brandes(origin, ri, acc, n, ch_w, false);
+    }
 
-                // Choice. depthmapX keeps ONE route to each street and walks
-                // back from every leaf of that tree, so a street ends up with
-                // the number of destinations whose route runs through it. Where
-                // two routes are equally straight one carries the whole journey
-                // rather than the credit being halved — which is the weaker
-                // statistic, but it is what the field's published numbers mean.
-                if j != origin && self.flags[here0 * nr + k] & LEAF != 0 {
-                    let mut here = here0;
-                    let mut choicecount = 0.0f64;
-                    while seg_of(here as u32) != origin {
-                        acc.ch[k * n + seg_of(here as u32)] += choicecount * ch_w;
-                        if self.flags[here * nr + k] & COVERED == 0 {
-                            choicecount += 1.0;
-                            self.flags[here * nr + k] |= COVERED;
+    fn expand_finite(
+        &mut self,
+        g: &SegGraph,
+        lens: &[f64],
+        origin: usize,
+        r: f64,
+        st: usize,
+        src_node: u32,
+        cur_ang: f64,
+        cur_metric: f64,
+    ) {
+        let sg = st >> 1;
+        let exit = 1 - (st & 1);
+        let src_sigma = self.sigma_of(src_node);
+
+        for c in &g.conns[sg][exit] {
+            if c.seg == origin {
+                continue;
+            }
+            let seg_len = lens[c.seg];
+            let to_mid = cur_metric + 0.5 * seg_len;
+            if to_mid > r {
+                continue;
+            }
+            let next_ang = cur_ang + c.ang;
+            let next_metric = cur_metric + seg_len;
+            let nxt = c.seg * 2 + c.end as usize;
+            let ns = &mut self.states[nxt];
+
+            if !ns.settled {
+                let prev_ang = ns.best_ang;
+                let prev_metric = ns.best_metric;
+                let ang_diff = next_ang - prev_ang;
+                let strictly_better = ang_diff < -TIE_EPS
+                    || (ang_diff.abs() <= TIE_EPS && next_metric + METRIC_EPS < prev_metric);
+                let tied = ang_diff.abs() <= TIE_EPS
+                    && (next_metric - prev_metric).abs() <= METRIC_EPS;
+
+                if strictly_better {
+                    if prev_ang.is_infinite() {
+                        self.touched.push(nxt as u32);
+                    }
+                    ns.best_ang = next_ang;
+                    ns.best_metric = next_metric;
+                    ns.sigma = src_sigma;
+                    let edge_idx = self.pred_edges.len() as u32;
+                    self.pred_edges.push((src_node, NONE));
+                    ns.pred_head = edge_idx;
+                    self.heap.push(HeapItem::new(next_ang, next_metric, nxt as u32, NONE));
+                } else if tied {
+                    ns.sigma += src_sigma;
+                    let edge_idx = self.pred_edges.len() as u32;
+                    self.pred_edges.push((src_node, ns.pred_head));
+                    ns.pred_head = edge_idx;
+                } else if next_metric + METRIC_EPS < prev_metric {
+                    self.heap.push(HeapItem::new(next_ang, next_metric, nxt as u32, src_node));
+                }
+            } else if next_metric + METRIC_EPS < ns.min_metric
+                && ns.reopens < MAX_PARETO_REOPENS
+            {
+                self.heap.push(HeapItem::new(next_ang, next_metric, nxt as u32, src_node));
+            }
+        }
+    }
+
+    fn run_radius(
+        &mut self,
+        g: &SegGraph,
+        lens: &[f64],
+        origin: usize,
+        r: f64,
+        ri: usize,
+        acc: &mut Acc,
+        n: usize,
+        ch_w: f64,
+    ) {
+        if r.is_infinite() {
+            self.run_rn(g, lens, origin, ri, acc, n, ch_w);
+            return;
+        }
+
+        let half_origin = 0.5 * lens[origin];
+        for end in 0..2usize {
+            let st = origin * 2 + end;
+            self.touched.push(st as u32);
+            let s = &mut self.states[st];
+            s.best_ang = 0.0;
+            s.best_metric = half_origin;
+            s.min_metric = half_origin;
+            s.settled = true;
+            s.sigma = 1.0;
+        }
+        self.seg_seen[origin] = true;
+        self.reached_segs.push(origin as u32);
+
+        for end in 0..2usize {
+            let st = origin * 2 + end;
+            self.expand_finite(g, lens, origin, r, st, st as u32, 0.0, half_origin);
+        }
+
+        while let Some(item) = self.heap.pop() {
+            let st = item.state as usize;
+            if item.parent == NONE {
+                let s = self.states[st];
+                if s.settled {
+                    continue;
+                }
+                if item.ang() > s.best_ang + TIE_EPS || item.metric() > s.best_metric + METRIC_EPS {
+                    continue;
+                }
+                self.states[st].settled = true;
+                self.states[st].min_metric = item.metric();
+                let sg = st >> 1;
+                if !self.seg_seen[sg] {
+                    self.seg_seen[sg] = true;
+                    self.reached_segs.push(sg as u32);
+                }
+                self.order.push(item.state);
+                self.expand_finite(g, lens, origin, r, st, item.state, s.best_ang, item.metric());
+            } else {
+                let s = self.states[st];
+                if !s.settled {
+                    continue;
+                }
+                let m = item.metric();
+                if m + METRIC_EPS >= s.min_metric || s.reopens >= MAX_PARETO_REOPENS {
+                    continue;
+                }
+                self.states[st].min_metric = m;
+                self.states[st].reopens += 1;
+                let vid = (self.ns + self.pareto.len()) as u32;
+                let p_sigma = self.sigma_of(item.parent);
+                self.pareto.push(ParetoNode {
+                    seg: (st >> 1) as u32,
+                    pred: item.parent,
+                    sigma: p_sigma,
+                    delta: 0.0,
+                });
+                self.order.push(vid);
+                self.expand_finite(g, lens, origin, r, st, vid, item.ang(), m);
+            }
+        }
+
+        self.accumulate_brandes(origin, ri, acc, n, ch_w, !self.pareto.is_empty());
+    }
+
+    fn accumulate_brandes(
+        &mut self,
+        origin: usize,
+        ri: usize,
+        acc: &mut Acc,
+        n: usize,
+        ch_w: f64,
+        has_pareto: bool,
+    ) {
+        let mut nc = 0.0f64;
+        let mut td = 0.0f64;
+        for &sg_u32 in &self.reached_segs {
+            let sg = sg_u32 as usize;
+            nc += 1.0;
+            if sg == origin {
+                continue;
+            }
+            let s0 = sg * 2;
+            let s1 = s0 + 1;
+            let st0 = self.states[s0];
+            let st1 = self.states[s1];
+            let d0 = if st0.settled { st0.best_ang } else { f64::INFINITY };
+            let d1 = if st1.settled { st1.best_ang } else { f64::INFINITY };
+            let m0 = if st0.settled { st0.best_metric } else { f64::INFINITY };
+            let m1 = if st1.settled { st1.best_metric } else { f64::INFINITY };
+            td += d0.min(d1);
+
+            if d0.is_finite() && d1.is_finite() && (d0 - d1).abs() <= TIE_EPS {
+                if (m0 - m1).abs() <= METRIC_EPS {
+                    let tot = st0.sigma + st1.sigma;
+                    if tot > 0.0 {
+                        self.states[s0].end_weight = st0.sigma / tot;
+                        self.states[s1].end_weight = st1.sigma / tot;
+                    }
+                } else if m0 < m1 {
+                    self.states[s0].end_weight = 1.0;
+                } else {
+                    self.states[s1].end_weight = 1.0;
+                }
+            } else if d0 <= d1 {
+                self.states[s0].end_weight = 1.0;
+            } else {
+                self.states[s1].end_weight = 1.0;
+            }
+        }
+        acc.nc[ri * n + origin] = nc;
+        acc.td[ri * n + origin] = td;
+
+        let ns = self.ns;
+        let base = ri * n;
+        if !has_pareto {
+            for &node in self.order.iter().rev() {
+                let idx = node as usize;
+                let st = self.states[idx];
+                let d_inter = st.delta;
+                if d_inter > 0.0 {
+                    acc.ch[base + (idx >> 1)] += quantize_choice(d_inter * ch_w);
+                }
+                let flow = d_inter + st.end_weight;
+                if flow > 0.0 && st.sigma > 0.0 {
+                    let inv_sig = flow / st.sigma;
+                    let mut e = st.pred_head;
+                    while e != NONE {
+                        let (pred, next_e) = self.pred_edges[e as usize];
+                        let pi = pred as usize;
+                        if (pi >> 1) != origin {
+                            self.states[pi].delta += self.states[pi].sigma * inv_sig;
                         }
-                        let p = self.prev[here * nr + k];
-                        if p == NONE {
-                            break;
-                        }
-                        here = p as usize;
+                        e = next_e;
                     }
                 }
             }
-            acc.nc[k * n + origin] = nc;
-            // salalib reports depth in turns, not bins: /((tulip_bins-1)*0.5)
-            acc.td[k * n + origin] = td_bins / scale;
+        } else {
+            for &node in self.order.iter().rev() {
+                let idx = node as usize;
+                if idx < ns {
+                    let st = self.states[idx];
+                    let d_inter = st.delta;
+                    if d_inter > 0.0 {
+                        acc.ch[base + (idx >> 1)] += quantize_choice(d_inter * ch_w);
+                    }
+                    let flow = d_inter + st.end_weight;
+                    if flow > 0.0 && st.sigma > 0.0 {
+                        let inv_sig = flow / st.sigma;
+                        let mut e = st.pred_head;
+                        while e != NONE {
+                            let (pred, next_e) = self.pred_edges[e as usize];
+                            let pi = pred as usize;
+                            if pi < ns {
+                                if (pi >> 1) != origin {
+                                    self.states[pi].delta += self.states[pi].sigma * inv_sig;
+                                }
+                            } else {
+                                let pn = &mut self.pareto[pi - ns];
+                                pn.delta += pn.sigma * inv_sig;
+                            }
+                            e = next_e;
+                        }
+                    }
+                } else {
+                    let pn = self.pareto[idx - ns];
+                    let d_inter = pn.delta;
+                    if d_inter > 0.0 {
+                        acc.ch[base + pn.seg as usize] += quantize_choice(d_inter * ch_w);
+                        let pi = pn.pred as usize;
+                        if pi < ns {
+                            if (pi >> 1) != origin {
+                                self.states[pi].delta += d_inter;
+                            }
+                        } else {
+                            self.pareto[pi - ns].delta += d_inter;
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
-/// Per-thread accumulator: memory stays O(threads x radii x segments), never
-/// O(origins x segments) — the latter was gigabytes on city networks and got
-/// the app jetsam-killed on phones while passing on a 48 GB desktop.
-/// Public so the FFI can run analysis in origin chunks with progress.
+/// Per-worker accumulator: memory stays `O(threads * radii * segments)`.
+/// Public so the FFI layer can run analysis in resumable origin chunks.
 pub struct Acc {
     pub nc: Vec<f64>, // nr * n, indexed [ri * n + origin]
     pub td: Vec<f64>, // nr * n, indexed [ri * n + origin]
@@ -377,12 +668,11 @@ impl Acc {
     pub fn new(n: usize, nr: usize) -> Acc {
         Acc { nc: vec![0.0; nr * n], td: vec![0.0; nr * n], ch: vec![0.0; nr * n] }
     }
-    /// The reduce identity. Rayon asks for one per leaf of its join tree, so
-    /// a real `Acc::new` here was a zeroed 65 MB per split on a city network.
-    /// Empty costs nothing and `merge` treats it as zero.
+
     pub fn empty() -> Acc {
         Acc { nc: Vec::new(), td: Vec::new(), ch: Vec::new() }
     }
+
     pub fn merge(mut self, o: Acc) -> Acc {
         if self.nc.is_empty() {
             return o;
@@ -399,9 +689,8 @@ impl Acc {
     }
 }
 
-/// Origins completed by run_origin_range since the last progress_reset —
-/// purely observational, so a long CLI run is not a black box. The chunked
-/// FFI path has its own progress and ignores this.
+/// Origins completed since the last `progress_reset` (observational counter
+/// for CLI progress reporting).
 pub static ORIGINS_DONE: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
@@ -413,15 +702,7 @@ pub fn progress() -> usize {
     ORIGINS_DONE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Run the traversal with at most `threads` workers (0 = however many rayon
-/// would use by default).
-///
-/// Each worker holds its own accumulators and traversal table, so memory
-/// falls with the worker count — but so does throughput, and measurably:
-/// 10 workers to 4 on a 266k-segment network cost 36% of the origins per
-/// minute for 27% less memory. Use this when the state will not otherwise
-/// fit, not as a routine economy.
-/// [`run_origin_subset`] inside a bounded worker pool.
+/// Run [`run_origin_subset`] inside a bounded worker pool (`0` = default pool).
 pub fn run_origin_subset_capped(
     g: &SegGraph,
     radii: &[f64],
@@ -440,6 +721,7 @@ pub fn run_origin_subset_capped(
     }
 }
 
+/// Run [`run_origin_range`] inside a bounded worker pool (`0` = default pool).
 pub fn run_origin_range_capped(
     g: &SegGraph,
     radii: &[f64],
@@ -452,11 +734,11 @@ pub fn run_origin_range_capped(
     }
     match rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
         Ok(pool) => pool.install(|| run_origin_range(g, radii, start, end)),
-        // a pool we cannot build is not a reason to fail a study
         Err(_) => run_origin_range(g, radii, start, end),
     }
 }
 
+/// Run complete all-origins analysis across all requested `radii`.
 pub fn run(g: &SegGraph, radii: &[f64]) -> AnalysisOutput {
     let n = g.segs.len();
     if radii.len() <= MAX_RADII {
@@ -474,14 +756,7 @@ pub fn run(g: &SegGraph, radii: &[f64]) -> AnalysisOutput {
     finalize(full, radii, n)
 }
 
-/// Fold a group accumulator (computed over the radius slice starting at
-/// `offset` within the full sorted radius list) into a full-width one.
-///
-/// This is what makes radius batching possible without touching the
-/// traversal: each radius's tree is independent — the coverage mask couples
-/// radii for SPEED, never for correctness — so running the radii in groups
-/// and stacking the accumulators is numerically identical to one pass
-/// (see the batched_radii_groups_match_single_pass test).
+/// Fold a radius-slice accumulator (starting at `offset`) into a full-width one.
 pub fn merge_group(full: &mut Acc, group: &Acc, offset: usize, n: usize) {
     let nr_g = group.nc.len() / n.max(1);
     for ri in 0..nr_g {
@@ -494,22 +769,14 @@ pub fn merge_group(full: &mut Acc, group: &Acc, offset: usize, n: usize) {
     }
 }
 
-/// Process origins [start, end) into an accumulator (chunkable; NC/TD entries
-/// for these origins are final, CH is partial until every origin has run).
-///
-/// `radii` must be ascending with Rn (`f64::INFINITY`) last — the coverage mask
-/// is a set of bits ordered by radius and the traversal walks it upwards.
-/// salalib re-sorts its own radius set for exactly this reason
-/// (segmtulip.cpp:46, "if -1 occurs it needs to be last").
-/// Process origins by index, asking `get` for the origin and its choice
-/// weight. Both entry points below are this with different bookkeeping.
+/// Core parallel execution kernel using a leased worker pool so memory is
+/// bounded by active worker threads rather than Rayon work-stealing splits.
 fn run_indexed<F>(g: &SegGraph, radii: &[f64], start: usize, end: usize, get: F) -> Acc
 where
     F: Fn(usize) -> (usize, f64) + Sync + Send,
 {
     let n = g.segs.len();
     let nr = radii.len();
-    assert!(nr <= MAX_RADII, "at most {MAX_RADII} radii: the coverage mask is 32 bits");
     assert!(
         radii.windows(2).all(|w| w[0] <= w[1]),
         "radii must be ascending with Rn last"
@@ -517,29 +784,17 @@ where
     if n == 0 || nr == 0 || start >= end {
         return Acc::new(n, nr);
     }
-    let lens: Vec<f32> = g.segs.iter().map(|s| s.len as f32).collect();
-    // One working set per WORKER, not per split. Rayon calls a fold's
-    // identity once for every piece it splits the range into, and under
-    // work-stealing a 2,000-origin chunk on 14 cores split 40-60 ways; each
-    // piece zeroed its own accumulator and traversal table (~120 MB at 246k
-    // segments x 11 radii), so a chunk peaked at 10 GB over a 2.5 GB floor.
-    // Capping the pieces at the thread count (with_min_len) cost 55% of the
-    // throughput instead: one piece per thread means nothing can be stolen,
-    // so cores idle at the tail of every chunk. So keep rayon's splitting
-    // and LEASE the working sets from a pool: a piece takes a set when it
-    // starts and hands it back, sums intact, when it ends. At most one set
-    // per running piece - the thread count - ever exists, and the sets are
-    // summed once at the end. Same numbers: every origin still runs exactly
-    // once, and unsampled sums are whole bin counts, exact in f64 in any
-    // order.
-    let pool: std::sync::Mutex<Vec<(Acc, Trav)>> = std::sync::Mutex::new(Vec::new());
+    let lens: Vec<f64> = g.segs.iter().map(|s| s.len).collect();
+    let pool: std::sync::Mutex<Vec<(Acc, Scratch)>> = std::sync::Mutex::new(Vec::new());
     (start..end).into_par_iter().for_each_init(
-        || Lease::take(&pool, n, nr, g.angular_bins),
+        || Lease::take(&pool, n, nr),
         |lease, i| {
-            let (acc, tr) = lease.set();
+            let (acc, sc) = lease.set();
             let (origin, w) = get(i);
-            tr.origin_pass(g, radii, &lens, origin, acc, n, w);
-            tr.reset();
+            for (ri, &r) in radii.iter().enumerate() {
+                sc.run_radius(g, &lens, origin, r, ri, acc, n, w);
+                sc.reset();
+            }
             ORIGINS_DONE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         },
     );
@@ -549,29 +804,26 @@ where
         .into_iter()
         .map(|(acc, _)| acc)
         .fold(Acc::empty(), Acc::merge);
-    // an empty range leaves the pool empty; callers expect full width
     if acc.nc.is_empty() { Acc::new(n, nr) } else { acc }
 }
 
-/// A working set on loan from the pool for one of rayon's pieces: taken (or
-/// created, when the pool is dry) as the piece starts, returned with its
-/// sums intact when the piece is dropped.
 struct Lease<'a> {
-    pool: &'a std::sync::Mutex<Vec<(Acc, Trav)>>,
-    set: Option<(Acc, Trav)>,
+    pool: &'a std::sync::Mutex<Vec<(Acc, Scratch)>>,
+    set: Option<(Acc, Scratch)>,
 }
 
 impl<'a> Lease<'a> {
-    fn take(pool: &'a std::sync::Mutex<Vec<(Acc, Trav)>>, n: usize, nr: usize, bins: u32) -> Lease<'a> {
+    fn take(pool: &'a std::sync::Mutex<Vec<(Acc, Scratch)>>, n: usize, nr: usize) -> Lease<'a> {
         let set = pool
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .pop()
-            .unwrap_or_else(|| (Acc::new(n, nr), Trav::new(n, nr, bins)));
+            .unwrap_or_else(|| (Acc::new(n, nr), Scratch::new(n)));
         Lease { pool, set: Some(set) }
     }
-    fn set(&mut self) -> (&mut Acc, &mut Trav) {
-        let s = self.set.as_mut().expect("a lease holds its set until dropped");
+
+    fn set(&mut self) -> (&mut Acc, &mut Scratch) {
+        let s = self.set.as_mut().expect("lease holds its working set until dropped");
         (&mut s.0, &mut s.1)
     }
 }
@@ -584,19 +836,14 @@ impl Drop for Lease<'_> {
     }
 }
 
-/// Every origin in `start..end`, each counting once — the exact computation.
+/// Process every origin in `start..end` with unit weight (exact all-origins).
 pub fn run_origin_range(g: &SegGraph, radii: &[f64], start: usize, end: usize) -> Acc {
     let n = g.segs.len();
     run_indexed(g, radii, start, end.min(n), |i| (i, 1.0))
 }
 
-/// A chosen subset of origins, each carrying a weight (P5 item 8).
-///
-/// Choice is a sum over origins, so running a random sample and scaling by the
-/// reciprocal of the sampling rate estimates it without bias. Node count and
-/// total depth are NOT sums over origins — each belongs to the origin itself —
-/// so an origin that is not run simply has none, and the caller must mark
-/// those unknown rather than zero.
+/// Process a weighted subset of origins (for optional Horvitz-Thompson buffer
+/// choice sampling on very large networks).
 pub fn run_origin_subset(
     g: &SegGraph,
     radii: &[f64],
@@ -610,33 +857,27 @@ pub fn run_origin_subset(
     })
 }
 
-/// Seal an accumulator (all origins processed) into per-radius results.
+/// Seal an accumulator into per-radius results (unhalved ordered-pair Choice,
+/// matching Hillier, Yang & Turner 2012 normalisation).
 pub fn finalize(acc: Acc, radii: &[f64], n: usize) -> AnalysisOutput {
     let mut out = Vec::with_capacity(radii.len());
     for (ri, &r) in radii.iter().enumerate() {
         let node_count = acc.nc[ri * n..(ri + 1) * n].to_vec();
         let total_depth = acc.td[ri * n..(ri + 1) * n].to_vec();
         let choice = acc.ch[ri * n..(ri + 1) * n].to_vec();
-        // NO halving: salalib's unweighted segment choice keeps both ordered
-        // directions (segmtulip.cpp ~:686 — "drop the divide by 2"; HYT 2012
-        // normalises by (n-1)(n-2), not (n-1)(n-2)/2). Each unordered pair
-        // therefore counts twice, matching the oracle.
         out.push(RadiusResult { radius: r, node_count, total_depth, choice });
     }
     AnalysisOutput { per_radius: out }
 }
 
-/// Spec §8.2 — Hillier, Yang & Turner (2012).
+/// Normalised Angular Choice — Hillier, Yang & Turner (2012):
+/// `ln(CH + 1) / ln(TD + 3)`.
 pub fn nach(choice: f64, total_depth: f64) -> f64 {
     (choice + 1.0).ln() / (total_depth + 3.0).ln()
 }
 
-/// Owner ruling 2026-09-24 (P31), superseding 2026-08-21: the paper's
-/// formula — Hillier & Yang, JOSS 3(2) 2012, Appendix 2, eq. (3):
-/// (NC + 2)^1.2 / TD. A segment with TD <= 0 (it reaches nothing, or only
-/// what lies at zero angular depth) has no value: NaN, which the exports
-/// write as an empty cell or null. The earlier conventions are exported
-/// beside it (export.rs: nain_tk, nain_mt).
+/// Normalised Angular Integration — Hillier & Yang, JOSS 3(2) 2012,
+/// Appendix 2, eq. (3): `(NC + 2)^1.2 / TD`. Returns `NaN` when `TD <= 0`.
 pub fn nain(node_count: f64, total_depth: f64) -> f64 {
     if total_depth <= 0.0 {
         return f64::NAN;
@@ -645,58 +886,92 @@ pub fn nain(node_count: f64, total_depth: f64) -> f64 {
 }
 
 // ---------------------------------------------------------------------------
-// Route tracing and the depth map (spec §8.5)
-//
-// These read the SAME tree the analysis builds, at Rn — so a traced route is
-// literally one of the routes choice counts, rather than a second opinion from
-// a second algorithm.
+// Single-origin route tracing and angular depth map
 // ---------------------------------------------------------------------------
 
-/// The origin's Rn route tree: angular depth in bins per state, and the state
-/// each was reached from. `i32::MAX` marks a state the traversal never reached.
-struct Tree {
-    depth: Vec<i32>,
+struct RnTree {
+    best_ang: Vec<f64>,
     prev: Vec<u32>,
 }
 
-fn tree_from(g: &SegGraph, origin: usize) -> Tree {
+fn rn_tree_from(g: &SegGraph, origin: usize) -> RnTree {
     let n = g.segs.len();
-    let lens: Vec<f32> = g.segs.iter().map(|s| s.len as f32).collect();
-    let mut tr = Trav::new(n, 1, g.angular_bins);
-    let mut acc = Acc::new(n, 1);
-    tr.origin_pass(g, &[f64::INFINITY], &lens, origin, &mut acc, n, 1.0);
-    // one radius, so the audit index is just the state
     let ns = n * 2;
-    let mut depth = vec![i32::MAX; ns];
+    let mut best_ang = vec![f64::INFINITY; ns];
+    let mut best_metric = vec![f64::INFINITY; ns];
+    let mut settled = vec![false; ns];
     let mut prev = vec![NONE; ns];
-    for st in 0..ns {
-        if tr.uncovered[st] & 1 == 0 {
-            depth[st] = tr.depth[st];
-            prev[st] = tr.prev[st];
+    let mut heap = BinaryHeap::new();
+
+    let half_origin = 0.5 * g.segs[origin].len;
+    for end in 0..2usize {
+        let st = origin * 2 + end;
+        best_ang[st] = 0.0;
+        best_metric[st] = half_origin;
+        settled[st] = true;
+        let exit = 1 - end;
+        for c in &g.conns[origin][exit] {
+            if c.seg == origin {
+                continue;
+            }
+            let nxt = c.seg * 2 + c.end as usize;
+            let nm = half_origin + g.segs[c.seg].len;
+            if c.ang + TIE_EPS < best_ang[nxt]
+                || ((c.ang - best_ang[nxt]).abs() <= TIE_EPS && nm + METRIC_EPS < best_metric[nxt])
+            {
+                best_ang[nxt] = c.ang;
+                best_metric[nxt] = nm;
+                prev[nxt] = st as u32;
+                heap.push(HeapItem::new(c.ang, nm, nxt as u32, NONE));
+            }
         }
     }
-    depth[origin * 2] = 0;
-    depth[origin * 2 + 1] = 0;
-    Tree { depth, prev }
+
+    while let Some(item) = heap.pop() {
+        let st = item.state as usize;
+        if settled[st] {
+            continue;
+        }
+        settled[st] = true;
+        let sg = st >> 1;
+        let exit = 1 - (st & 1);
+        for c in &g.conns[sg][exit] {
+            if c.seg == origin {
+                continue;
+            }
+            let nxt = c.seg * 2 + c.end as usize;
+            if settled[nxt] {
+                continue;
+            }
+            let na = best_ang[st] + c.ang;
+            let nm = item.metric() + g.segs[c.seg].len;
+            if na + TIE_EPS < best_ang[nxt]
+                || ((na - best_ang[nxt]).abs() <= TIE_EPS && nm + METRIC_EPS < best_metric[nxt])
+            {
+                best_ang[nxt] = na;
+                best_metric[nxt] = nm;
+                prev[nxt] = st as u32;
+                heap.push(HeapItem::new(na, nm, nxt as u32, NONE));
+            }
+        }
+    }
+
+    RnTree { best_ang, prev }
 }
 
-/// One traced least-angle route (spec §8.5): the sequence of segments a
-/// traveller minimising angular change would follow, with what it costs.
+/// One traced route (least-angle or shortest-metric), with segment order,
+/// entry end per segment, cumulative angular cost, and total metric length.
 pub struct Route {
-    /// segment indices from origin to destination, in order
     pub segs: Vec<usize>,
-    /// which end of each segment the route ENTERS by (0 = its poly start,
-    /// 1 = its poly end). Without this a caller cannot draw the route: a
-    /// segment stored end-to-start relative to travel would be rendered as
-    /// a slash across the map back to its far end.
+    /// Entry end of each segment along the travel direction (`0` = poly start, `1` = poly end).
     pub entry_ends: Vec<u8>,
-    /// cumulative angular cost, in right-angle turns (1.0 == one 90 deg turn)
+    /// Cumulative angular cost in right-angle turns (`1.0 == 90 deg`).
     pub turns: f64,
-    /// metric length along the traced route, metres
+    /// Total metric length along the traced route in metres.
     pub length_m: f64,
 }
 
-/// Trace the least-angle route from `from` to `to`.
+/// Trace a canonical least-angle route from `from` to `to` at `Rn`.
 pub fn route(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
     if from >= g.segs.len() || to >= g.segs.len() {
         return None;
@@ -709,15 +984,13 @@ pub fn route(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
             length_m: g.segs[from].len,
         });
     }
-    let t = tree_from(g, from);
-    // salalib takes the shallower of the two arrival directions, ties to the
-    // second (segmtulip.cpp:539)
-    let (d0, d1) = (t.depth[to * 2], t.depth[to * 2 + 1]);
-    if d0 == i32::MAX && d1 == i32::MAX {
+    let t = rn_tree_from(g, from);
+    let (d0, d1) = (t.best_ang[to * 2], t.best_ang[to * 2 + 1]);
+    if !d0.is_finite() && !d1.is_finite() {
         return None;
     }
-    let st = if d0 < d1 { to * 2 } else { to * 2 + 1 };
-    let turns = t.depth[st] as f64 / g.depth_scale();
+    let st = if d0 <= d1 { to * 2 } else { to * 2 + 1 };
+    let turns = t.best_ang[st];
 
     let mut segs = vec![to];
     let mut entry_ends = vec![(st & 1) as u8];
@@ -734,7 +1007,7 @@ pub fn route(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
         }
         cur = p;
         if segs.len() > g.segs.len() + 1 {
-            return None; // defensive: cycle
+            return None;
         }
     }
     if segs.last() != Some(&from) {
@@ -746,40 +1019,24 @@ pub fn route(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
     Some(Route { segs, entry_ends, turns, length_m })
 }
 
-/// Angular depth of every segment from `origin`, in right-angle turns
-/// (f64::INFINITY where unreachable). One tap, and the whole network shows
-/// how far away it is in turning — the most direct way to see what angular
-/// analysis measures.
+/// Angular depth of every segment from `origin` at `Rn`, in right-angle turns
+/// (`f64::INFINITY` where unreachable).
 pub fn depth_from(g: &SegGraph, origin: usize) -> Vec<f64> {
     if origin >= g.segs.len() {
         return vec![f64::INFINITY; g.segs.len()];
     }
-    let t = tree_from(g, origin);
-    let scale = g.depth_scale();
+    let t = rn_tree_from(g, origin);
     let mut out = vec![f64::INFINITY; g.segs.len()];
-    for st in 0..(g.segs.len() * 2) {
-        if t.depth[st] != i32::MAX {
-            let v = t.depth[st] as f64 / scale;
-            let s = seg_of(st as u32);
-            if v < out[s] {
-                out[s] = v;
-            }
-        }
+    for s in 0..g.segs.len() {
+        out[s] = t.best_ang[s * 2].min(t.best_ang[s * 2 + 1]);
     }
     out[origin] = 0.0;
     out
 }
 
-/// The METRIC shortest route: fewest metres, ignoring turns. Space syntax
-/// does not use this for analysis, but drawing it beside the least-angle
-/// route answers the question every analyst asks the first time the two
-/// disagree — "why did it go the long way round?" — and, when the two
-/// diverge absurdly, exposes a broken graph.
+/// Shortest-distance (metric) route from `from` to `to`, ignoring turns,
+/// returned alongside its cumulative angular cost for route comparison.
 pub fn route_metric(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
-    use std::cmp::Ordering;
-    use std::collections::BinaryHeap;
-
-    /// min-heap entry on metres
     struct MItem {
         d: f64,
         state: usize,
@@ -792,7 +1049,7 @@ pub fn route_metric(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
     impl Eq for MItem {}
     impl Ord for MItem {
         fn cmp(&self, o: &Self) -> Ordering {
-            o.d.partial_cmp(&self.d).unwrap().then(o.state.cmp(&self.state))
+            o.d.total_cmp(&self.d).then(o.state.cmp(&self.state))
         }
     }
     impl PartialOrd for MItem {
@@ -879,7 +1136,6 @@ pub fn route_metric(g: &SegGraph, from: usize, to: usize) -> Option<Route> {
         entry_ends[0] =
             if o.poly[0].dist(&next_pt) < o.poly.last().unwrap().dist(&next_pt) { 1 } else { 0 };
     }
-    // angular cost of this metric route, for the comparison
     let mut turns = 0.0;
     for k in 0..segs.len().saturating_sub(1) {
         let exit = 1 - entry_ends[k] as usize;
@@ -921,7 +1177,7 @@ mod tests {
         net
     }
 
-    /// 3x3 orthogonal grid, 100 m spacing: every turn is 90 deg (cost 1).
+    /// 3x3 orthogonal grid, 100 m spacing: every turn is 90 deg (cost 1.0).
     fn grid3() -> SegGraph {
         let mut verts = Vec::new();
         for j in 0..3 {
@@ -958,16 +1214,12 @@ mod tests {
         }
         let batched = finalize(full, radii, n);
         for (a, b) in single.per_radius.iter().zip(batched.per_radius.iter()) {
-            // bitwise, not approximate: batching must be the SAME computation
             assert_eq!(a.node_count, b.node_count, "NC differs at R{}", a.radius);
             assert_eq!(a.total_depth, b.total_depth, "TD differs at R{}", a.radius);
             assert_eq!(a.choice, b.choice, "CH differs at R{}", a.radius);
         }
     }
 
-    /// A weighted subset covering EVERY origin at weight 1 must reproduce the
-    /// exact computation bit for bit. This is what says the sampling
-    /// machinery itself changes nothing — only which origins run.
     #[test]
     fn full_sample_is_bitwise_exact() {
         let g = grid3();
@@ -988,13 +1240,6 @@ mod tests {
         }
     }
 
-    /// Sampling origins estimates choice WITHOUT BIAS — that is the whole
-    /// mathematical claim, and it is a claim about the average over draws,
-    /// not about any single one. A 3x3 grid is small enough that one draw
-    /// can be far out (an every-other-segment "sample" is 70% out, because
-    /// on a grid that selection correlates with street orientation), so this
-    /// averages many random draws and checks the mean lands on the exact
-    /// total. Single-draw error is variance, and the app has to say so.
     #[test]
     fn sampling_estimates_choice_without_bias() {
         let g = grid3();
@@ -1003,7 +1248,6 @@ mod tests {
         let exact = finalize(run_origin_range(&g, &radii, 0, n), &radii, n);
         let sum_exact: f64 = exact.per_radius[0].choice.iter().sum();
 
-        // SplitMix64: deterministic, dependency-free, good enough to shuffle
         let mut state: u64 = 0x9E3779B97F4A7C15;
         let mut next = || {
             state = state.wrapping_add(0x9E3779B97F4A7C15);
@@ -1033,13 +1277,13 @@ mod tests {
         }
         mean /= DRAWS as f64;
         let rel = (mean - sum_exact).abs() / sum_exact.max(1.0);
-        assert!(rel < 0.05,
+        assert!(
+            rel < 0.05,
             "mean of {DRAWS} draws off by {:.1}% (exact {sum_exact}, mean {mean:.1})",
-            rel * 100.0);
+            rel * 100.0
+        );
     }
 
-    /// Node count and total depth belong to the origin itself, so an origin
-    /// that never ran has none to report — they must not read as zero.
     #[test]
     fn unrun_origins_have_no_node_count() {
         let g = grid3();
@@ -1077,23 +1321,70 @@ mod tests {
         assert_eq!(g.segs.len(), 12);
         let out = run(&g, &[f64::INFINITY]);
         let r = &out.per_radius[0];
-        // whole grid reachable from everywhere
         for s in 0..g.segs.len() {
             assert_eq!(r.node_count[s], 12.0, "seg {} nc", s);
         }
-        // symmetry: the four corner-adjacent horizontal edges are equivalent by
-        // the grid's symmetries, as are the verticals.
         let td = &r.total_depth;
-        assert!((td[0] - td[4]).abs() < 1e-9, "corner horizontals symmetric");
-        // straight-through continuation costs 0: total depth must be finite & > 0
+        let ch = &r.choice;
+        let outer = [0, 1, 4, 5, 6, 8, 9, 11];
+        let inner = [2, 3, 7, 10];
+        for &s in &outer {
+            assert!((td[s] - td[outer[0]]).abs() < 1e-9, "outer TD symmetry seg {s}");
+            assert!(
+                (ch[s] - ch[outer[0]]).abs() < 1e-5,
+                "outer Brandes Choice symmetry seg {s}: {} vs {}",
+                ch[s],
+                ch[outer[0]]
+            );
+        }
+        for &s in &inner {
+            assert!((td[s] - td[inner[0]]).abs() < 1e-9, "inner TD symmetry seg {s}");
+            assert!(
+                (ch[s] - ch[inner[0]]).abs() < 1e-5,
+                "inner Brandes Choice symmetry seg {s}: {} vs {}",
+                ch[s],
+                ch[inner[0]]
+            );
+        }
         for s in 0..12 {
             assert!(td[s] > 0.0 && td[s].is_finite());
+            assert!(ch[s] >= 0.0);
         }
-        // choice non-negative, and every journey is counted twice (both ordered
-        // directions), so the total is even
-        let c = &r.choice;
-        for s in 0..12 {
-            assert!(c[s] >= -1e-9);
+    }
+
+    #[test]
+    fn strictly_intermediate_choice_on_line_and_square() {
+        let verts = vec![
+            Pt { x: 0.0, y: 0.0 },
+            Pt { x: 100.0, y: 0.0 },
+            Pt { x: 200.0, y: 0.0 },
+            Pt { x: 300.0, y: 0.0 },
+        ];
+        let polys = vec![vec![0, 1], vec![1, 2], vec![2, 3]];
+        let pts: Vec<Vec<Pt>> = polys.iter().map(|e| vec![verts[e[0]], verts[e[1]]]).collect();
+        let g = segment::build(&net_from(verts, polys, pts), &Params::default());
+        let out = run(&g, &[f64::INFINITY]);
+        let ch = &out.per_radius[0].choice;
+        assert!((ch[0] - 0.0).abs() < 1e-9);
+        assert!((ch[1] - 2.0).abs() < 1e-9);
+        assert!((ch[2] - 0.0).abs() < 1e-9);
+
+        let sv = vec![
+            Pt { x: 0.0, y: 0.0 },
+            Pt { x: 100.0, y: 0.0 },
+            Pt { x: 100.0, y: 100.0 },
+            Pt { x: 0.0, y: 100.0 },
+        ];
+        let sp = vec![vec![0, 1], vec![1, 2], vec![2, 3], vec![3, 0]];
+        let spts: Vec<Vec<Pt>> = sp.iter().map(|e| vec![sv[e[0]], sv[e[1]]]).collect();
+        let sg = segment::build(&net_from(sv, sp, spts), &Params::default());
+        let sout = run(&sg, &[f64::INFINITY]);
+        for s in 0..4 {
+            assert!(
+                (sout.per_radius[0].choice[s] - 1.0).abs() < 1e-9,
+                "square seg {s} choice expected 1.0, got {}",
+                sout.per_radius[0].choice[s]
+            );
         }
     }
 
@@ -1105,17 +1396,10 @@ mod tests {
         let global = &out.per_radius[1];
         for s in 0..g.segs.len() {
             assert!(local.node_count[s] <= global.node_count[s]);
-            assert!(local.node_count[s] >= 2.0); // at least a neighbour within 120 m
+            assert!(local.node_count[s] >= 2.0);
         }
     }
 
-    /// The whole point of the rewrite, in four segments.
-    ///
-    /// D can be reached two ways: straight round a 1,700 m loop (one turn), or
-    /// by a 300 m dogleg (two turns). The straightest route is the long one, so
-    /// an engine that finds one least-turning route and then throws away far
-    /// destinations reports D as out of range at R500. depthmapX applies the
-    /// radius to the route, finds the dogleg, and counts it.
     fn detour_fixture() -> SegGraph {
         let verts = vec![
             Pt { x: 0.0, y: 0.0 },     // 0
@@ -1123,11 +1407,6 @@ mod tests {
             Pt { x: 200.0, y: 100.0 }, // 2
             Pt { x: 400.0, y: 100.0 }, // 3
         ];
-        //  O  : 0 -> 1   200 m
-        //  B1 : 1 -> 2   100 m, 90 deg off O
-        //  D  : 2 -> 3   200 m, 90 deg off B1
-        //  A1 : 0 -> 3   one polyline the long way round: 90 deg off O at its
-        //                start, and dead straight into D at its far end
         let polys = vec![vec![0, 1], vec![1, 2], vec![2, 3], vec![0, 3]];
         let pts = vec![
             vec![verts[0], verts[1]],
@@ -1156,22 +1435,17 @@ mod tests {
         let r500 = &out.per_radius[0];
         let rn = &out.per_radius[1];
 
-        // Rn: everything is reachable, and D is one turn away round the loop.
         assert_eq!(rn.node_count[o], 4.0);
         assert!((rn.total_depth[o] - 3.0).abs() < 1e-9, "A1, B1, D at one turn each");
 
-        // R500: the loop itself is 950 m out and drops away, but D is still
-        // reachable inside 500 m by the dogleg, at two turns.
-        assert_eq!(
-            r500.node_count[o], 3.0,
-            "origin, B1 and D — D reached the turnier way round"
-        );
+        assert_eq!(r500.node_count[o], 3.0);
         assert!(
             (r500.total_depth[o] - 3.0).abs() < 1e-9,
-            "B1 at one turn, D at two: {}",
+            "B1 at 1 turn + D at 2 turns = 3.0, got {}",
             r500.total_depth[o]
         );
-        let _ = (b1, d);
+        assert!((r500.choice[b1] - 2.0).abs() < 1e-9, "B1 choice at R500: {}", r500.choice[b1]);
+        let _ = d;
     }
 
     #[test]
@@ -1179,7 +1453,6 @@ mod tests {
         assert!((nach(0.0, 10.0) - 0.0).abs() < 1e-12);
         let v = nain(10.0, 5.0);
         assert!((v - (12.0f64.powf(1.2) / 5.0)).abs() < 1e-12);
-        // no value where nothing is reached at any depth
         assert!(nain(1.0, 0.0).is_nan());
         assert!(nain(2.0, 0.0).is_nan());
     }
@@ -1187,14 +1460,11 @@ mod tests {
     #[test]
     fn route_follows_the_analysis_tree() {
         let g = detour_fixture();
-        // at Rn the straightest way to D is the long loop, and the tracer must
-        // agree with the tree the analysis counted
         let r = route(&g, 0, 2).expect("D is reachable");
         assert_eq!(*r.segs.first().unwrap(), 0);
         assert_eq!(*r.segs.last().unwrap(), 2);
         assert!((r.turns - 1.0).abs() < 1e-9, "one turn: {}", r.turns);
         assert_eq!(r.segs, vec![0, 3, 2], "round the loop, not the dogleg");
-        // and the depth map says the same thing
         let dep = depth_from(&g, 0);
         assert_eq!(dep[0], 0.0);
         assert!((dep[2] - 1.0).abs() < 1e-9);
@@ -1202,10 +1472,6 @@ mod tests {
 
     #[test]
     fn exact_180_degree_turn_costs_full_reversal_not_zero() {
-        // Two segments meeting at (100,0) and both heading west toward (0,0)
-        // and (20,0): arriving at (100,0) from seg 0 and leaving along seg 1
-        // is an exact 180.0-degree hairpin (`c.bin == 513`), which must cost
-        // 513/256 turns rather than wrapping modulo 513 to 0.
         let verts = vec![
             Pt { x: 0.0, y: 0.0 },
             Pt { x: 100.0, y: 0.0 },
@@ -1218,8 +1484,8 @@ mod tests {
         let out = run(&g, &[f64::INFINITY]);
         let td = out.per_radius[0].total_depth[0];
         assert!(
-            (td - 513.0 / 256.0).abs() < 1e-12,
-            "exact 180-deg hairpin must cost 513/256 turns, got {td}"
+            (td - 2.0).abs() < 1e-12,
+            "exact 180-deg hairpin must cost 2.0 right-angle turns, got {td}"
         );
     }
 

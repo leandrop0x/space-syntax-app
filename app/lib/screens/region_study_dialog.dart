@@ -246,7 +246,7 @@ class _RegionStudyDialogState extends State<RegionStudyDialog> {
                         const SizedBox(height: 4),
                         Text(
                           _splitCurvedRoads
-                              ? 'Current: ON — bends split at 1.5 m (depthmapX style)'
+                              ? 'Current: ON — bends split at 1.5 m'
                               : 'Current: OFF — curved roads stay continuous (default)',
                           style: TextStyle(
                             fontSize: 11,

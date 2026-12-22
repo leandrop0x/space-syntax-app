@@ -77,8 +77,8 @@ String formatExportDateTime(DateTime dt) {
 
 String atlasAttribution(String date, {String? analystName}) {
   final by = (analystName != null && analystName.trim().isNotEmpty)
-      ? '${analystName.trim()} via SpaceSyntaxApp'
-      : 'SpaceSyntaxApp';
+      ? '${analystName.trim()} via StreetGraph'
+      : 'StreetGraph';
   return 'Map data (c) OpenStreetMap contributors, ODbL 1.0. Satellite imagery: '
       'Esri, Maxar, Earthstar Geographics. Generated $date by $by.';
 }
@@ -121,7 +121,7 @@ String atlasMotorwayNote(bool motorwaysOut) => motorwaysOut
 /// Note printed in map footers when a study split curved roads at their bends.
 String atlasCurveSplitNote(bool splitCurvedRoads, {bool isPedestrian = false}) =>
     splitCurvedRoads
-        ? 'Curved roads split at bends (${isPedestrian ? '1.5' : '3'} m tolerance, depthmapX style). '
+        ? 'Curved roads split at bends (${isPedestrian ? '1.5' : '3'} m tolerance). '
         : '';
 
 /// Note printed on every map page when the atlas is framed to a frozen/zoomed view.
@@ -532,8 +532,8 @@ Future<String> _buildSync({
       ? pw.Font.ttf(ByteData.sublistView(fontBoldBytes))
       : ttfBase;
   final doc = pw.Document(
-    title: 'Space Syntax Baseline Analysis - ${studyName ?? place}',
-    producer: 'SpaceSyntaxApp',
+    title: 'StreetGraph Network Analysis - ${studyName ?? place}',
+    producer: 'StreetGraph',
     compress: compress,
     theme: ttfBase != null
         ? pw.ThemeData.withFont(base: ttfBase, bold: ttfBold)
@@ -621,13 +621,13 @@ Future<String> _buildSync({
     build: (ctx) => pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
-        pw.Text('Space Syntax Baseline Analysis',
+        pw.Text('StreetGraph Network Analysis',
             style: pw.TextStyle(fontSize: 28, fontWeight: pw.FontWeight.bold)),
         pw.SizedBox(height: 6),
         pw.Text(subject, style: const pw.TextStyle(fontSize: 15)),
         pw.SizedBox(height: 20),
         pw.Text(
-            'Angular segment analysis (tulip 1024) on OpenStreetMap road-centre lines.\n'
+            'Continuous-angle segment network analysis (Dijkstra + Brandes 2001 betweenness) on OpenStreetMap road-centre lines.\n'
             'NACH - normalised angular choice - through-movement potential.\n'
             'NAIN - normalised angular integration - to-movement potential.\n'
             'CH / TD / NC - raw choice, total depth and node count, before normalisation.\n'
@@ -652,7 +652,7 @@ Future<String> _buildSync({
         _coverRow(
             'Curve rule',
             splitCurvedRoads
-                ? 'Split at bends (${isPedestrian ? '1.5' : '3'} m Ramer-Douglas-Peucker, depthmapX style)'
+                ? 'Split at bends (${isPedestrian ? '1.5' : '3'} m Ramer-Douglas-Peucker)'
                 : 'Continuous polylines between junctions (default)'),
         _coverRow(
             'Network cleanup',
@@ -663,8 +663,8 @@ Future<String> _buildSync({
         pw.SizedBox(height: 14),
         pw.Text(
             'Every cleaning and correction action is recorded in the audit log inside the '
-            'study bundle. Values are computed on-device; validation against depthmapX '
-            'v0.9.1 is tracked in the project methods specification.',
+            'study bundle. Values are computed on-device using StreetGraph\'s independent '
+            'continuous-angle engine (MIT / Apache-2.0).',
             style: const pw.TextStyle(
                 fontSize: 9.5, color: PdfColors.grey700, lineSpacing: 1.6)),
         pw.Spacer(),

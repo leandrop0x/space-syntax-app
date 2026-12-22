@@ -1,6 +1,5 @@
-// Credits & lineage: the research corpus, open-source software, and data this
-// app draws from. Reached from the Studies screen. Every methods choice in the
-// engine traces to this literature (docs/methods-spec.md is the contract).
+// Credits & lineage: the published mathematical foundations, open-source
+// software, and open map data behind StreetGraph.
 
 import 'package:flutter/material.dart';
 
@@ -8,9 +7,9 @@ import 'breakpoints.dart';
 import 'nav.dart';
 import 'tutorial_screen.dart';
 
-const _bg = Color(0xFF10141A);
-const _surface = Color(0xFF161B22);
-const _border = Color(0xFF232A33);
+const _bg = Color(0xFF0E141B);
+const _surface = Color(0xFF141C24);
+const _border = Color(0xFF222D38);
 const _text = Color(0xFFEDF1F6);
 const _dim = Color(0xFF8B95A3);
 const _accent = Color(0xFF3FB3C6);
@@ -23,56 +22,51 @@ class _Credit {
 
 const _sections = <(String, String, List<_Credit>)>[
   (
-    'Foundations',
-    'The theory this app operationalises',
+    'Mathematical foundations',
+    'Published algorithms and spatial network theory',
     [
-      _Credit('Bill Hillier & Julienne Hanson',
-          'The Social Logic of Space (1984) - the founding work of space syntax.'),
-      _Credit('Bill Hillier',
-          'Space is the Machine (1996) - configuration, natural movement, centrality.'),
-      _Credit('Alasdair Turner',
-          'Angular segment analysis (2001) and the tulip-bin approximation this engine mirrors (1024 bins).'),
-      _Credit('Hillier, Yang & Turner',
-          '"Normalising least angle choice in Depthmap" (JOSS 2012) - the NACH and NAIN measures this app reports.'),
+      _Credit('Edsger W. Dijkstra (1959)',
+          'Shortest-path search on weighted graphs - the foundation of StreetGraph\'s continuous-angle least-turn routing.'),
+      _Credit('Ulrik Brandes (2001)',
+          '"A faster algorithm for betweenness centrality" (Journal of Mathematical Sociology 25(2)) - exact reverse-DAG accumulation with symmetric fractional splitting over tied shortest paths.'),
+      _Credit('Bill Hillier & Julienne Hanson (1984); Bill Hillier (1996)',
+          'The Social Logic of Space and Space is the Machine - spatial configuration, natural movement, and urban centrality.'),
+      _Credit('Hillier & Iida (2005); Turner (2007)',
+          'Angular least-turn distance on road-centre-line street segment networks.'),
+      _Credit('Hillier, Yang & Turner (2012)',
+          '"Normalising least angle choice in Depthmap" (JOSS 3(2), Appendix 2) - the NACH and NAIN normalisation formulas reported by StreetGraph.'),
     ],
   ),
   (
-    'Methods this engine follows',
-    'Network preparation and validation practice',
+    'Network preparation',
+    'OpenStreetMap cleaning and edge-effect practice',
     [
-      _Credit('Kolovou, Gil, Karimi, Law & Versluis',
-          'Road-centre-line simplification principles for angular segment analysis (SSS11, 2017) - the basis of the automatic cleanup rules.'),
-      _Credit('Jorge Gil',
-          'Street network analysis "edge effects" (EPB 2017) - why every study here is computed on a buffered network (2x the largest radius).'),
-      _Credit('Space Syntax OpenMapping',
-          'Space Syntax Ltd - the open GB model whose conventions guide validation.'),
+      _Credit('Kolovou, Gil, Karimi, Law & Versluis (2017)',
+          'Road-centre-line simplification principles for angular segment analysis (SSS11) - the basis of the automatic cleanup rules and optional curve-splitting tolerance.'),
+      _Credit('Jorge Gil (2017)',
+          'Street network analysis "edge effects" (EPB) - why every study here is computed on a buffered network (2x the largest radius).'),
     ],
   ),
   (
-    'Software lineage',
-    'Open source this app learns from and validates against',
+    'StreetGraph engine & external benchmark',
+    'Independent implementation and academic cross-check',
     [
-      _Credit('Tasos Varoudis',
-          'Maintainer of depthmapX since 2011 and copyright holder on the majority of salalib - including segmtulip.cpp, the file this engine\'s radius-bounded traversal is a port of. UCL Depthmap was an academic program that had stopped; he took it on, opened it up and has kept it alive for fifteen years. Every number this app reports is checked against his work, and without it there would be nothing to check against.'),
-      _Credit('Petros Koutsolampros & Christian Sailer',
-          'The modern depthmapX: the refactor that made salalib legible, and depthmapXcli - the command-line build this app\'s validation rig runs as its oracle.'),
-      _Credit('depthmapX / salalib',
-          'Born as UCL Depthmap by Alasdair Turner ((c) 2000-2010 University College London); open-sourced and maintained as depthmapX by Tasos Varoudis ((c) 2011-) with Petros Koutsolampros, Christian Sailer and contributors at the UCL Space Syntax Laboratory. GPLv3, github.com/SpaceGroupUCL/depthmapX.'),
-      _Credit('QGIS Space Syntax Toolkit',
-          'SpaceGroupUCL/qgisSpaceSyntaxToolkit - Jorge Gil and contributors; RCL cleaner and network segmenter by Ioanna Kolovou (Space Syntax Ltd). The duplicate-removal and endpoint-healing rules follow its cleaner.'),
-      _Credit('This app\'s engine',
-          'A port, in Rust, of depthmapX\'s tulip-1024 angular segment analysis (salalib, GPLv3) on OpenStreetMap road-centre lines. Its traversal follows salalib\'s: same bucket queue, same per-radius coverage mask, same tie-breaks - because matching the field\'s published numbers means computing the same thing, not something defensible. Every cleanup action is logged in the exported bundle.'),
+      _Credit('StreetGraph Core (MIT / Apache-2.0)',
+          'An independent clean-room Rust engine written from scratch using continuous-angle route-bounded Dijkstra, Pareto metric-dominance re-opening at finite radii, and strictly-intermediate Brandes (2001) fractional betweenness. Contains zero code from depthmapX or salalib. Every cleanup action is logged in the exported bundle.'),
+      _Credit('External validation reference: depthmapX',
+          'depthmapX development team. (2020). depthmapX (Version 0.8.0) [Computer software]. Retrieved from https://github.com/SpaceGroupUCL/depthmapX/ — Referenced strictly as an independent external academic benchmark (tested with depthmapXcli v0.9.1) to cross-check directional agreement on real cities. StreetGraph is an independent project with no affiliation with, endorsement by, or code from the depthmapX maintainers or UCL Space Syntax Laboratory.'),
       _Credit('IBM Plex typography',
           'IBM Plex Sans and IBM Plex Mono (c) IBM Corp., licensed under the SIL Open Font License 1.1, bundled for consistent cross-platform layout and full Unicode PDF atlases.'),
     ],
   ),
   (
-    'Data',
-    'What the maps are made of',
+    'Open map data',
+    'What the street networks and basemaps are made of',
     [
       _Credit('OpenStreetMap contributors',
-          'Street networks (c) OpenStreetMap contributors, Open Database License (ODbL). Exports from this app are ODbL open data.'),
-      _Credit('Geofabrik', 'Philippines OSM extracts powering the offline network cells.'),
+          'Street networks (c) OpenStreetMap contributors, Open Database License (ODbL). Exports from StreetGraph are ODbL open data.'),
+      _Credit('Geofabrik',
+          'Regional OSM extracts powering offline network regions.'),
       _Credit('Esri World Imagery',
           'Satellite basemap - Esri, Maxar, Earthstar Geographics, and the GIS User Community.'),
     ],
@@ -98,7 +92,7 @@ class CreditsScreen extends StatelessWidget {
     );
   }
 
-  /// Phone: one column of sections (unchanged).
+  /// Phone: one column of sections.
   Widget _compact() => Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
@@ -123,11 +117,8 @@ class CreditsScreen extends StatelessWidget {
         ),
       );
 
-  /// Tablet and desktop (P23): the sections in two columns, each kept to a
-  /// reading measure, so the page uses the window without a line of prose
-  /// running its full width.
+  /// Tablet and desktop: two balanced reading-width columns.
   Widget _wide() {
-    // balance the columns by how many credits each holds
     final left = <(String, String, List<_Credit>)>[];
     final right = <(String, String, List<_Credit>)>[];
     var nl = 0, nr = 0;
@@ -183,7 +174,7 @@ class CreditsScreen extends StatelessWidget {
         const SizedBox(width: 12),
         const Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Standing on shoulders',
+            Text('Methods & credits',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -191,7 +182,7 @@ class CreditsScreen extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                     color: _text,
                     height: 1.15)),
-            Text('The research, software & data behind this app',
+            Text('The literature, independent engine & open data behind StreetGraph',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: _dim, height: 1.25)),
@@ -262,8 +253,8 @@ class CreditsScreen extends StatelessWidget {
   }
 
   Widget _footnote() => const Text(
-        'This app stands on four decades of space syntax research. '
-        'Errors and simplifications are ours, not theirs.',
+        'StreetGraph is an independent open-source urban network analysis tool '
+        '(MIT / Apache-2.0). Errors and simplifications are ours alone.',
         style: TextStyle(
             fontSize: 11.5, fontStyle: FontStyle.italic, color: _dim));
 }

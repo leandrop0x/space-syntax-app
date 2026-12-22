@@ -111,7 +111,7 @@ class SheetSpec {
   }
 
   String get pageLabel => [
-        if (appVersion.isNotEmpty) 'SpaceSyntaxApp $appVersion',
+        if (appVersion.isNotEmpty) 'StreetGraph $appVersion',
         if (engineBuild != null) 'engine numbers of build $engineBuild',
       ].join(' - ');
 

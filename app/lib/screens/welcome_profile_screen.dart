@@ -1,5 +1,5 @@
 // Required first-start name entry screen so the app opens personalised as
-// "[Logo] <FirstName>'s SpaceSyntax App". Stored strictly on-device.
+// "[Logo] <FirstName>'s StreetGraph". Stored strictly on-device.
 
 import 'package:flutter/material.dart';
 
@@ -15,7 +15,7 @@ const _teal = Color(0xFF3FB3C6);
 const _err = Color(0xFFE24B3B);
 
 /// Shared brand lockup: **Logo first** on the left, then
-/// `"<FirstName>'s SpaceSyntax App"` right beside it.
+/// `"<FirstName>'s StreetGraph"` right beside it.
 class BrandTitleLockup extends StatelessWidget {
   final UserProfile? profile;
   final double iconSize;
@@ -32,7 +32,7 @@ class BrandTitleLockup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = profile?.possessiveAppTitle ?? 'SpaceSyntax App';
+    final title = profile?.possessiveAppTitle ?? 'StreetGraph';
     final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [

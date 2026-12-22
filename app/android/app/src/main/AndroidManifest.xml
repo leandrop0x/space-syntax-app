@@ -15,7 +15,7 @@
     <uses-permission android:name="android.permission.USE_FINGERPRINT" tools:node="remove" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application
-        android:label="SpaceSyntaxApp"
+        android:label="StreetGraph"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

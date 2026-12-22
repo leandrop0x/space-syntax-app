@@ -1,4 +1,4 @@
-// First-start personalisation ("[Logo] Leandro's SpaceSyntax App") plus
+// First-start personalisation ("[Logo] Leandro's StreetGraph") plus
 // analyst name & exact date/time stamped on PDF Atlases, frame sheets, and
 // REPRODUCE.txt exports.
 import 'dart:convert';
@@ -31,7 +31,7 @@ void main() {
         lastName: 'Poco',
         updated: DateTime.utc(2026, 12, 13, 12, 40),
       );
-      expect(p.possessiveAppTitle, "Leandro's SpaceSyntax App");
+      expect(p.possessiveAppTitle, "Leandro's StreetGraph");
       expect(p.fullName, 'Leandro Poco');
 
       final endsWithS = UserProfile(
@@ -39,14 +39,14 @@ void main() {
         lastName: 'Reyes',
         updated: DateTime.utc(2026, 12, 13),
       );
-      expect(endsWithS.possessiveAppTitle, "Carlos' SpaceSyntax App");
+      expect(endsWithS.possessiveAppTitle, "Carlos' StreetGraph");
 
       expect(UserProfile.load(tmp.path), isNull);
       UserProfile.save(tmp.path, p);
       final back = UserProfile.load(tmp.path)!;
       expect(back.firstName, 'Leandro');
       expect(back.lastName, 'Poco');
-      expect(back.possessiveAppTitle, "Leandro's SpaceSyntax App");
+      expect(back.possessiveAppTitle, "Leandro's StreetGraph");
     });
 
     test('rejects incomplete profile JSON', () {
@@ -72,7 +72,7 @@ void main() {
       );
       expect(find.text('APP_HOME_REACHED'), findsNothing);
       expect(find.byKey(const ValueKey('brand-logo')), findsOneWidget);
-      expect(find.text('SpaceSyntax App'), findsOneWidget);
+      expect(find.text('StreetGraph'), findsOneWidget);
 
       // Logo must sit to the LEFT of the title text
       final logoPos = t.getTopLeft(find.byKey(const ValueKey('brand-logo')));
@@ -88,7 +88,7 @@ void main() {
       // Typing first name updates live preview immediately
       await t.enterText(find.byKey(const ValueKey('profile-first-name')), 'Leandro');
       await t.pump();
-      expect(find.text("Leandro's SpaceSyntax App"), findsOneWidget);
+      expect(find.text("Leandro's StreetGraph"), findsOneWidget);
 
       // Still blocked without last name
       await t.tap(find.byKey(const ValueKey('profile-continue')));
@@ -150,7 +150,7 @@ void main() {
       );
       final ftr = spec.footer(null);
       expect(ftr, contains(stamp));
-      expect(ftr, contains('Leandro Poco via SpaceSyntaxApp'));
+      expect(ftr, contains('Leandro Poco via StreetGraph'));
     });
 
     test('PDF Atlas cover stamps Analyst name and Exported date/time', () async {

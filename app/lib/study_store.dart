@@ -55,10 +55,10 @@ const motorwayStudyNote = 'Motorways, expressways and tollways left out '
 /// (continuous polylines between junctions, matching build 46); when on,
 /// simplifies sub-tolerance jitter (3 m vehicular, 1.5 m walkable) and splits
 /// curved roads at remaining bends into straight segments (depthmapX style).
-const splitCurvedRoadsWords = 'Split curved roads at their bends (depthmapX style)';
+const splitCurvedRoadsWords = 'Split curved roads at their bends';
 const splitCurvedRoadsSubtext =
-    'Curves become several straight segments, as depthmapX counts them. '
-    'Results differ from studies made without it.';
+    'Curves become straight segments (3 m vehicular, 1.5 m walkable) so '
+    'turning depth accumulates along bends. Results differ from studies made without it.';
 
 double simplifyToleranceFor(String graphVariant,
         {required bool splitCurvedRoads}) =>

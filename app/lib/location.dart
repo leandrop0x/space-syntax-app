@@ -15,13 +15,13 @@ String locationSettingsPath({
   bool isWindows = false,
   bool isLinux = false,
 }) {
-  if (isAndroid) return 'Settings > Apps > SpaceSyntaxApp > Permissions > Location.';
+  if (isAndroid) return 'Settings > Apps > StreetGraph > Permissions > Location.';
   if (isMacOS) {
-    return 'System Settings > Privacy & Security > Location Services > SpaceSyntaxApp.';
+    return 'System Settings > Privacy & Security > Location Services > StreetGraph.';
   }
   if (isWindows) return 'Settings > Privacy & security > Location.';
   if (isLinux) return 'System Settings > Privacy > Location Services.';
-  return 'Settings > SpaceSyntaxApp > Location.';
+  return 'Settings > StreetGraph > Location.';
 }
 
 /// Where this device is right now. Throws with a message fit for a snackbar

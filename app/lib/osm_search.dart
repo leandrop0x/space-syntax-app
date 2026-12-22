@@ -22,7 +22,7 @@ import 'package:flutter/foundation.dart';
 
 /// How the app introduces itself to both services, as Nominatim requires.
 const osmUserAgent =
-    'SpaceSyntaxApp/1.1 (open-source space syntax research tool; '
+    'StreetGraph/1.2 (open-source street network research tool; '
     'https://github.com/leandrop0x/ss-extracts)';
 
 /// One place found by OpenStreetMap search.

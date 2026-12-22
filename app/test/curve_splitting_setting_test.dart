@@ -224,12 +224,12 @@ void main() {
     test('study setup wording matches the specification', () {
       expect(
         splitCurvedRoadsWords,
-        'Split curved roads at their bends (depthmapX style)',
+        'Split curved roads at their bends',
       );
       expect(
         splitCurvedRoadsSubtext,
-        'Curves become several straight segments, as depthmapX counts them. '
-        'Results differ from studies made without it.',
+        'Curves become straight segments (3 m vehicular, 1.5 m walkable) so '
+        'turning depth accumulates along bends. Results differ from studies made without it.',
       );
     });
   });
@@ -417,11 +417,11 @@ void main() {
       expect(atlasCurveSplitNote(false), isEmpty);
       expect(
         atlasCurveSplitNote(true),
-        contains('3 m tolerance, depthmapX style'),
+        contains('3 m tolerance'),
       );
       expect(
         atlasCurveSplitNote(true, isPedestrian: true),
-        contains('1.5 m tolerance, depthmapX style'),
+        contains('1.5 m tolerance'),
       );
     });
   });
@@ -469,7 +469,7 @@ void main() {
       expect(sw().value, isTrue);
       expect(
         find.text(
-          'Current: ON — bends split into straight segments (3 m, depthmapX style)',
+          'Current: ON — bends split into straight segments (3 m)',
         ),
         findsOneWidget,
       );
@@ -594,7 +594,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Curved roads'), findsOneWidget);
       expect(
-        find.text('Split at bends (3 m, depthmapX style)'),
+        find.text('Split at bends (3 m)'),
         findsOneWidget,
       );
 

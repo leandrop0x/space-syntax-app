@@ -360,7 +360,7 @@ void main() {
             final rawResp = utf8.decode(await sock.expand((c) => c).toList());
             sock.destroy();
             expect(rawResp, contains('200 OK'));
-            expect(rawResp, contains('SpaceSyntaxApp connected'));
+            expect(rawResp, contains('StreetGraph connected'));
           });
           return true;
         },

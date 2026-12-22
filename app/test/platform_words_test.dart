@@ -24,7 +24,7 @@ void main() {
   test('the location path is the device\'s own', () {
     String p(bool android, bool mac) =>
         locationSettingsPath(isAndroid: android, isMacOS: mac);
-    expect(p(false, false), 'Settings > SpaceSyntaxApp > Location.',
+    expect(p(false, false), 'Settings > StreetGraph > Location.',
         reason: 'the iPhone words are unchanged');
     expect(p(true, false), contains('Permissions'));
     expect(p(true, false), isNot(equals(p(false, false))));

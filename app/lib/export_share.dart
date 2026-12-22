@@ -33,7 +33,7 @@ String exportLocationWords({
   if (isMacOS || isDesktop) {
     return 'Bundle exported to $docsPath/export_latest on every run.';
   }
-  return 'Bundle exported to Files > SpaceSyntaxApp > export_latest on every run.';
+  return 'Bundle exported to Files > StreetGraph > export_latest on every run.';
 }
 
 /// What is in the bundle and how to run it again. Written for someone who has
@@ -129,7 +129,7 @@ String _reproduceNote(bool hasEdits,
   final curveNote = splitCurvedRoads
       ? 'CURVE SPLITTING\n'
           '\n'
-          '  This study was run with "Split curved roads at their bends (depthmapX style)":\n'
+          '  This study was run with "Split curved roads at their bends":\n'
           '  sub-tolerance GPS jitter (${isPedestrian ? '1.5' : '3'} m) was simplified and remaining bends\n'
           '  were split into straight segments. The reproduce command below carries\n'
           ' $simplifyFlag; without it the engine keeps continuous polylines\n'
@@ -143,8 +143,8 @@ String _reproduceNote(bool hasEdits,
   }
   exportMeta.writeln(
       'Exported: ${formatExportDateTime(expTime)} (${expTime.toUtc().toIso8601String()})');
-  return 'SpaceSyntaxApp study bundle\n'
-      '===========================\n'
+  return 'StreetGraph study bundle\n'
+      '========================\n'
       '$exportMeta'
       '\n'
       'WHAT IS HERE\n'
@@ -169,9 +169,9 @@ String _reproduceNote(bool hasEdits,
       '$nainNote'
       'HOW TO REPRODUCE IT\n'
       '\n'
-      '  The analysis is an independent implementation of angular segment\n'
-      '  analysis (tulip-1024), held to exact agreement with depthmapX on node\n'
-      '  count, total depth and choice at every radius tested.\n'
+      '  The analysis uses StreetGraph\'s independent continuous-angle segment\n'
+      '  engine (Dijkstra with Pareto metric-radius bounds and Brandes 2001\n'
+      '  symmetric fractional betweenness; MIT / Apache-2.0).\n'
       '  Source: github.com/leandrop0x/space-syntax-app\n'
       '\n'
       '    ss-cli run --extract <extract.json> \\\n'
@@ -344,7 +344,7 @@ Future<void> shareExportBundle(String docs, String label,
         deliver}) async {
   final dir = studyDir.isEmpty ? '$docs/studies/$label' : studyDir;
   final zipPath = await Isolate.run(() => _zipBundle(docs, label, dir));
-  final subject = 'SpaceSyntaxApp study ${title ?? label}';
+  final subject = 'StreetGraph study ${title ?? label}';
   if (deliver != null) {
     await deliver(zipPath, 'study_$label.zip', subject, 'application/zip');
     return;

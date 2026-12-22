@@ -1083,7 +1083,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
             subtitle: Text(
               e.splitCurvedRoads
                   ? 'Keep curved roads continuous between junctions (default)'
-                  : 'Split curved roads at bends (${e.isPedestrian ? "1.5" : "3"} m, depthmapX style)',
+                  : 'Split curved roads at bends (${e.isPedestrian ? "1.5" : "3"} m)',
               style: const TextStyle(color: _dim, fontSize: 12),
             ),
             onTap: () => Navigator.pop(ctx, 'toggle_curves'),
@@ -1385,7 +1385,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
           content: const Text(
               'It was computed before the radius fix (build 25). Its numbers '
               'at every finite radius were measured the old way and no longer '
-              'match depthmapX; Rn is unaffected. Re-running takes the same '
+              'match the current engine; Rn is unaffected. Re-running takes the same '
               'time as the original run and replaces the results in place.',
               style: TextStyle(color: _dim, fontSize: 13.5, height: 1.45)),
           actions: [
@@ -1921,7 +1921,7 @@ class _StudiesScreenState extends State<StudiesScreen> with WidgetsBindingObserv
     final studies = _studies();
     final profile = UserProfile.load(_docs);
     return WindowTitle(
-      title: profile?.possessiveAppTitle ?? 'SpaceSyntax App',
+      title: profile?.possessiveAppTitle ?? 'StreetGraph',
       child: Scaffold(
         backgroundColor: _bg,
         body: SafeArea(

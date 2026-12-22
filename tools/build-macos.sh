@@ -3,7 +3,7 @@
 #
 #   tools/build-macos.sh
 #
-# Output: app/build/macos/Build/Products/Release/SpaceSyntaxApp.app
+# Output: app/build/macos/Build/Products/Release/StreetGraph.app
 #
 # The engine ships as a dylib in Contents/Frameworks (engine.dart looks there
 # first). Re-signing preserves the entitlements Xcode baked in — the sandbox
@@ -75,7 +75,7 @@ if [ -n "$DRIVE_DESKTOP_CLIENT_SECRET" ]; then
   OAUTH_DEFINES+=("--dart-define=DRIVE_DESKTOP_CLIENT_SECRET=$DRIVE_DESKTOP_CLIENT_SECRET")
 fi
 cd app && ~/dev/flutter/bin/flutter build macos --release "${OAUTH_DEFINES[@]}"
-APP=build/macos/Build/Products/Release/SpaceSyntaxApp.app
+APP=build/macos/Build/Products/Release/StreetGraph.app
 
 echo "== embed engine + provisioning, sign with Developer ID"
 # Developer ID signing (level-1 iCloud sync, 2026-08-28): the kvstore
@@ -185,6 +185,6 @@ echo "   embedded engine archs: $EMBEDDED_ARCHS"
 echo "$EMBEDDED_ARCHS" | grep -q arm64 && echo "$EMBEDDED_ARCHS" | grep -q x86_64 \
   || { echo "GATE FAILED: the embedded dylib is not universal ($EMBEDDED_ARCHS)"; exit 1; }
 V=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")
-echo "   SpaceSyntaxApp.app build $V ready, universal (arm64 + x86_64): app/$APP"
+echo "   StreetGraph.app build $V ready, universal (arm64 + x86_64): app/$APP"
 echo "   (a signature passing this gate has not been proven to LAUNCH — that"
 echo "    needs an actual install + open + log show check; see HANDOFF §0a)"

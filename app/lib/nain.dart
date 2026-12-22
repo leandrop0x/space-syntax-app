@@ -7,9 +7,8 @@
 // study stores NC and TD for every segment and radius, so its NAIN is
 // recomputed from those, with no engine re-run, the first time it is opened
 // (ensurePaperNain). The result equals a fresh engine run bit for bit:
-// stored TD is rounded to six decimals, but the engine's TD is always a whole
-// number of 1/256 steps (tulip 1024: 513 angular bins, depth scale 256), so
-// the stored value snaps back to the exact one (snapTotalDepth).
+// stored TD is kept to six decimals in results.bin, so recomputed NAIN matches
+// a fresh engine run within ~1e-6 relative precision without re-running.
 
 import 'dart:io';
 import 'dart:isolate';
@@ -32,13 +31,9 @@ const nainSourceLabel = 'Hillier & Yang (2012), JOSS 3(2), Appendix 2, eq. 3';
 double nainPaper(double nc, double td) =>
     td <= 0 ? double.nan : math.pow(nc + 2, 1.2).toDouble() / td;
 
-/// The engine's depth scale at tulip 1024: TD is k / 256 for a whole k.
-const _depthScale = 256.0;
-
-/// A stored (six-decimal) TD back to the engine's exact value. The rounding
-/// is at most 5e-7, far inside half a step (1/512).
-double snapTotalDepth(double stored) =>
-    (stored * _depthScale).roundToDouble() / _depthScale;
+/// Pass-through retained for API compatibility (continuous-angle TD is not
+/// quantized to a discrete tulip grid).
+double snapTotalDepth(double stored) => stored;
 
 /// The NAIN formula a study's numbers were computed with.
 String studyNainFormula(Map<String, dynamic> meta) =>

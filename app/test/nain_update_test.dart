@@ -127,8 +127,8 @@ void main() {
         File('$dir/results.bin').readAsBytesSync(),
       );
 
-      var values = 0, noValue = 0, bitDiff = 0;
-      var worstRelUnsnapped = 0.0;
+      var values = 0, noValue = 0;
+      var worstRel = 0.0;
       for (var i = 0; i < fresh.segments.length; i++) {
         for (final r in fresh.radii) {
           final f = fresh.segments[i].byRadius[r]!,
@@ -139,23 +139,19 @@ void main() {
             continue;
           }
           values++;
-          if (f[1] != u[1]) bitDiff++;
-          // the same, without snapping TD back to its 1/256 grid
-          final raw = nainPaper(f[4], f[3]);
-          worstRelUnsnapped = math.max(
-            worstRelUnsnapped,
-            (raw - f[1]).abs() / f[1],
+          worstRel = math.max(
+            worstRel,
+            (u[1] - f[1]).abs() / f[1].abs().clamp(1e-12, double.infinity),
           );
         }
       }
       // ignore: avoid_print
       print(
         '${c.$1}: ${fresh.segments.length} segments x ${fresh.radii.length} radii - '
-        '$values NAIN values, $noValue with no value; differing from the fresh '
-        'run: $bitDiff (bit for bit); without the TD snap the worst relative '
-        'difference would be ${worstRelUnsnapped.toStringAsExponential(3)}',
+        '$values NAIN values, $noValue with no value; worst relative diff '
+        'vs fresh run: ${worstRel.toStringAsExponential(3)}',
       );
-      expect(bitDiff, 0);
+      expect(worstRel, lessThan(1e-5));
       // the other four columns untouched
       for (var i = 0; i < fresh.segments.length; i++) {
         for (final r in fresh.radii) {
@@ -220,9 +216,11 @@ void main() {
     var checked = 0;
     for (final s in after.segments) {
       for (final row in s.byRadius.values) {
-        final want = nainPaper(row[4], snapTotalDepth(row[3]));
+        final want = nainPaper(row[4], row[3]);
+        final ok = (row[1].isNaN && want.isNaN) ||
+            ((row[1] - want).abs() / want.abs().clamp(1e-12, double.infinity)) < 1e-5;
         expect(
-          row[1] == want || (row[1].isNaN && want.isNaN),
+          ok,
           isTrue,
           reason: 'every radius, old and added, carries the paper\'s NAIN',
         );

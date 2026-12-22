@@ -215,7 +215,7 @@ class DesktopTokenStore implements OAuthTokenStore {
       try {
         final p = await Process.start('secret-tool', const [
           'store',
-          '--label=SpaceSyntaxApp Google Drive Sync',
+          '--label=StreetGraph Google Drive Sync',
           'service',
           _service,
           'account',
@@ -509,12 +509,12 @@ class DriveOAuthClient {
           ..headers.contentType = ContentType.html
           ..write(ok
               ? '<html><body style="font-family:sans-serif;background:#10141A;color:#EDF1F6;padding:40px">'
-                  '<h2>SpaceSyntaxApp connected to Google Drive</h2>'
-                  '<p>You can close this tab and return to SpaceSyntaxApp.</p>'
+                  '<h2>StreetGraph connected to Google Drive</h2>'
+                  '<p>You can close this tab and return to StreetGraph.</p>'
                   '</body></html>'
-              : '<html><body style="font-family:sans-serif;background:#10141A;color:#EDF1F6;padding:40px">'
+              : '<html><body style="font-family:sans-serif;background:#0E141B;color:#EDF1F6;padding:40px">'
                   '<h2>Sign-in not completed</h2>'
-                  '<p>You can close this tab and try again in SpaceSyntaxApp.</p>'
+                  '<p>You can close this tab and try again in StreetGraph.</p>'
                   '</body></html>');
         await req.response.close();
         if (!completer.isCompleted) {

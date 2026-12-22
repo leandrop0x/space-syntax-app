@@ -472,7 +472,7 @@ void main() {
         t,
         TutorialFlow(
           locate: () async => throw Exception(
-            'Location not allowed. Settings > SpaceSyntaxApp > Location.',
+            'Location not allowed. Settings > StreetGraph > Location.',
           ),
         ),
       );

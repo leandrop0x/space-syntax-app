@@ -1249,7 +1249,7 @@ class _ResultsScreenState extends State<ResultsScreen>
                   subtitle: Text(
                     _splitCurvedRoads
                         ? 'Keep curved roads continuous between junctions (default)'
-                        : 'Split curved roads at bends (${res.isPedestrian ? "1.5" : "3"} m, depthmapX style)',
+                        : 'Split curved roads at bends (${res.isPedestrian ? "1.5" : "3"} m)',
                     style: const TextStyle(color: _dim, fontSize: 12),
                   ),
                   onTap: () => Navigator.pop(ctx, 'toggle_curves'),
@@ -3241,7 +3241,7 @@ class _ResultsScreenState extends State<ResultsScreen>
               built
                   ? (Platform.isIOS
                         ? 'Could not open the share sheet, but the atlas was built: '
-                              'Files > On My iPhone/iPad > SpaceSyntaxApp > '
+                              'Files > On My iPhone/iPad > StreetGraph > '
                               'atlas_$studyId$fileSuffix.pdf'
                         : 'Could not save, but the atlas was built at '
                               '$docsPath/atlas_$studyId$fileSuffix.pdf')
@@ -3745,7 +3745,7 @@ class _ResultsScreenState extends State<ResultsScreen>
               (
                 'Curved roads',
                 _splitCurvedRoads
-                    ? 'Split at bends (${res.isPedestrian ? "1.5" : "3"} m, depthmapX style)'
+                    ? 'Split at bends (${res.isPedestrian ? "1.5" : "3"} m)'
                     : 'Continuous polylines (default)',
               ),
               ('T-junctions repaired', n('junctions_induced')),
@@ -4090,7 +4090,7 @@ class _ResultsScreenState extends State<ResultsScreen>
             key: const ValueKey('results-legend-curves-note'),
             padding: const EdgeInsets.only(top: 3),
             child: Text(
-              'Curved roads split at bends (${res.isPedestrian ? '1.5' : '3'} m, depthmapX style)',
+              'Curved roads split at bends (${res.isPedestrian ? '1.5' : '3'} m)',
               style: const TextStyle(fontSize: 8.5, color: _dim, height: 1.3),
             ),
           ),

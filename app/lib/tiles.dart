@@ -141,7 +141,7 @@ Future<int> ensureTilesForArea({
       await Future.wait(chunk.map((c) async {
         try {
           final req = await client.getUrl(Uri.parse(source.url(zoom, c[0], c[1])));
-          req.headers.set('User-Agent', 'SpaceSyntaxApp/1.0 (research tool)');
+          req.headers.set('User-Agent', 'StreetGraph/1.2 (research tool)');
           final resp = await req.close();
           if (resp.statusCode != 200) {
             await resp.drain<void>();

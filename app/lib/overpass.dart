@@ -69,7 +69,7 @@ Future<String> fetchExtract({
           final req = await client.postUrl(Uri.parse(ep));
           req.headers.contentType =
               ContentType('application', 'x-www-form-urlencoded');
-          req.headers.set('User-Agent', 'SpaceSyntaxApp/1.0 (research tool)');
+          req.headers.set('User-Agent', 'StreetGraph/1.2 (research tool)');
           req.write('data=${Uri.encodeQueryComponent(query)}');
           final resp = await req.close().timeout(const Duration(seconds: 120));
           if (resp.statusCode != 200) {
@@ -175,7 +175,7 @@ Future<RawTile?> fetchTileRaw(double s, double w, double n, double e) async {
         final req = await client.postUrl(Uri.parse(ep));
         req.headers.contentType =
             ContentType('application', 'x-www-form-urlencoded');
-        req.headers.set('User-Agent', 'SpaceSyntaxApp/1.0 (research tool)');
+        req.headers.set('User-Agent', 'StreetGraph/1.2 (research tool)');
         req.write('data=${Uri.encodeQueryComponent(query)}');
         final resp = await req.close().timeout(const Duration(seconds: 120));
         if (resp.statusCode != 200) {
@@ -251,7 +251,7 @@ Future<RawSquares?> fetchSquaresRaw(double s, double w, double n, double e) asyn
         final req = await client.postUrl(Uri.parse(ep));
         req.headers.contentType =
             ContentType('application', 'x-www-form-urlencoded');
-        req.headers.set('User-Agent', 'SpaceSyntaxApp/1.0 (research tool)');
+        req.headers.set('User-Agent', 'StreetGraph/1.2 (research tool)');
         req.write('data=${Uri.encodeQueryComponent(query)}');
         final resp = await req.close().timeout(const Duration(seconds: 120));
         if (resp.statusCode != 200) {

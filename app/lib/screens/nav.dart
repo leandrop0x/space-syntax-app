@@ -102,7 +102,7 @@ List<PlatformMenuItem> _macMenus() {
   PlatformMenuItemGroup group(List<PlatformMenuItem> items) =>
       PlatformMenuItemGroup(members: items);
   return [
-    PlatformMenu(label: 'SpaceSyntaxApp', menus: [
+    PlatformMenu(label: 'StreetGraph', menus: [
       group(provided([PlatformProvidedMenuItemType.about])),
       group(provided([PlatformProvidedMenuItemType.servicesSubmenu])),
       group(provided([

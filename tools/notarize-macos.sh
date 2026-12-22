@@ -14,7 +14,7 @@
 # need the ticket — stapling only the app leaves the disk image itself
 # flagged until it is opened once online.
 #
-# Output: app/build/macos/SpaceSyntaxApp-<build>.dmg
+# Output: app/build/macos/StreetGraph-<build>.dmg
 #
 # Requires (same ASC API key already used by tools/upload-ios.sh):
 #   ~/.appstoreconnect/private_keys/AuthKey_<KEYID>.p8
@@ -30,7 +30,7 @@ IDENTITY="Developer ID Application: LEANDRO NICHOLAS POCO (34HB2Y7F9A)"
 echo "=== 1/6  build + sign (tools/build-macos.sh) ==="
 ./tools/build-macos.sh
 
-APP="$ROOT/app/build/macos/Build/Products/Release/SpaceSyntaxApp.app"
+APP="$ROOT/app/build/macos/Build/Products/Release/StreetGraph.app"
 V=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")
 echo "   notarizing build $V"
 
@@ -41,8 +41,8 @@ KEYFILE=$(ls "$HOME"/.appstoreconnect/private_keys/AuthKey_"$KEY".p8)
 echo
 echo "=== 2/6  notarize the app ==="
 ZIPDIR=$(mktemp -d)
-ditto -c -k --keepParent "$APP" "$ZIPDIR/SpaceSyntaxApp.zip"
-xcrun notarytool submit "$ZIPDIR/SpaceSyntaxApp.zip" \
+ditto -c -k --keepParent "$APP" "$ZIPDIR/StreetGraph.zip"
+xcrun notarytool submit "$ZIPDIR/StreetGraph.zip" \
   --key "$KEYFILE" --key-id "$KEY" --issuer "$ISSUER" --wait
 rm -rf "$ZIPDIR"
 
@@ -54,7 +54,7 @@ spctl -a -vv "$APP"
 
 echo
 echo "=== 4/6  build the DMG ==="
-DMG="$ROOT/app/build/macos/SpaceSyntaxApp-$V.dmg"
+DMG="$ROOT/app/build/macos/StreetGraph-$V.dmg"
 # Refuse to overwrite — a DMG at this path may already be the one a reviewer
 # validated, or the one actually published. Silently replacing it destroyed
 # exactly that once (2026-09-18: the Architect-Auditor seat could no longer
@@ -65,10 +65,10 @@ DMG="$ROOT/app/build/macos/SpaceSyntaxApp-$V.dmg"
 # build number instead.
 [ -f "$DMG" ] && { echo "GATE FAILED: $DMG already exists — refusing to overwrite it"; exit 1; }
 DMGROOT=$(mktemp -d)
-mkdir -p "$DMGROOT/SpaceSyntaxApp"
-ditto "$APP" "$DMGROOT/SpaceSyntaxApp/SpaceSyntaxApp.app"
-ln -s /Applications "$DMGROOT/SpaceSyntaxApp/Applications"
-hdiutil create -volname "SpaceSyntaxApp" -srcfolder "$DMGROOT/SpaceSyntaxApp" -ov -format UDZO "$DMG"
+mkdir -p "$DMGROOT/StreetGraph"
+ditto "$APP" "$DMGROOT/StreetGraph/StreetGraph.app"
+ln -s /Applications "$DMGROOT/StreetGraph/Applications"
+hdiutil create -volname "StreetGraph" -srcfolder "$DMGROOT/StreetGraph" -ov -format UDZO "$DMG"
 rm -rf "$DMGROOT"
 codesign --force --sign "$IDENTITY" "$DMG"
 

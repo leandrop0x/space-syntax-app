@@ -804,8 +804,10 @@ impl Fp {
 /// analysing the same network, whatever map, gates or corrections made it.
 fn graph_fingerprint(g: &SegGraph) -> u64 {
     let mut h = Fp::new();
+    // Engine generation tag: distinguishes continuous-angle Brandes engine (v2)
+    // from earlier checkpoint files so stale checkpoints are never silently mixed.
+    h.eat(0x5347_0002);
     h.eat(g.segs.len() as u64);
-    h.eat(g.angular_bins as u64);
     for s in &g.segs {
         h.eat(s.len.to_bits());
         h.eat(s.poly.len() as u64);
@@ -820,7 +822,6 @@ fn graph_fingerprint(g: &SegGraph) -> u64 {
             for c in list {
                 h.eat(c.seg as u64);
                 h.eat(c.end as u64);
-                h.eat(c.bin as u64);
                 h.eat(c.ang.to_bits());
             }
         }

@@ -408,7 +408,7 @@ fn main() {
                         &res.segs,
                         &vals,
                         &res.in_study,
-                        &format!("NACH R{} - {} - tulip {}", render_radius, variant_str, cfg.params.tulip_bins),
+                        &format!("NACH R{} - {} - continuous", render_radius, variant_str),
                     )
                     .unwrap();
                 }

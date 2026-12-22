@@ -1,7 +1,7 @@
-//! ss-core — on-device space syntax engine.
-//! Pipeline (spec §3): S1 scope -> S2 acquire -> S3 topology -> S4 clean ->
+//! ss-core — StreetGraph on-device street network analysis engine.
+//! Pipeline: S1 scope -> S2 acquire -> S3 topology -> S4 clean ->
 //! S5 segment -> S6 analyse -> S7 normalise -> S8 output.
-//! The methods contract is docs/methods-spec.md; depthmapXcli is the oracle.
+//! Continuous-angle Dijkstra + Pareto metric radii + Brandes (2001) betweenness.
 
 pub mod analyze;
 pub mod clean;
@@ -523,8 +523,9 @@ mod tests {
         let rn = res.analysis.per_radius.last().unwrap();
         for i in 0..4 {
             assert_eq!(rn.node_count[i], 4.0);
-            // TD = 0 (straight) + 1 (left) + 1 (right) = 2.0 for every arm
-            assert!((rn.total_depth[i] - 2.0).abs() < 1e-9, "td={}", rn.total_depth[i]);
+            // TD = 0 (straight) + 1 (left) + 1 (right) ~= 2.0 for every arm
+            // (continuous UTM projection convergence introduces ~1e-6 rad tilt).
+            assert!((rn.total_depth[i] - 2.0).abs() < 1e-5, "td={}", rn.total_depth[i]);
         }
     }
 

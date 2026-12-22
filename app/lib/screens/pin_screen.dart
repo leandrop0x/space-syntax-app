@@ -1120,7 +1120,7 @@ class _PinScreenState extends State<PinScreen> {
                   const SizedBox(height: 5),
                   Text(
                     splitCurvedRoads
-                        ? 'Current: ON — bends split into straight segments (${isPedestrian ? "1.5" : "3"} m, depthmapX style)'
+                        ? 'Current: ON — bends split into straight segments (${isPedestrian ? "1.5" : "3"} m)'
                         : 'Current: OFF — curved roads stay continuous polylines between junctions (default)',
                     style: TextStyle(
                       fontSize: 11.5,
