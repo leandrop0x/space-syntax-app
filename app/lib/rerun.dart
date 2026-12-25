@@ -61,6 +61,15 @@ class RunAsVariant extends RerunRequest {
   const RunAsVariant(this.graphVariant);
 }
 
+/// v1.3a: Create a linked "Test Alternate" sibling study carrying additional
+/// edits (sketched streets, cleared site parcels, imported drawings, gates)
+/// against this baseline, reusing the cached OSM extract with zero re-fetch.
+class CreateAlternate extends RerunRequest {
+  final String label;
+  final List<NetEdit> extraEdits;
+  const CreateAlternate(this.label, this.extraEdits);
+}
+
 Map<String, dynamic> _readMeta(String dir) =>
     jsonDecode(File('$dir/meta.json').readAsStringSync()) as Map<String, dynamic>;
 
@@ -129,6 +138,8 @@ StudyParams _paramsFromMeta(
   double? studyM,
   bool? customStudyM,
   bool? splitCurvedRoads,
+  String? alternateId,
+  String? baselineStudyId,
 }) =>
     StudyParams(
       lat: (meta['lat'] as num).toDouble(),
@@ -149,6 +160,15 @@ StudyParams _paramsFromMeta(
       studyBox: studyBoxFromJson(meta['study_box']),
       regionName: meta['region_name'] as String?,
       includeRn: includeRn,
+      weightMode: (meta['weight_mode'] as String?) ?? 'none',
+      anchorPins: [
+        for (final p in (meta['anchor_pins'] as List? ?? const []))
+          if (p is Map) Map<String, dynamic>.from(p),
+      ],
+      slopeEnabled: meta['slope_enabled'] == true,
+      slopeStrength: (meta['slope_strength'] as num?)?.toDouble() ?? 1.0,
+      alternateId: alternateId,
+      baselineStudyId: baselineStudyId ?? (meta['baseline_study_id'] as String?),
     );
 
 /// P26: the radii a walkable run of this study may use, or a refusal that
@@ -211,7 +231,141 @@ Future<StudyResults> handleRerun(
       return removeRadiiFromStudy(studyDir, r);
     case RunAsVariant(graphVariant: final v):
       return runAsVariant(studyDir, docs, v, onProgress: onProgress);
+    case CreateAlternate(label: final label, extraEdits: final extra):
+      return createAlternateStudy(
+        studyDir,
+        docs,
+        label: label,
+        extraEdits: extra,
+        onProgress: onProgress,
+      ).then((r) => r.results);
   }
+}
+
+/// v1.3a: Create and run a linked Test Alternate sibling study (`<base>_alt_<ts>`)
+/// with [extraEdits] appended to the baseline's edits, reusing the cached OSM map.
+Future<({StudyResults results, String studyId, String studyDir})>
+    createAlternateStudy(
+  String baseStudyDir,
+  String docs, {
+  required String label,
+  required List<NetEdit> extraEdits,
+  void Function(int done, int total)? onProgress,
+}) async {
+  final meta = _readMeta(baseStudyDir);
+  final baseId = _studyIdFromDir(baseStudyDir);
+  final lat = (meta['lat'] as num).toDouble();
+  final lon = (meta['lon'] as num).toDouble();
+  final graphVariant = (meta['graph_variant'] as String?) ?? 'vehicular';
+  final walkable = graphVariant == 'pedestrian';
+  final radii = _radiiFromMeta(meta);
+  final gates = _gatesFromMeta(meta);
+  final box = studyBoxFromJson(meta['study_box']);
+  final studyM = _studyMFromMeta(meta);
+  final includeRn = (meta['include_rn'] as bool?) ?? !walkable;
+  final (per, threads) = await _planFor(
+    radii,
+    docs: docs,
+    box: box,
+    pedestrian: walkable,
+    includeRn: includeRn,
+    studyM: studyM,
+  );
+
+  final stamp = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  final altId = '${baseId}_alt_$stamp';
+  final baseName = ((meta['name'] as String?) ?? baseId).trim();
+  final cleanLabel = label.trim().isEmpty ? 'Alternate' : label.trim();
+  final altName = '$baseName — $cleanLabel';
+
+  final p = _paramsFromMeta(
+    meta,
+    docs,
+    radii: radii,
+    graphVariant: graphVariant,
+    per: per,
+    threads: threads,
+    includeRn: includeRn,
+    studyM: studyM,
+    alternateId: altId,
+    baselineStudyId: baseId,
+  );
+
+  final combinedEdits = [...loadEdits(docs, baseId), ...extraEdits];
+  saveEdits(docs, altId, combinedEdits);
+
+  final extractPath = await acquireStudyExtract(p);
+  final out = await runFullPipeline(
+    p,
+    extractPath,
+    gates,
+    edits: combinedEdits,
+    onProgress: onProgress,
+  );
+  final header = jsonDecode(out) as Map<String, dynamic>;
+  saveStudy(
+    p,
+    gates,
+    null,
+    epsg: (header['epsg'] as num?)?.toInt() ?? (meta['epsg'] as num?)?.toInt(),
+    name: altName,
+    graphFp: header['graph_fp'] as String?,
+    originsFp: header['origins_fp'] as String?,
+  );
+  updateStudyMeta(p.studyDir, {
+    'baseline_study_id': baseId,
+    'alternate_label': cleanLabel,
+  });
+  final mine = localStudy(docs, altId);
+  if (mine != null) unawaited(CloudSync.push(mine));
+  unawaited(_rebuildSidecars(p.studyDir));
+  final res = await _rerunResults(p.studyDir, lat, lon, graphVariant);
+  return (results: res, studyId: altId, studyDir: p.studyDir);
+}
+
+/// Find studies on disk that can be Δ-compared against [currentStudyId]
+/// (its parent baseline, any alternates branched from it, or same-pin studies).
+List<({String id, String name, String dir, bool isBaseline})>
+    listComparableStudies(String docs, String currentStudyId) {
+  final root = Directory('$docs/studies');
+  if (!root.existsSync()) return const [];
+  final curMeta = readStudyMeta('$docs/studies/$currentStudyId');
+  final curBase = curMeta?['baseline_study_id'] as String?;
+  final curLat = (curMeta?['lat'] as num?)?.toDouble();
+  final curLon = (curMeta?['lon'] as num?)?.toDouble();
+
+  final out = <({String id, String name, String dir, bool isBaseline})>[];
+  for (final ent in root.listSync()) {
+    if (ent is! Directory) continue;
+    final id = _studyIdFromDir(ent.path);
+    if (id == currentStudyId) continue;
+    if (!File('${ent.path}/engine_out.json').existsSync() &&
+        !File('${ent.path}/results.bin').existsSync()) {
+      continue;
+    }
+    final m = readStudyMeta(ent.path);
+    if (m == null) continue;
+    final isParentBase = curBase != null && id == curBase;
+    final isChildAlt = m['baseline_study_id'] == currentStudyId;
+    final samePin = curLat != null &&
+        curLon != null &&
+        ((m['lat'] as num?)?.toDouble() ?? 999) - curLat != 999 &&
+        (((m['lat'] as num?)?.toDouble() ?? 999) - curLat).abs() < 0.005 &&
+        (((m['lon'] as num?)?.toDouble() ?? 999) - curLon).abs() < 0.005;
+    if (isParentBase || isChildAlt || samePin) {
+      out.add((
+        id: id,
+        name: ((m['name'] as String?) ?? id).trim(),
+        dir: ent.path,
+        isBaseline: isParentBase,
+      ));
+    }
+  }
+  out.sort((a, b) {
+    if (a.isBaseline != b.isBaseline) return a.isBaseline ? -1 : 1;
+    return a.name.compareTo(b.name);
+  });
+  return out;
 }
 
 /// The existing whole-study re-run, consolidated into one place (results
@@ -246,6 +400,7 @@ Future<StudyResults> recomputeAll(
       pedestrian: walkable,
       includeRn: !walkable,
       studyM: targetStudyM);
+  final curId = _studyIdFromDir(studyDir);
   final p = _paramsFromMeta(meta, docs,
       radii: radii,
       graphVariant: graphVariant,
@@ -253,7 +408,8 @@ Future<StudyResults> recomputeAll(
       threads: threads,
       studyM: targetStudyM,
       customStudyM: customArea,
-      splitCurvedRoads: splitCurvedRoads);
+      splitCurvedRoads: splitCurvedRoads,
+      alternateId: curId.contains('_alt_') ? curId : null);
   final extractPath = await acquireStudyExtract(p);
   final out = await runFullPipeline(p, extractPath, gates, onProgress: onProgress);
   final header = jsonDecode(out) as Map<String, dynamic>;

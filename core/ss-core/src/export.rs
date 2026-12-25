@@ -53,8 +53,16 @@ pub fn write_csv(
     // one String is exactly the kind of end-of-run spike that kills phones.
     use std::io::Write as IoWrite;
     let mut w = std::io::BufWriter::with_capacity(1 << 20, fs::File::create(path)?);
+    let has_slope = segs.iter().any(|s| s.slope_pct > 0.0);
+    let has_weight = segs.iter().any(|s| (s.weight - 1.0).abs() > 1e-12);
     let mut head =
         "segment_id,osm_way_ids,graph_variant,in_study_area,length_m,x1,y1,x2,y2".to_string();
+    if has_slope {
+        head.push_str(",slope_pct");
+    }
+    if has_weight {
+        head.push_str(",weight");
+    }
     for rr in &out.per_radius {
         let l = radius_label(rr.radius);
         write!(head, ",NC_R{l},TD_R{l},CH_R{l},NACH_R{l},NAIN_R{l},NAIN_tk_R{l},NAIN_mt_R{l}")
@@ -69,6 +77,12 @@ pub fn write_csv(
             "{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3}",
             seg.id, ids, variant, in_study[i], seg.len, a.x, a.y, b.x, b.y
         )?;
+        if has_slope {
+            write!(w, ",{:.2}", seg.slope_pct)?;
+        }
+        if has_weight {
+            write!(w, ",{:.4}", seg.weight)?;
+        }
         for rr in &out.per_radius {
             let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
             write!(
@@ -122,6 +136,12 @@ pub fn write_geojson(
         props.insert("name".into(), json!(seg.name));
         props.insert("length_m".into(), json!((seg.len * 1000.0).round() / 1000.0));
         props.insert("in_study_area".into(), json!(in_study[i]));
+        if seg.slope_pct > 0.0 {
+            props.insert("slope_pct".into(), json!((seg.slope_pct * 100.0).round() / 100.0));
+        }
+        if (seg.weight - 1.0).abs() > 1e-12 {
+            props.insert("weight".into(), json!((seg.weight * 1e4).round() / 1e4));
+        }
         for rr in &out.per_radius {
             let l = radius_label(rr.radius);
             let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);

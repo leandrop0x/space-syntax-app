@@ -67,13 +67,16 @@ String _reproduceNote(bool hasEdits,
     bool nainPaper = true,
     bool excludeMotorways = false,
     bool splitCurvedRoads = false,
+    String weightMode = 'none',
+    bool slopeEnabled = false,
+    double slopeStrength = 1.0,
     String? analystName,
     DateTime? exportedAt}) {
   final corrections = hasEdits
       ? '  corrections.json       manual corrections - link, unlink, extend,\n'
-          '                         straighten, gate - replayed in this order on\n'
-          '                         every run. WITHOUT THIS FILE THE STUDY\n'
-          '                         CANNOT BE REPRODUCED.\n'
+          '                         straighten, gate, draw_street, clear_polygon -\n'
+          '                         replayed in this order on every run. WITHOUT\n'
+          '                         THIS FILE THE STUDY CANNOT BE REPRODUCED.\n'
       : '';
   final editsFlag = hasEdits ? ' --edits corrections.json' : '';
   final isPedestrian = graphVariant == 'pedestrian';
@@ -136,6 +139,26 @@ String _reproduceNote(bool hasEdits,
           '  between junctions (the default).\n'
           '\n'
       : '';
+  final researchNotes = StringBuffer();
+  if (weightMode != 'none') {
+    researchNotes.write(
+      'ORIGIN / DESTINATION WEIGHTING (Brandes 2001)\n'
+      '\n'
+      '  Mode: $weightMode. Each origin-destination pair contributes\n'
+      '  w(origin) * w(destination) to Choice and weighted Total Depth.\n'
+      '\n',
+    );
+  }
+  if (slopeEnabled) {
+    researchNotes.write(
+      '3D SLOPE IMPEDANCE (Tobler 1993 Hiking Function)\n'
+      '\n'
+      '  Enabled (strength = ${slopeStrength.toStringAsFixed(2)}). Directed edge\n'
+      '  effort uses Tobler (1993) v(s) = 6 * exp(-3.5 * |s + 0.05|) km/h\n'
+      '  sampled from public AWS Open Data / Mapzen Terrarium DEM tiles.\n'
+      '\n',
+    );
+  }
   final expTime = exportedAt ?? DateTime.now();
   final exportMeta = StringBuffer();
   if (analystName != null && analystName.trim().isNotEmpty) {
@@ -166,6 +189,7 @@ String _reproduceNote(bool hasEdits,
       '\n'
       '$variantNote'
       '$curveNote'
+      '$researchNotes'
       '$nainNote'
       'HOW TO REPRODUCE IT\n'
       '\n'

@@ -25,6 +25,7 @@ import 'acquire.dart';
 import 'atlas_data.dart';
 import 'cloud_sync.dart';
 import 'continued_processing.dart';
+import 'dem_tiles.dart';
 import 'engine.dart' as engine;
 import 'mercator.dart' as merc;
 import 'models.dart';
@@ -106,6 +107,25 @@ class StudyParams {
   /// passes the value it was saved with, so its own checkpoint still fits.
   final bool includeRn;
 
+  /// v1.4b: optional Brandes (2001) weighting mode ('none' | 'length' | 'transit' | 'custom_pins').
+  final String weightMode;
+
+  /// v1.4b: optional weighted attraction pins `[{lat, lon, weight, name?}]`.
+  final List<Map<String, dynamic>> anchorPins;
+
+  /// v1.4b: optional Tobler (1993) 3D slope impedance using free Terrarium DEM tiles.
+  final bool slopeEnabled;
+  final double slopeStrength;
+
+  /// Optional pre-sampled elevation grid `[[lat, lon, z_m], ...]` for 3D slope.
+  final List<List<double>> elevations;
+
+  /// v1.3a: explicit study folder id override for Test Alternates (`<base>_alt_<ts>`).
+  final String? alternateId;
+
+  /// v1.3a: baseline study id that this Alternate compares against.
+  final String? baselineStudyId;
+
   StudyParams({
     required this.lat,
     required this.lon,
@@ -125,11 +145,20 @@ class StudyParams {
     this.excludeMotorways = false,
     this.splitCurvedRoads = false,
     this.customStudyM = false,
+    this.weightMode = 'none',
+    this.anchorPins = const [],
+    this.slopeEnabled = false,
+    this.slopeStrength = 1.0,
+    this.elevations = const [],
+    this.alternateId,
+    this.baselineStudyId,
   }) : includeRn = includeRn ?? graphVariant != 'pedestrian';
 
-  String get studyId => studyBox != null
-      ? regionStudyIdFor(studyBox!, graphVariant)
-      : studyIdOf(lat, lon, graphVariant);
+  String get studyId => alternateId != null && alternateId!.isNotEmpty
+      ? alternateId!
+      : (studyBox != null
+          ? regionStudyIdFor(studyBox!, graphVariant)
+          : studyIdOf(lat, lon, graphVariant));
   String get studyDir => '$docs/studies/$studyId';
   double get rmax => radii.isEmpty ? 0 : radii.reduce(math.max);
   double get fetchRadius => fetchRadiusFor(rmax, studyM);
@@ -142,7 +171,8 @@ class StudyParams {
   String cfgJson(List<Map<String, double>> gates,
           {List<Map<String, dynamic>> edits = const [],
           String? extractPath,
-          bool? includeRn}) =>
+          bool? includeRn,
+          List<List<double>>? elevationsOverride}) =>
       jsonEncode({
         'pin_lat': lat,
         'pin_lon': lon,
@@ -160,6 +190,12 @@ class StudyParams {
         'exclude_shadow_footways': excludeShadowFootways,
         'gates': gates,
         'edits': edits,
+        if (weightMode != 'none') 'weight_mode': weightMode,
+        if (anchorPins.isNotEmpty) 'anchor_pins': anchorPins,
+        if (slopeEnabled) 'slope_enabled': true,
+        if (slopeEnabled) 'slope_strength': slopeStrength,
+        if (slopeEnabled && (elevationsOverride ?? elevations).isNotEmpty)
+          'elevations': elevationsOverride ?? elevations,
         if (radiiPerPass > 0) 'radii_per_pass': radiiPerPass,
         if (maxThreads > 0) 'max_threads': maxThreads,
         if (choiceSample < 1.0) 'choice_sample': choiceSample,
@@ -169,23 +205,79 @@ class StudyParams {
 
 /// One analyst correction, persisted with the study and replayed on re-runs.
 class NetEdit {
-  final String kind; // link | unlink | gate
+  final String kind; // link | unlink | gate | extend | straighten | keep_roundabout | draw_street | clear_polygon
   final double lat, lon;
   final double? lat2, lon2;
-  const NetEdit(this.kind, this.lat, this.lon, [this.lat2, this.lon2]);
+  /// Multi-point geometry `[[lat, lon], ...]` for `draw_street` and `clear_polygon` (v1.3a/v1.4a).
+  final List<List<double>> points;
+  final String? name;
+  final double? snapM;
+
+  const NetEdit(
+    this.kind,
+    this.lat,
+    this.lon, [
+    this.lat2,
+    this.lon2,
+    this.points = const [],
+    this.name,
+    this.snapM,
+  ]);
+
+  factory NetEdit.drawStreet(
+    List<List<double>> pts, {
+    String? name,
+    double snapM = 12.0,
+  }) =>
+      NetEdit(
+        'draw_street',
+        pts.isNotEmpty ? pts.first[0] : 0.0,
+        pts.isNotEmpty ? pts.first[1] : 0.0,
+        null,
+        null,
+        pts,
+        name,
+        snapM,
+      );
+
+  factory NetEdit.clearPolygon(
+    List<List<double>> ring, {
+    String? name,
+  }) =>
+      NetEdit(
+        'clear_polygon',
+        ring.isNotEmpty ? ring.first[0] : 0.0,
+        ring.isNotEmpty ? ring.first[1] : 0.0,
+        null,
+        null,
+        ring,
+        name,
+      );
+
   Map<String, dynamic> toJson() => {
         'kind': kind,
         'lat': lat,
         'lon': lon,
         'lat2': ?lat2,
         'lon2': ?lon2,
+        if (points.isNotEmpty) 'points': points,
+        if (name != null && name!.isNotEmpty) 'name': name,
+        if (snapM != null) 'snap_m': snapM,
       };
+
   static NetEdit fromJson(Map<String, dynamic> m) => NetEdit(
         m['kind'] as String,
-        (m['lat'] as num).toDouble(),
-        (m['lon'] as num).toDouble(),
+        (m['lat'] as num?)?.toDouble() ?? 0.0,
+        (m['lon'] as num?)?.toDouble() ?? 0.0,
         (m['lat2'] as num?)?.toDouble(),
         (m['lon2'] as num?)?.toDouble(),
+        [
+          for (final row in (m['points'] as List? ?? const []))
+            if (row is List && row.length >= 2)
+              [(row[0] as num).toDouble(), (row[1] as num).toDouble()],
+        ],
+        m['name'] as String?,
+        (m['snap_m'] as num?)?.toDouble(),
       );
 }
 
@@ -325,11 +417,21 @@ Future<String> runFullPipeline(
 
   final sdir = Directory(outDir ?? p.studyDir)..createSync(recursive: true);
   final eds = edits ?? loadEdits(p.docs, p.studyId);
+  var elevs = p.elevations;
+  if (p.slopeEnabled && elevs.isEmpty) {
+    elevs = await sampleTerrariumElevationGrid(
+      docs: p.docs,
+      centerLat: p.lat,
+      centerLon: p.lon,
+      radiusM: p.fetchRadius,
+    );
+  }
   check(await engine.stageLoad(
       p.cfgJson(gates,
           edits: eds.map((e) => e.toJson()).toList(),
           extractPath: extractPath,
-          includeRn: includeRn),
+          includeRn: includeRn,
+          elevationsOverride: elevs),
       ''));
   // The clean payload is the ONLY place cleaning positions exist. Discarding it
   // here meant a re-run silently produced a study whose atlas could show no
@@ -397,6 +499,12 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
       if (p.customStudyM && !p.isRegion) 'custom_study_m': true,
       if (p.excludeMotorways && !p.isPedestrian) 'exclude_motorways': true,
       if (p.splitCurvedRoads) 'split_curved_roads': true,
+      if (p.weightMode != 'none') 'weight_mode': p.weightMode,
+      if (p.anchorPins.isNotEmpty) 'anchor_pins': p.anchorPins,
+      if (p.slopeEnabled) 'slope_enabled': true,
+      if (p.slopeEnabled) 'slope_strength': p.slopeStrength,
+      if (p.baselineStudyId != null && p.baselineStudyId!.isNotEmpty)
+        'baseline_study_id': p.baselineStudyId,
       'graph_variant': p.graphVariant,
       'exclude_shadow_footways': p.excludeShadowFootways,
       'radii': p.radii,
@@ -422,6 +530,9 @@ void saveStudy(StudyParams p, List<Map<String, double>> gates, String? finalPayl
       // a re-run with the switch off must not keep the old setting
       if (!(p.excludeMotorways && !p.isPedestrian)) 'exclude_motorways',
       if (!p.splitCurvedRoads) 'split_curved_roads',
+      if (p.weightMode == 'none') 'weight_mode',
+      if (p.anchorPins.isEmpty) 'anchor_pins',
+      if (!p.slopeEnabled) ...const ['slope_enabled', 'slope_strength'],
       if (!(p.customStudyM && !p.isRegion)) 'custom_study_m',
     ],
   );
@@ -1026,6 +1137,12 @@ class StudyRun extends ChangeNotifier {
         'include_private': params.includePrivate,
         if (params.excludeMotorways && !params.isPedestrian) 'exclude_motorways': true,
         if (params.splitCurvedRoads) 'split_curved_roads': true,
+        if (params.weightMode != 'none') 'weight_mode': params.weightMode,
+        if (params.anchorPins.isNotEmpty) 'anchor_pins': params.anchorPins,
+        if (params.slopeEnabled) 'slope_enabled': true,
+        if (params.slopeEnabled) 'slope_strength': params.slopeStrength,
+        if (params.baselineStudyId != null && params.baselineStudyId!.isNotEmpty)
+          'baseline_study_id': params.baselineStudyId,
         'graph_variant': params.graphVariant,
         'exclude_shadow_footways': params.excludeShadowFootways,
         'radii': params.radii,
@@ -1132,10 +1249,26 @@ class StudyRun extends ChangeNotifier {
             },
           );
           await _adoptOwnExtract();
+          var elevs = params.elevations;
+          if (params.slopeEnabled && elevs.isEmpty) {
+            notes[0] = 'Fetching Terrarium DEM elevation tiles...';
+            notifyListeners();
+            elevs = await sampleTerrariumElevationGrid(
+              docs: params.docs,
+              centerLat: params.lat,
+              centerLon: params.lon,
+              radiusM: params.fetchRadius,
+              onStatus: (s) {
+                notes[0] = s;
+                notifyListeners();
+              },
+            );
+          }
           final out = await engine.stageLoad(
               params.cfgJson(gates,
                   edits: edits.map((e) => e.toJson()).toList(),
-                  extractPath: extractPath),
+                  extractPath: extractPath,
+                  elevationsOverride: elevs),
               '');
           _check(out);
           final (pv, hdr) = await _loadPreviewBg(out, la, lo, sdir);

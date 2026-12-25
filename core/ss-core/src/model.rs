@@ -229,18 +229,116 @@ pub enum EditKind {
     /// Refused when the street genuinely curves: straightening a real curve
     /// would misreport the geometry rather than repair it.
     Straighten,
+    /// v1.3a: draw a new multi-point proposed street polyline and auto-stitch
+    /// its endpoints and planar crossings into the surrounding network.
+    #[serde(rename = "draw_street")]
+    DrawStreet,
+    /// v1.3a: clear existing streets inside a closed site polygon before
+    /// placing new masterplan proposals inside the parcel.
+    #[serde(rename = "clear_polygon")]
+    ClearPolygon,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Edit {
     pub kind: EditKind,
+    #[serde(default)]
     pub lat: f64,
+    #[serde(default)]
     pub lon: f64,
     /// second point (Link only)
     #[serde(default)]
     pub lat2: Option<f64>,
     #[serde(default)]
     pub lon2: Option<f64>,
+    /// multi-point geometry `[[lat, lon], ...]` (DrawStreet / ClearPolygon)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<[f64; 2]>,
+    /// optional analyst label for drawn streets or cleared parcels
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// optional snap radius in metres for DrawStreet (default 12.0 m)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snap_m: Option<f64>,
+}
+
+/// Optional origin/destination weighting mode (v1.4b, Brandes 2001).
+/// Default is `None` (unweighted: every segment has weight 1.0, byte-identical
+/// to v1.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WeightMode {
+    #[default]
+    None,
+    /// Weight each segment proportionally to its metric length normalized by
+    /// the network mean length (mean weight = 1.0).
+    Length,
+    /// Boost segments near transit / station anchor pins or tagged hubs.
+    Transit,
+    /// Boost segments near user-placed custom attraction pins.
+    CustomPins,
+}
+
+impl WeightMode {
+    pub fn is_none(&self) -> bool {
+        *self == WeightMode::None
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            WeightMode::None => "none",
+            WeightMode::Length => "length",
+            WeightMode::Transit => "transit",
+            WeightMode::CustomPins => "custom_pins",
+        }
+    }
+}
+
+/// User- or OSM-derived weighted attraction pin (v1.4b).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AnchorPin {
+    pub lat: f64,
+    pub lon: f64,
+    /// Additional origin/destination attraction weight (e.g. 2.0, 5.0, 10.0).
+    pub weight: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Optional 3D slope / topography impedance (v1.4b, Tobler 1993 Hiking Function).
+/// Default is disabled (`enabled = false`, byte-identical to v1.2 flat graph).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SlopeConfig {
+    pub enabled: bool,
+    /// Impedance blend multiplier (0.0 = off, 1.0 = standard Tobler walking
+    /// effort penalty added onto directed angular turn cost).
+    #[serde(default = "default_slope_strength")]
+    pub strength: f64,
+}
+
+fn default_slope_strength() -> f64 {
+    1.0
+}
+
+impl Default for SlopeConfig {
+    fn default() -> Self {
+        SlopeConfig { enabled: false, strength: 1.0 }
+    }
+}
+
+impl SlopeConfig {
+    pub fn is_disabled(&self) -> bool {
+        !self.enabled
+    }
+}
+
+/// A single elevation sample (WGS84 lat/lon + elevation in metres above sea
+/// level), typically decoded from Mapzen/AWS Terrarium DEM tiles on the client.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ElevSample {
+    pub lat: f64,
+    pub lon: f64,
+    pub z_m: f64,
 }
 
 /// Cleanup presets (owner ruling 2026-08-21, issue #9):
@@ -365,6 +463,20 @@ pub struct Params {
     pub oracle_straight: bool,
     pub tulip_bins: u32,
     pub ruleset_version: String,
+    /// v1.4b: optional Brandes (2001) origin/destination weighting mode.
+    /// Omitted from serialized manifests when `None` (default).
+    #[serde(default, skip_serializing_if = "WeightMode::is_none")]
+    pub weight_mode: WeightMode,
+    /// v1.4b: optional weighted attraction pins (used by `Transit` / `CustomPins`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anchor_pins: Vec<AnchorPin>,
+    /// v1.4b: optional Tobler (1993) 3D slope impedance on directed transitions.
+    #[serde(default, skip_serializing_if = "SlopeConfig::is_disabled")]
+    pub slope: SlopeConfig,
+    /// v1.4b: elevation samples in WGS84+metres for 3D slope (runtime only,
+    /// never dumped into manifest JSON).
+    #[serde(skip)]
+    pub elevations: Vec<ElevSample>,
 }
 
 impl Default for Params {
@@ -397,6 +509,10 @@ impl Default for Params {
             oracle_straight: false,
             tulip_bins: 1024,
             ruleset_version: "1.1".to_string(),
+            weight_mode: WeightMode::None,
+            anchor_pins: Vec::new(),
+            slope: SlopeConfig::default(),
+            elevations: Vec::new(),
         }
     }
 }
@@ -449,6 +565,10 @@ pub struct LogRow {
 
 fn is_zero_f64(v: &f64) -> bool {
     *v == 0.0
+}
+
+fn is_zero_usize(v: &usize) -> bool {
+    *v == 0
 }
 
 /// One road the motorway switch left out, with its length in metres.
@@ -531,6 +651,12 @@ pub struct CleaningSummary {
     /// R-STRAIGHTEN: drafting kinks removed by the analyst.
     #[serde(default)]
     pub straightens_applied: usize,
+    /// R-DRAW: proposed streets sketched or imported by the analyst (v1.3a/v1.4a).
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub streets_drawn: usize,
+    /// R-CLEAR: existing streets cleared inside a redevelopment parcel (v1.3a).
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub parcels_cleared: usize,
     /// R5.2: dead-end endpoints welded into another way's interior as
     /// induced T-junctions (OSM missing shared nodes).
     pub junctions_induced: usize,

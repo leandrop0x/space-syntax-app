@@ -297,6 +297,12 @@ class _PinScreenState extends State<PinScreen> {
   /// Off by default (continuous polylines between junctions, matching build 46);
   /// when on, simplifies GPS jitter and splits remaining bends (3 m / 1.5 m).
   bool splitCurvedRoads = false;
+  // v1.4b Research Options (all OFF by default — byte-identical baseline!)
+  bool _researchOptionsOpen = false;
+  String weightMode = 'none'; // 'none' | 'length' | 'transit' | 'custom_pins'
+  final List<Map<String, dynamic>> anchorPins = [];
+  bool slopeEnabled = false;
+  double slopeStrength = 1.0;
   bool running = false;
   String status = '';
   DeviceBudget? _budget;
@@ -541,6 +547,10 @@ class _PinScreenState extends State<PinScreen> {
           graphVariant: graphVariant,
           excludeShadowFootways: excludeShadowFootways,
           splitCurvedRoads: splitCurvedRoads,
+          weightMode: weightMode,
+          anchorPins: List<Map<String, dynamic>>.of(anchorPins),
+          slopeEnabled: slopeEnabled,
+          slopeStrength: slopeStrength,
           name: nameCtl.text.trim(),
           // split the radii into passes when a single pass would not fit
           // this device (0 = no split needed)
@@ -1136,6 +1146,219 @@ class _PinScreenState extends State<PinScreen> {
             ),
           ),
         ),
+        const SizedBox(height: 8),
+        // v1.4b: Optional Research Options (Weighting & 3D Slope), collapsed & OFF by default.
+        Container(
+          decoration: BoxDecoration(
+            color: _surface,
+            border: Border.all(
+              color: (weightMode != 'none' || slopeEnabled)
+                  ? const Color(0xFF3FB3C6).withValues(alpha: 0.65)
+                  : _border,
+            ),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              InkWell(
+                key: const ValueKey('pin-research-options-toggle'),
+                onTap: () => setState(
+                    () => _researchOptionsOpen = !_researchOptionsOpen),
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.science_outlined,
+                          size: 16, color: Color(0xFF3FB3C6)),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Research options (weighting & 3D slope)',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                            color: _text,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        (weightMode == 'none' && !slopeEnabled)
+                            ? 'OFF'
+                            : 'ACTIVE',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: 'IBMPlexMono',
+                          color: (weightMode == 'none' && !slopeEnabled)
+                              ? _dim
+                              : const Color(0xFF3FB3C6),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        _researchOptionsOpen
+                            ? Icons.expand_less
+                            : Icons.expand_more,
+                        size: 18,
+                        color: _dim,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_researchOptionsOpen) ...[
+                const Divider(height: 1, color: _border),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Origin / destination weighting (Brandes 2001)',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: _text,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final opt in const [
+                            ('none', 'None (Default)'),
+                            ('length', 'Segment Length'),
+                            ('transit', 'Transit Hubs'),
+                            ('custom_pins', 'Custom Pins'),
+                          ])
+                            ChoiceChip(
+                              key: ValueKey('pin-weight-${opt.$1}'),
+                              label: Text(opt.$2,
+                                  style: const TextStyle(fontSize: 11.5)),
+                              selected: weightMode == opt.$1,
+                              onSelected: (_) =>
+                                  setState(() => weightMode = opt.$1),
+                            ),
+                        ],
+                      ),
+                      if (weightMode == 'custom_pins') ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${anchorPins.length} attraction pin(s) placed',
+                                style: const TextStyle(
+                                    fontSize: 11.5, color: _dim),
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () {
+                                final pLat = double.tryParse(latCtl.text) ?? 0.0;
+                                final pLon = double.tryParse(lonCtl.text) ?? 0.0;
+                                setState(() {
+                                  anchorPins.add({
+                                    'lat': pLat,
+                                    'lon': pLon,
+                                    'weight': 5.0,
+                                    'name': 'Anchor ${anchorPins.length + 1}',
+                                  });
+                                });
+                              },
+                              icon: const Icon(Icons.add_location_alt,
+                                  size: 15, color: Color(0xFF3FB3C6)),
+                              label: const Text('+ Add at pin (5×)',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: Color(0xFF3FB3C6))),
+                            ),
+                          ],
+                        ),
+                        if (anchorPins.isNotEmpty)
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              for (var i = 0; i < anchorPins.length; i++)
+                                Chip(
+                                  label: Text(
+                                    '${anchorPins[i]['name']} (${(anchorPins[i]['weight'] as num).toStringAsFixed(0)}×)',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  onDeleted: () =>
+                                      setState(() => anchorPins.removeAt(i)),
+                                ),
+                            ],
+                          ),
+                      ],
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '3D slope impedance (Tobler 1993)',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _text,
+                                  ),
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  'Asymmetric uphill/downhill effort from free AWS Mapzen Terrarium DEM tiles (cached offline)',
+                                  style: TextStyle(
+                                      fontSize: 11, color: _dim, height: 1.3),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Switch(
+                            key: const ValueKey('pin-slope-toggle'),
+                            value: slopeEnabled,
+                            onChanged: (v) => setState(() => slopeEnabled = v),
+                          ),
+                        ],
+                      ),
+                      if (slopeEnabled) ...[
+                        Row(
+                          children: [
+                            const Text('Slope strength',
+                                style: TextStyle(fontSize: 11.5, color: _dim)),
+                            Expanded(
+                              child: Slider(
+                                value: slopeStrength,
+                                min: 0.25,
+                                max: 2.5,
+                                divisions: 9,
+                                activeColor: const Color(0xFF3FB3C6),
+                                onChanged: (v) =>
+                                    setState(() => slopeStrength = v),
+                              ),
+                            ),
+                            Text(
+                              '${slopeStrength.toStringAsFixed(2)}×',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontFamily: 'IBMPlexMono',
+                                color: _text,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
         const SizedBox(height: 10),
         if (radii.isEmpty)
           const Text('Select at least one range',
@@ -1149,6 +1372,9 @@ class _PinScreenState extends State<PinScreen> {
               _metaPill('Valid: ≤ ${areaWords(studyM)} (${areaWords(studyM * 2)} across)'),
               if (!isPedestrian) _metaPill('Includes Rn'),
               _metaPill(splitCurvedRoads ? 'Split curves' : 'Continuous curves'),
+              if (weightMode != 'none') _metaPill('Weighted: $weightMode'),
+              if (slopeEnabled)
+                _metaPill('3D Slope (${slopeStrength.toStringAsFixed(1)}×)'),
             ],
           ),
         const SizedBox(height: 8),

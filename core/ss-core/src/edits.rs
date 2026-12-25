@@ -16,7 +16,10 @@
 //! - `gate`   one tap -> the edge is cut in two at that point, severing
 //!            movement (guardhouse, resident-only exit).
 
-use crate::geo::{ang_diff, bearing, point_along, project_to_polyline, split_polyline, Pt, UtmZone};
+use crate::geo::{
+    ang_diff, bearing, point_along, point_in_polygon, polyline_len, project_to_polyline,
+    split_polyline, Pt, UtmZone,
+};
 use crate::graph::{Edge, Net};
 use crate::model::{CleaningSummary, Edit, EditKind, LogRow};
 
@@ -507,6 +510,195 @@ pub enum EditPhase {
     Gates,
 }
 
+/// Proper segment-segment intersection in 2D. Returns `Some((t, u, pt))` where
+/// `t in (eps, 1-eps)` on segment `a1..a2` and `u in [0, 1]` on segment `b1..b2`.
+fn seg_cross(a1: Pt, a2: Pt, b1: Pt, b2: Pt) -> Option<(f64, f64, Pt)> {
+    let (r_x, r_y) = (a2.x - a1.x, a2.y - a1.y);
+    let (s_x, s_y) = (b2.x - b1.x, b2.y - b1.y);
+    let denom = r_x * s_y - r_y * s_x;
+    if denom.abs() < 1e-10 {
+        return None;
+    }
+    let (qp_x, qp_y) = (b1.x - a1.x, b1.y - a1.y);
+    let t = (qp_x * s_y - qp_y * s_x) / denom;
+    let u = (qp_x * r_y - qp_y * r_x) / denom;
+    if t > 1e-4 && t < 1.0 - 1e-4 && u >= -1e-6 && u <= 1.0 + 1e-6 {
+        let u = u.clamp(0.0, 1.0);
+        Some((t, u, Pt { x: a1.x + t * r_x, y: a1.y + t * r_y }))
+    } else {
+        None
+    }
+}
+
+/// R-CLEAR (v1.3a): clear existing streets inside a closed redevelopment site
+/// polygon. Edges wholly inside (or with midpoint inside) are removed cleanly
+/// so a new masterplan network can be sketched or imported inside the parcel.
+fn apply_clear_polygon(net: &mut Net, ring: &[Pt]) -> Result<usize, String> {
+    if ring.len() < 3 {
+        return Err("site polygon needs at least 3 points".into());
+    }
+    let mut removed = 0usize;
+    let n_edges = net.edges.len();
+    for ei in 0..n_edges {
+        if !net.edges[ei].alive {
+            continue;
+        }
+        let len = net.edges[ei].len();
+        if len <= 1e-6 {
+            continue;
+        }
+        let mid = point_along(&net.edges[ei].poly, len * 0.5);
+        let a_in = point_in_polygon(net.edges[ei].poly[0], ring);
+        let b_in = point_in_polygon(*net.edges[ei].poly.last().unwrap(), ring);
+        let mid_in = point_in_polygon(mid, ring);
+        if mid_in || (a_in && b_in) {
+            net.edges[ei].alive = false;
+            removed += 1;
+        }
+    }
+    if removed > 0 {
+        net.rebuild_adj();
+    }
+    Ok(removed)
+}
+
+/// Snap a point to an existing vertex or split an existing edge within `max_d`,
+/// or create a brand-new standalone vertex if nothing is within `max_d`.
+fn snap_or_add_vertex(net: &mut Net, p: Pt, max_d: f64) -> usize {
+    if max_d > 0.0 {
+        if let Some((v, _)) = snap_to_vertex(net, p, max_d) {
+            return v;
+        }
+    }
+    let v = net.verts.len();
+    net.verts.push(p);
+    net.adj.push(Vec::new());
+    v
+}
+
+/// R-DRAW (v1.3a / v1.4a): insert a proposed multi-point street polyline with
+/// the Proposal Sanitiser:
+/// 1. Dedupe consecutive vertices closer than 0.5 m; drop stubs < 1.0 m.
+/// 2. Split any existing alive edge crossed by the drawn polyline and break
+///    the drawn polyline at every crossing so planar intersections connect.
+/// 3. Snap start and end (and vertices within `snap_m`, default 12 m) onto
+///    the existing network via `snap_to_vertex`.
+fn apply_draw_street(
+    net: &mut Net,
+    raw_pts: &[Pt],
+    name: Option<&str>,
+    snap_m: f64,
+) -> Result<(usize, f64), String> {
+    if raw_pts.len() < 2 {
+        return Err("drawn street needs at least 2 points".into());
+    }
+    // 1. Dedupe consecutive vertices < 0.5 m apart.
+    let mut clean_pts: Vec<Pt> = Vec::with_capacity(raw_pts.len());
+    for &p in raw_pts {
+        if clean_pts.last().map(|l| l.dist(&p) >= 0.5).unwrap_or(true) {
+            clean_pts.push(p);
+        }
+    }
+    if clean_pts.len() < 2 || polyline_len(&clean_pts) < 1.0 {
+        return Err("drawn street is shorter than 1 m".into());
+    }
+
+    let snap_r = snap_m.clamp(0.0, 50.0);
+    let label = name
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("(drawn street)")
+        .to_string();
+
+    // 2. Break each chord of the drawn polyline at planar crossings against
+    //    existing alive level-0 edges, collecting ordered sub-chains.
+    let mut sub_edges: Vec<Vec<Pt>> = Vec::new();
+    let mut current: Vec<Pt> = vec![clean_pts[0]];
+    for chord in clean_pts.windows(2) {
+        let (a, b) = (chord[0], chord[1]);
+        let mut hits: Vec<(f64, Pt)> = Vec::new();
+        for (_, e) in net.alive_edges() {
+            if e.level != 0 {
+                continue;
+            }
+            for seg in e.poly.windows(2) {
+                if let Some((t, _u, pt)) = seg_cross(a, b, seg[0], seg[1]) {
+                    if pt.dist(&a) > 0.5 && pt.dist(&b) > 0.5 {
+                        hits.push((t, pt));
+                    }
+                }
+            }
+        }
+        hits.sort_by(|x, y| x.0.total_cmp(&y.0));
+        // Dedupe coincident hits (e.g. crossing right through an existing vertex).
+        let mut uniq_hits: Vec<Pt> = Vec::new();
+        for (_, pt) in hits {
+            if uniq_hits.last().map(|l| l.dist(&pt) >= 0.5).unwrap_or(true) {
+                uniq_hits.push(pt);
+            }
+        }
+        for hp in uniq_hits {
+            current.push(hp);
+            if current.len() >= 2 && polyline_len(&current) >= 0.5 {
+                sub_edges.push(current);
+            }
+            current = vec![hp];
+        }
+        current.push(b);
+    }
+    if current.len() >= 2 && polyline_len(&current) >= 0.5 {
+        sub_edges.push(current);
+    }
+
+    if sub_edges.is_empty() {
+        return Err("drawn street produced no valid segments".into());
+    }
+
+    let mut added_segs = 0usize;
+    let mut total_len = 0.0f64;
+    let n_sub = sub_edges.len();
+    for (idx, mut poly) in sub_edges.into_iter().enumerate() {
+        let p_start = poly[0];
+        let p_end = *poly.last().unwrap();
+        // Snap endpoints (and crossing points) onto existing network vertices/edges.
+        let start_snap = if idx == 0 { snap_r } else { 2.0 };
+        let end_snap = if idx + 1 == n_sub { snap_r } else { 2.0 };
+        let va = snap_or_add_vertex(net, p_start, start_snap);
+        let vb = snap_or_add_vertex(net, p_end, end_snap);
+        if va == vb {
+            continue;
+        }
+        poly[0] = net.verts[va];
+        let last = poly.len() - 1;
+        poly[last] = net.verts[vb];
+        let len = polyline_len(&poly);
+        if len < 0.5 {
+            continue;
+        }
+        net.edges.push(Edge {
+            a: va,
+            b: vb,
+            poly,
+            way_ids: vec![],
+            name: Some(label.clone()),
+            highway: "proposed".into(),
+            oneway: false,
+            link: false,
+            roundabout: false,
+            level: 0,
+            alive: true,
+        });
+        net.rebuild_adj();
+        added_segs += 1;
+        total_len += len;
+    }
+
+    if added_segs == 0 {
+        return Err("drawn street collapsed to a single junction".into());
+    }
+    Ok((added_segs, total_len))
+}
+
 /// Apply the analyst's corrections in order, logging every one (R6.5).
 pub fn apply_edits(
     net: &mut Net,
@@ -517,16 +709,41 @@ pub fn apply_edits(
     phase: EditPhase,
     max_extend: f64,
 ) -> Vec<AppliedEdit> {
-    let mut out = Vec::with_capacity(edits.len());
-    for ed in edits {
-        let wanted = match ed.kind {
-            EditKind::Gate => EditPhase::Gates,
-            _ => EditPhase::Structural,
-        };
-        if wanted != phase {
-            continue;
+    // Within Structural phase, apply ClearPolygon first (clearing existing
+    // streets inside a site parcel), then DrawStreet (inserting proposed
+    // streets), then all other structural edits in analyst order.
+    let mut ordered: Vec<&Edit> = Vec::with_capacity(edits.len());
+    if phase == EditPhase::Structural {
+        for ed in edits {
+            if ed.kind == EditKind::ClearPolygon {
+                ordered.push(ed);
+            }
         }
-        let p = zone.project(ed.lat, ed.lon);
+        for ed in edits {
+            if ed.kind == EditKind::DrawStreet {
+                ordered.push(ed);
+            }
+        }
+        for ed in edits {
+            if !matches!(ed.kind, EditKind::Gate | EditKind::ClearPolygon | EditKind::DrawStreet) {
+                ordered.push(ed);
+            }
+        }
+    } else {
+        for ed in edits {
+            if ed.kind == EditKind::Gate {
+                ordered.push(ed);
+            }
+        }
+    }
+
+    let mut out = Vec::with_capacity(ordered.len());
+    for ed in ordered {
+        let p = if !ed.points.is_empty() {
+            zone.project(ed.points[0][0], ed.points[0][1])
+        } else {
+            zone.project(ed.lat, ed.lon)
+        };
         let (applied, note, rule, action) = match ed.kind {
             // L7: handled inside cleaning, before this phase runs — the rule
             // is told to spare that roundabout rather than anything being
@@ -537,6 +754,39 @@ pub fn apply_edits(
                 "R6.1",
                 "roundabout_kept",
             ),
+            EditKind::ClearPolygon => {
+                let ring: Vec<Pt> =
+                    ed.points.iter().map(|ll| zone.project(ll[0], ll[1])).collect();
+                match apply_clear_polygon(net, &ring) {
+                    Ok(removed) => {
+                        summary.parcels_cleared += 1;
+                        (
+                            true,
+                            format!("cleared {removed} street(s) inside site parcel"),
+                            "R-CLEAR",
+                            "parcel_cleared",
+                        )
+                    }
+                    Err(e) => (false, e, "R-CLEAR", "clear_failed"),
+                }
+            }
+            EditKind::DrawStreet => {
+                let pts: Vec<Pt> =
+                    ed.points.iter().map(|ll| zone.project(ll[0], ll[1])).collect();
+                let snap_m = ed.snap_m.unwrap_or(12.0);
+                match apply_draw_street(net, &pts, ed.name.as_deref(), snap_m) {
+                    Ok((segs, len_m)) => {
+                        summary.streets_drawn += 1;
+                        (
+                            true,
+                            format!("drawn street added ({segs} seg(s), {len_m:.0} m)"),
+                            "R-DRAW",
+                            "street_drawn",
+                        )
+                    }
+                    Err(e) => (false, e, "R-DRAW", "draw_failed"),
+                }
+            }
             EditKind::Link => {
                 let b = match (ed.lat2, ed.lon2) {
                     (Some(la), Some(lo)) => zone.project(la, lo),
@@ -591,14 +841,19 @@ pub fn apply_edits(
                 Err(e) => (false, e, "R-GATE", "gate_failed"),
             },
         };
+        let (rep_lat, rep_lon) = if !ed.points.is_empty() {
+            (ed.points[0][0], ed.points[0][1])
+        } else {
+            (ed.lat, ed.lon)
+        };
         log.push(LogRow {
             rule_id: rule.into(),
             osm_way_ids: vec![],
             action: action.into(),
-            detail: format!("{:.6},{:.6} — {note}", ed.lat, ed.lon),
+            detail: format!("{rep_lat:.6},{rep_lon:.6} — {note}"),
             at: Some((p.x, p.y)),
         });
-        out.push(AppliedEdit { kind: ed.kind, lat: ed.lat, lon: ed.lon, applied, note });
+        out.push(AppliedEdit { kind: ed.kind, lat: rep_lat, lon: rep_lon, applied, note });
     }
     out
 }
@@ -668,5 +923,74 @@ mod tests {
         let mut net = net_with(vec![Pt { x: 0.0, y: 0.0 }, Pt { x: 50.0, y: 0.0 }]);
         let err = apply_straighten(&mut net, Pt { x: 25.0, y: 0.0 }).expect_err("no-op");
         assert!(err.contains("already straight"), "unexpected message: {err}");
+    }
+
+    /// v1.3a: ClearPolygon removes existing roads inside a site parcel while
+    /// leaving surrounding streets untouched, and DrawStreet stitches a new
+    /// road across an existing street, splitting both at the planar crossing.
+    #[test]
+    fn clear_polygon_and_draw_street_stitch_cleanly() {
+        let mut net = Net {
+            verts: vec![
+                Pt { x: 0.0, y: 0.0 },
+                Pt { x: 200.0, y: 0.0 },
+                Pt { x: 100.0, y: 10.0 },
+                Pt { x: 100.0, y: 90.0 },
+            ],
+            edges: vec![
+                Edge {
+                    a: 0,
+                    b: 1,
+                    poly: vec![Pt { x: 0.0, y: 0.0 }, Pt { x: 200.0, y: 0.0 }],
+                    way_ids: vec![1],
+                    name: Some("Main St".into()),
+                    highway: "residential".into(),
+                    oneway: false,
+                    link: false,
+                    roundabout: false,
+                    level: 0,
+                    alive: true,
+                },
+                Edge {
+                    a: 2,
+                    b: 3,
+                    poly: vec![Pt { x: 100.0, y: 10.0 }, Pt { x: 100.0, y: 90.0 }],
+                    way_ids: vec![2],
+                    name: Some("Old Alley".into()),
+                    highway: "residential".into(),
+                    oneway: false,
+                    link: false,
+                    roundabout: false,
+                    level: 0,
+                    alive: true,
+                },
+            ],
+            adj: vec![vec![0], vec![0], vec![1], vec![1]],
+        };
+        // Clear polygon covering Old Alley (y in 5..95) but NOT Main St (y = 0)
+        let ring = vec![
+            Pt { x: 50.0, y: 5.0 },
+            Pt { x: 150.0, y: 5.0 },
+            Pt { x: 150.0, y: 95.0 },
+            Pt { x: 50.0, y: 95.0 },
+        ];
+        let cleared = apply_clear_polygon(&mut net, &ring).unwrap();
+        assert_eq!(cleared, 1, "only Old Alley should be cleared");
+        assert!(net.edges[0].alive, "Main St outside parcel stays alive");
+        assert!(!net.edges[1].alive, "Old Alley inside parcel is cleared");
+
+        // Draw a new street crossing Main St from (100, -50) to (100, 80)
+        let (segs, len) = apply_draw_street(
+            &mut net,
+            &[Pt { x: 100.0, y: -50.0 }, Pt { x: 100.0, y: 80.0 }],
+            Some("New Spine"),
+            10.0,
+        )
+        .unwrap();
+        assert_eq!(segs, 2, "crossing Main St splits drawn street into 2 segments");
+        assert!((len - 130.0).abs() < 1.0, "total drawn length ~130 m, got {len}");
+        // Main St should also be split at (100, 0), giving a degree-4 crossroads!
+        let has_deg4 = net.adj.iter().any(|a| a.len() == 4);
+        assert!(has_deg4, "drawn street must form a connected 4-way junction with Main St");
     }
 }

@@ -5,6 +5,7 @@
 
 pub mod analyze;
 pub mod clean;
+pub mod dxf;
 pub mod edits;
 pub mod export;
 pub mod geo;
@@ -374,7 +375,8 @@ fn run_study_on(
         .filter(|&v| net.adj[v].len() == 1)
         .map(|v| zone.unproject(net.verts[v]))
         .collect();
-    let g = segment::build(&net, &cfg.params);
+    let mut g = segment::build(&net, &cfg.params);
+    segment::apply_weights_and_slope(&mut g, zone, &cfg.params);
     let mids: Vec<geo::Pt> = if build.square_outcomes.iter().any(|o| o.area_m2 >= 200.0) {
         g.segs.iter().map(|s| geo::point_along(&s.poly, s.len / 2.0)).collect()
     } else {
@@ -500,6 +502,9 @@ mod tests {
             lon: lon0,
             lat2: None,
             lon2: None,
+            points: vec![],
+            name: None,
+            snap_m: None,
         }]));
         assert_eq!(kept.summary.roundabouts_collapsed, 0,
             "the correction must spare the roundabout");
@@ -513,6 +518,9 @@ mod tests {
             lon: lon0 + 0.01,
             lat2: None,
             lon2: None,
+            points: vec![],
+            name: None,
+            snap_m: None,
         }]));
         assert_eq!(far.summary.roundabouts_collapsed, 1,
             "a correction elsewhere must not spare this one");
@@ -974,6 +982,7 @@ mod tests {
         cfg_link.edits = vec![model::Edit {
             kind: model::EditKind::Link,
             lat: la1, lon: lo1, lat2: Some(la2), lon2: Some(lo2),
+            points: vec![], name: None, snap_m: None,
         }];
         let linked = run_study(&ex, &cfg_link);
         assert_eq!(linked.summary.links_added, 1, "log: {:?}", linked.log);
@@ -985,6 +994,7 @@ mod tests {
         let mut cfg_un = base_clone(&base);
         cfg_un.edits = vec![model::Edit {
             kind: model::EditKind::Unlink, lat: cla, lon: clo, lat2: None, lon2: None,
+            points: vec![], name: None, snap_m: None,
         }];
         let unlinked = run_study(&ex, &cfg_un);
         assert_eq!(unlinked.summary.unlinks_applied, 1, "log: {:?}", unlinked.log);
@@ -999,6 +1009,7 @@ mod tests {
         let mut cfg_ext = base_clone(&base);
         cfg_ext.edits = vec![model::Edit {
             kind: model::EditKind::Extend, lat: ela, lon: elo, lat2: None, lon2: None,
+            points: vec![], name: None, snap_m: None,
         }];
         let extended = run_study(&ex, &cfg_ext);
         assert_eq!(extended.summary.extends_applied, 1, "log: {:?}", extended.log);
@@ -1010,6 +1021,7 @@ mod tests {
         let mut cfg_gate = base_clone(&base);
         cfg_gate.edits = vec![model::Edit {
             kind: model::EditKind::Gate, lat: gla, lon: glo, lat2: None, lon2: None,
+            points: vec![], name: None, snap_m: None,
         }];
         let gated = run_study(&ex, &cfg_gate);
         assert_eq!(gated.summary.gates_applied, 1, "log: {:?}", gated.log);

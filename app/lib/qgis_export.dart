@@ -23,6 +23,8 @@ import 'dart:typed_data';
 import 'package:archive/archive_io.dart';
 
 import 'atlas_pdf.dart' show formatExportDateTime;
+import 'delta_diff.dart';
+import 'gate_counts.dart';
 import 'models.dart';
 import 'nain.dart';
 import 'study_store.dart' show fileSafe;
@@ -153,6 +155,12 @@ class _QgisJob {
   /// Applied gate coordinates [(lat, lon, applied)].
   final List<(double, double, bool)> gates;
   final double minLat, minLon, maxLat, maxLon;
+  /// Optional v1.3b empirical gate counts (pre-formatted CSV & GeoJSON).
+  final String? gateCountsCsv;
+  final String? gateCountsGeoJson;
+  /// Optional v1.3a Delta comparison (pre-formatted CSV & GeoJSON).
+  final String? deltaCsv;
+  final String? deltaGeoJson;
 
   _QgisJob({
     required this.outZipPath,
@@ -184,6 +192,10 @@ class _QgisJob {
     required this.minLon,
     required this.maxLat,
     required this.maxLon,
+    this.gateCountsCsv,
+    this.gateCountsGeoJson,
+    this.deltaCsv,
+    this.deltaGeoJson,
   });
 }
 
@@ -202,6 +214,7 @@ Future<String> exportQgisPackage({
   String? activeRadius,
   String? analystName,
   DateTime? exportedAt,
+  DeltaComparison? deltaComparison,
 }) async {
   final n = results.segments.length;
   final segIds = List<String>.filled(n, '');
@@ -288,6 +301,7 @@ Future<String> exportQgisPackage({
       ? activeRadius
       : (results.radii.isNotEmpty ? results.radii.first : '400');
 
+  final fieldGates = loadGateCounts(studyDir);
   final job = _QgisJob(
     outZipPath: outZipPath,
     studyTitle: cleanTitle,
@@ -320,6 +334,12 @@ Future<String> exportQgisPackage({
     minLon: minLon,
     maxLat: maxLat,
     maxLon: maxLon,
+    gateCountsCsv:
+        fieldGates.isNotEmpty ? gateCountsToCsv(results, fieldGates) : null,
+    gateCountsGeoJson:
+        fieldGates.isNotEmpty ? gateCountsToGeoJson(results, fieldGates) : null,
+    deltaCsv: deltaComparison?.toCsv(),
+    deltaGeoJson: deltaComparison?.toGeoJson(results),
   );
 
   return Isolate.run(() => _runQgisExport(job));
@@ -353,6 +373,20 @@ Future<String> _runQgisExport(_QgisJob job) async {
 
     // 3. Research summary statistics CSV
     _writeSummaryStatsCsv(job, File('${tablesDir.path}/summary_stats.csv'));
+
+    // 3b. v1.3b empirical gate counts & v1.3a Delta comparison layers (when present)
+    if (job.gateCountsCsv != null) {
+      File('${tablesDir.path}/gate_counts.csv').writeAsStringSync(job.gateCountsCsv!);
+    }
+    if (job.gateCountsGeoJson != null) {
+      File('${dataDir.path}/gate_counts.geojson').writeAsStringSync(job.gateCountsGeoJson!);
+    }
+    if (job.deltaCsv != null) {
+      File('${tablesDir.path}/delta_comparison.csv').writeAsStringSync(job.deltaCsv!);
+    }
+    if (job.deltaGeoJson != null) {
+      File('${dataDir.path}/delta_comparison.geojson').writeAsStringSync(job.deltaGeoJson!);
+    }
 
     // 4. Standalone QGIS .qml styles for every NACH & NAIN layer
     for (final r in job.radii) {

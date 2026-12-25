@@ -12,12 +12,15 @@ import 'dart:math' as math;
 
 import '../atlas_data.dart' show noValueClass, noValueHex;
 import '../atlas_pdf.dart';
+import '../delta_diff.dart';
+import '../gate_counts.dart';
 import '../user_profile.dart';
 import '../atlas_options.dart';
 import '../export_share.dart';
 import '../qgis_export.dart';
 import '../share_anchor.dart';
-import '../pipeline.dart' show studyIdOf, StudyParams, prepareRouting;
+import '../pipeline.dart'
+    show NetEdit, StudyParams, loadEdits, parseStudyFileBg, prepareRouting, saveEdits, studyIdOf;
 import '../study_store.dart'
     show exportLabel, fileSafe, isRegionStudyId, readStudyMeta, walkableMaxRadiusM;
 import '../frames.dart';
@@ -25,6 +28,9 @@ import '../sheet.dart';
 import '../study_names.dart' show NamedLine, suggestStudyName;
 import '../rerun.dart';
 import '../move_pin.dart';
+import 'delta_panel.dart';
+import 'drawing_import_sheet.dart';
+import 'gate_counter_sheet.dart';
 import 'pin_screen.dart' show PinScreen;
 
 import 'dart:typed_data';
@@ -168,6 +174,34 @@ class _ResultsScreenState extends State<ResultsScreen>
   /// This study's id: the caller's, or rebuilt from the pin (P26).
   late final String _studyId =
       widget.studyId ?? studyIdOf(res.pinLat, res.pinLon, res.graphVariant);
+
+  // v1.3b: Field gate counts & live empirical R² / Spearman ρ validation
+  late List<GateCount> _fieldGates = loadGateCounts('$appDocs/studies/$_studyId');
+
+  // v1.3a: Before/After Delta Comparison ("Test Alternates")
+  StudyResults? _compareBaseline;
+  String _compareBaselineName = '';
+  String _deltaViewMode = 'delta'; // 'delta' | 'before' | 'after'
+
+  DeltaComparison? get _activeDelta {
+    final base = _compareBaseline;
+    if (base == null) return null;
+    final altName = (widget.studyName?.trim().isNotEmpty ?? false)
+        ? widget.studyName!.trim()
+        : 'Current';
+    return computeDeltaComparison(
+      base,
+      res,
+      key,
+      baselineName: _compareBaselineName.isEmpty ? 'Baseline' : _compareBaselineName,
+      alternateName: altName,
+    );
+  }
+
+  // v1.3a / v1.4a: Multi-point Street Sketching & Clear Site Parcel
+  String? _sketchMode; // null | 'draw_street' | 'clear_polygon'
+  final List<Offset> _sketchLocalPts = [];
+  final List<NetEdit> _pendingProposalEdits = [];
 
   /// P26: a region study — walkable, the whole region, no pin to move and no
   /// vehicular sibling.
@@ -1829,8 +1863,13 @@ class _ResultsScreenState extends State<ResultsScreen>
   }
 
   Widget _map() {
-    final classes = res.quantileClasses(key);
+    final activeRes =
+        (_compareBaseline != null && _deltaViewMode == 'before') ? _compareBaseline! : res;
+    final classes = activeRes.quantileClasses(key);
     final mask = _thresholdMask();
+    final deltaMap = (_compareBaseline != null && _deltaViewMode == 'delta')
+        ? _activeDelta
+        : null;
     return LayoutBuilder(
       builder: (context, c) {
         _mapSize = Size(c.maxWidth, c.maxHeight);
@@ -1843,7 +1882,7 @@ class _ResultsScreenState extends State<ResultsScreen>
             child: CustomPaint(
               size: _mapSize,
               painter: _NetworkPainter(
-                res,
+                activeRes,
                 classes,
                 selected,
                 showNames,
@@ -1866,6 +1905,10 @@ class _ResultsScreenState extends State<ResultsScreen>
                 _tutOn && _tut!.card.screen.highInBoth ? _bothMask : null,
                 circleFocus && activeFrame?.clip == null,
                 _myLocationLocal,
+                deltaMap,
+                _fieldGates,
+                _sketchLocalPts,
+                _sketchMode == 'clear_polygon',
               ),
             ),
           ),
@@ -1988,6 +2031,12 @@ class _ResultsScreenState extends State<ResultsScreen>
   }
 
   void _handleTap(Offset screenPos) {
+    if (_sketchMode != null) {
+      final fit = _NetworkPainter.fitFor(res, _mapSize);
+      final local = fit.fromCanvas(_transform.toScene(screenPos));
+      setState(() => _sketchLocalPts.add(local));
+      return;
+    }
     if (pathMode != null) {
       _pathTap(screenPos);
       return;
@@ -2175,6 +2224,25 @@ class _ResultsScreenState extends State<ResultsScreen>
             bottom: selected == null ? barTotal + 8 : barTotal + 168,
             child: _pathBanner(),
           ),
+        if (_activeDelta != null)
+          Positioned(
+            left: 12,
+            top: MediaQuery.paddingOf(context).top + 64,
+            child: DeltaComparisonCard(
+              delta: _activeDelta!,
+              viewMode: _deltaViewMode,
+              onViewModeChanged: (m) => setState(() => _deltaViewMode = m),
+              onSelectSegment: (seg) => setState(() => selected = seg),
+              onClose: () => setState(() => _compareBaseline = null),
+            ),
+          ),
+        if (_sketchMode != null || _pendingProposalEdits.isNotEmpty)
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: barTotal + 8,
+            child: _sketchToolbar(),
+          ),
         // last, so nothing can cover it: the actions stay reachable even with a
         // street selected and its detail sheet open
         Positioned(left: 0, right: 0, bottom: 0, child: _actionBar()),
@@ -2219,6 +2287,25 @@ class _ResultsScreenState extends State<ResultsScreen>
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
+                                        Tooltip(
+                                          message: 'Proposal Studio (Sketch, Clear Site, Import CAD/GIS, Δ Compare)',
+                                          child: _circleButton(
+                                            Icons.edit_road,
+                                            _showProposalStudioSheet,
+                                            active: _sketchMode != null ||
+                                                _compareBaseline != null,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Tooltip(
+                                          message: 'Field Gate Counter & Live R² Validation',
+                                          child: _circleButton(
+                                            Icons.directions_walk,
+                                            _showGateCounterSheet,
+                                            active: _fieldGates.isNotEmpty,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
                                         Tooltip(
                                           message: showNames
                                               ? 'Hide street names'
@@ -2477,6 +2564,26 @@ class _ResultsScreenState extends State<ResultsScreen>
                   Positioned.fill(
                     child: Container(color: _bg, child: _anchor('map', _map())),
                   ),
+                  if (_activeDelta != null)
+                    Positioned(
+                      left: 14,
+                      top: 14,
+                      child: DeltaComparisonCard(
+                        delta: _activeDelta!,
+                        viewMode: _deltaViewMode,
+                        onViewModeChanged: (m) =>
+                            setState(() => _deltaViewMode = m),
+                        onSelectSegment: (seg) =>
+                            setState(() => selected = seg),
+                        onClose: () => setState(() => _compareBaseline = null),
+                      ),
+                    ),
+                  if (_sketchMode != null || _pendingProposalEdits.isNotEmpty)
+                    Positioned(
+                      left: 14,
+                      bottom: 44,
+                      child: _sketchToolbar(),
+                    ),
                   Positioned(
                     right: 12,
                     bottom: 34,
@@ -2556,6 +2663,18 @@ class _ResultsScreenState extends State<ResultsScreen>
                       _circleButton(Icons.history, _showRerunSheet),
                     ],
                     const SizedBox(width: 7),
+                    _circleButton(
+                      Icons.edit_road,
+                      _showProposalStudioSheet,
+                      active: _sketchMode != null || _compareBaseline != null,
+                    ),
+                    const SizedBox(width: 7),
+                    _circleButton(
+                      Icons.directions_walk,
+                      _showGateCounterSheet,
+                      active: _fieldGates.isNotEmpty,
+                    ),
+                    const SizedBox(width: 7),
                     _cleanupButton(),
                   ],
                 ),
@@ -2568,6 +2687,376 @@ class _ResultsScreenState extends State<ResultsScreen>
       ),
     ),
   );
+
+  /// v1.3a / v1.3b / v1.4a: Proposal Studio menu (Sketch, Clear Site, Import CAD/GIS, Δ Compare).
+  Future<void> _showProposalStudioSheet() async {
+    final comparable = listComparableStudies(appDocs, _studyId);
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: _surface,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+          border: Border(top: BorderSide(color: _border)),
+        ),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 8),
+              const ListTile(
+                title: Text(
+                  'Proposal Studio & Delta Compare (v1.3–v1.4)',
+                  style: TextStyle(color: _text, fontWeight: FontWeight.w700),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.gesture, color: Color(0xFFF2C94C)),
+                title: const Text('Sketch Proposed Street',
+                    style: TextStyle(color: _text)),
+                subtitle: const Text(
+                  'Tap points on the map to draw new streets; auto-stitches into OSM',
+                  style: TextStyle(color: _dim, fontSize: 12),
+                ),
+                onTap: () => Navigator.pop(ctx, 'draw_street'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.layers_clear, color: Color(0xFFE63946)),
+                title: const Text('Clear Site Parcel (Polygon Eraser)',
+                    style: TextStyle(color: _text)),
+                subtitle: const Text(
+                  'Tap a redevelopment site boundary to clear existing interior streets',
+                  style: TextStyle(color: _dim, fontSize: 12),
+                ),
+                onTap: () => Navigator.pop(ctx, 'clear_polygon'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.upload_file, color: Color(0xFF3FB3C6)),
+                title: const Text('Import Drawing (.geojson / .dxf)',
+                    style: TextStyle(color: _text)),
+                subtitle: const Text(
+                  'Import CAD or GIS masterplan linework with layer picker & auto-stitch',
+                  style: TextStyle(color: _dim, fontSize: 12),
+                ),
+                onTap: () => Navigator.pop(ctx, 'import'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.compare_arrows, color: Color(0xFF7BE38B)),
+                title: Text(
+                  comparable.isEmpty
+                      ? 'Compare Before / After (Δ Map)'
+                      : 'Compare Before / After (${comparable.length} study ready)',
+                  style: const TextStyle(color: _text),
+                ),
+                subtitle: Text(
+                  comparable.isEmpty
+                      ? 'Run a sketched or imported Alternate first to compare Δ'
+                      : 'Overlay Blue/Grey/Red change map against baseline or alternate',
+                  style: const TextStyle(color: _dim, fontSize: 12),
+                ),
+                onTap: () => Navigator.pop(ctx, 'compare'),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    if (action == 'draw_street' || action == 'clear_polygon') {
+      setState(() {
+        pathMode = null;
+        selected = null;
+        _sketchMode = action;
+        _sketchLocalPts.clear();
+      });
+      _snack(action == 'draw_street'
+          ? 'Tap street points on the map, then tap Finish Street'
+          : 'Tap 3+ corners around the site parcel, then tap Close Parcel');
+    } else if (action == 'import') {
+      final imported = await showModalBottomSheet<DrawingImportResult>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => DrawingImportSheet(
+          anchorLat: res.pinLat,
+          anchorLon: res.pinLon,
+        ),
+      );
+      if (imported == null || imported.edits.isEmpty || !mounted) return;
+      if (imported.runAsAlternate) {
+        await _runCreateAlternate(imported.alternateLabel, imported.edits);
+      } else {
+        final merged = [...loadEdits(appDocs, _studyId), ...imported.edits];
+        saveEdits(appDocs, _studyId, merged);
+        _snack('Imported ${imported.edits.length} street edit(s) — recomputing…');
+        await _runRerun(const RecomputeAll());
+      }
+    } else if (action == 'compare') {
+      await _pickCompareBaseline(comparable);
+    }
+  }
+
+  Future<void> _pickCompareBaseline(
+    List<({String id, String name, String dir, bool isBaseline})> candidates,
+  ) async {
+    if (candidates.isEmpty) {
+      _snack('No sibling baseline or alternate at this site yet — sketch or import a proposal first.');
+      return;
+    }
+    final picked = await showModalBottomSheet<({String id, String name, String dir, bool isBaseline})>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: _surface,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+          border: Border(top: BorderSide(color: _border)),
+        ),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(
+                title: Text(
+                  'Compare Current Study Against…',
+                  style: TextStyle(color: _text, fontWeight: FontWeight.w700),
+                ),
+              ),
+              for (final c in candidates)
+                ListTile(
+                  leading: Icon(
+                    c.isBaseline ? Icons.flag_outlined : Icons.compare_arrows,
+                    color: c.isBaseline
+                        ? const Color(0xFF7BE38B)
+                        : const Color(0xFF3FB3C6),
+                  ),
+                  title: Text(c.name, style: const TextStyle(color: _text)),
+                  subtitle: Text(
+                    c.isBaseline ? 'Parent baseline study' : c.id,
+                    style: const TextStyle(color: _dim, fontSize: 11),
+                  ),
+                  onTap: () => Navigator.pop(ctx, c),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    try {
+      final meta = readStudyMeta(picked.dir);
+      final lat = (meta?['lat'] as num?)?.toDouble() ?? res.pinLat;
+      final lon = (meta?['lon'] as num?)?.toDouble() ?? res.pinLon;
+      final variant = (meta?['graph_variant'] as String?) ?? res.graphVariant;
+      final binFile = File('${picked.dir}/results.bin');
+      final StudyResults loaded;
+      if (binFile.existsSync()) {
+        loaded = StudyResults.parseBin(
+          await binFile.readAsBytes(),
+          lat,
+          lon,
+          graphVariant: variant,
+        );
+      } else {
+        loaded = await parseStudyFileBg(
+          '${picked.dir}/engine_out.json',
+          lat,
+          lon,
+          graphVariant: variant,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _compareBaseline = loaded;
+        _compareBaselineName = picked.name;
+        _deltaViewMode = 'delta';
+      });
+    } catch (e) {
+      _snack('Could not load comparison study: $e');
+    }
+  }
+
+  Future<void> _showGateCounterSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => GateCounterSheet(
+        results: res,
+        studyDir: _studyDir,
+        activeMeasureKey: key,
+        initialSegment: selected,
+        initialGates: _fieldGates,
+        onGatesChanged: (updated) {
+          if (mounted) setState(() => _fieldGates = updated);
+        },
+      ),
+    );
+  }
+
+  void _commitCurrentSketch() {
+    final mode = _sketchMode;
+    if (mode == null) return;
+    final minPts = mode == 'clear_polygon' ? 3 : 2;
+    if (_sketchLocalPts.length < minPts) {
+      _snack('Tap at least $minPts points on the map first');
+      return;
+    }
+    final llPts = [
+      for (final p in _sketchLocalPts)
+        () {
+          final (la, lo) = res.latLonFromLocal(p);
+          return [la, lo];
+        }(),
+    ];
+    final edit = mode == 'clear_polygon'
+        ? NetEdit.clearPolygon(llPts, name: 'Cleared parcel')
+        : NetEdit.drawStreet(
+            llPts,
+            name: 'Proposed street ${_pendingProposalEdits.length + 1}',
+          );
+    setState(() {
+      _pendingProposalEdits.add(edit);
+      _sketchLocalPts.clear();
+      _sketchMode = null;
+    });
+  }
+
+  Future<void> _runCreateAlternate(String label, List<NetEdit> extraEdits) async {
+    if (recomputing) return;
+    final prevResults = res;
+    final prevName = (widget.studyName?.trim().isNotEmpty ?? false)
+        ? widget.studyName!.trim()
+        : 'Baseline';
+    setState(() {
+      recomputing = true;
+      recomputeProgress = 'Creating Alternate "$label"…';
+    });
+    try {
+      final created = await createAlternateStudy(
+        _studyDir,
+        appDocs,
+        label: label,
+        extraEdits: extraEdits,
+        onProgress: (d, t) {
+          if (mounted && t > 0) {
+            setState(() => recomputeProgress = 'Alternate: ${(d * 100 / t).floor()}%');
+          }
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _pendingProposalEdits.clear();
+        _sketchLocalPts.clear();
+        _sketchMode = null;
+        res = created.results;
+        _compareBaseline = prevResults;
+        _compareBaselineName = prevName;
+        _deltaViewMode = 'delta';
+      });
+      _snack('Alternate "$label" complete — showing Δ (After − Before)');
+    } catch (e) {
+      _snack('Alternate failed: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          recomputing = false;
+          recomputeProgress = '';
+        });
+      }
+    }
+  }
+
+  Widget _sketchToolbar() {
+    final isClear = _sketchMode == 'clear_polygon';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: _surface.withValues(alpha: 0.96),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFF2C94C).withValues(alpha: 0.65)),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Icon(
+            isClear ? Icons.layers_clear : Icons.gesture,
+            color: const Color(0xFFF2C94C),
+            size: 16,
+          ),
+          Text(
+            _sketchMode != null
+                ? '${isClear ? "Clear Site" : "Sketch Street"} (${_sketchLocalPts.length} pts)'
+                : '${_pendingProposalEdits.length} proposal edit(s) queued',
+            style: const TextStyle(
+              color: _text,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (_sketchMode != null && _sketchLocalPts.isNotEmpty)
+            TextButton(
+              onPressed: () => setState(() => _sketchLocalPts.removeLast()),
+              child: const Text('Undo', style: TextStyle(color: _dim, fontSize: 12)),
+            ),
+          if (_sketchMode != null)
+            FilledButton(
+              onPressed: _commitCurrentSketch,
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFF2C94C),
+                foregroundColor: _bg,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: Size.zero,
+              ),
+              child: Text(
+                isClear ? 'Close Parcel' : 'Finish Street',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+            ),
+          if (_sketchMode == null && _pendingProposalEdits.isNotEmpty) ...[
+            OutlinedButton(
+              onPressed: () => setState(() => _sketchMode = 'draw_street'),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: _border),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: Size.zero,
+              ),
+              child: const Text('+ Street',
+                  style: TextStyle(color: _text, fontSize: 12)),
+            ),
+            FilledButton(
+              onPressed: () => _runCreateAlternate(
+                'Proposal',
+                List<NetEdit>.of(_pendingProposalEdits),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF3FB3C6),
+                foregroundColor: _bg,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: Size.zero,
+              ),
+              child: const Text('Run Alternate (Δ)',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+            ),
+          ],
+          IconButton(
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            icon: const Icon(Icons.close, color: _dim, size: 18),
+            onPressed: () => setState(() {
+              _sketchMode = null;
+              _sketchLocalPts.clear();
+              _pendingProposalEdits.clear();
+            }),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _exportButton() => InkWell(
     onTap: _sharing ? null : _showShareMenu,
@@ -2747,6 +3236,7 @@ class _ResultsScreenState extends State<ResultsScreen>
         nainFormula: _nainFormula,
         activeMeasure: measure,
         activeRadius: radius,
+        deltaComparison: _activeDelta,
       );
       if (!mounted) return;
       await _deliver(
@@ -4253,6 +4743,17 @@ class _NetworkPainter extends CustomPainter {
 
   /// Current device GPS location in pin-relative Mercator metres, if requested.
   final Offset? myLocationLocal;
+
+  /// v1.3a: Optional Before/After Delta Comparison overlay.
+  final DeltaComparison? deltaComparison;
+
+  /// v1.3b: Recorded field gate counts (`G1..Gn`) rendered as golden map pins.
+  final List<GateCount> fieldGates;
+
+  /// v1.3a: Live multi-point sketch or clear-site polygon preview vertices.
+  final List<Offset> sketchPts;
+  final bool sketchClosed;
+
   // repaints on pinch (constant screen widths) and on tile arrival
   _NetworkPainter(
     this.res,
@@ -4273,6 +4774,10 @@ class _NetworkPainter extends CustomPainter {
     this.both,
     this.liveCircleFocus = false,
     this.myLocationLocal,
+    this.deltaComparison,
+    this.fieldGates = const [],
+    this.sketchPts = const [],
+    this.sketchClosed = false,
   ]) : super(repaint: Listenable.merge([transform, tiles]));
 
   Path _pathOf(SegmentResult s, _Fit fit) {
@@ -4472,6 +4977,35 @@ class _NetworkPainter extends CustomPainter {
         }
         canvas.drawPath(path, paint);
       }
+    } else if (deltaComparison != null) {
+      // v1.3a: Diverging Before/After Delta Map (Blue relief / Slate ±5% / Red gain / Gold new)
+      for (final seg in deltaComparison!.closedSegments) {
+        final p = Paint()
+          ..color = const Color(0xFF991B1B).withValues(alpha: 0.7)
+          ..strokeWidth = 1.6 / z
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke;
+        canvas.drawPath(_pathOf(seg, fit), p);
+      }
+      // Draw neutral segments first, then relief/gained/added on top so changes pop!
+      for (final pass in const [0, 1]) {
+        for (final d in deltaComparison!.segments) {
+          final isNeutral = d.deltaClass == DeltaClass.unchanged;
+          if ((pass == 0) != isNeutral) continue;
+          final c = deltaColorFor(d);
+          final w = switch (d.deltaClass) {
+            DeltaClass.unchanged => 0.9,
+            DeltaClass.added => 2.8,
+            _ => 2.1,
+          };
+          final p = Paint()
+            ..color = d.segment.inStudy ? c : c.withValues(alpha: 0.35)
+            ..strokeWidth = w / z
+            ..strokeCap = StrokeCap.round
+            ..style = PaintingStyle.stroke;
+          canvas.drawPath(_pathOf(d.segment, fit), p);
+        }
+      }
     } else if (plain) {
       final paint = Paint()
         ..color = const Color(0xFF9AA5B2)
@@ -4666,6 +5200,70 @@ class _NetworkPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2 / z,
       );
+    }
+    // v1.3a: Live multi-point sketch or site-parcel polygon preview
+    if (sketchPts.isNotEmpty) {
+      final sp = Path();
+      for (var i = 0; i < sketchPts.length; i++) {
+        final c = fit.toCanvas(sketchPts[i]);
+        if (i == 0) {
+          sp.moveTo(c.dx, c.dy);
+        } else {
+          sp.lineTo(c.dx, c.dy);
+        }
+      }
+      if (sketchClosed && sketchPts.length >= 3) {
+        sp.close();
+        canvas.drawPath(
+          sp,
+          Paint()
+            ..color = const Color(0xFFE63946).withValues(alpha: 0.18)
+            ..style = PaintingStyle.fill,
+        );
+      }
+      canvas.drawPath(
+        sp,
+        Paint()
+          ..color = sketchClosed ? const Color(0xFFE63946) : const Color(0xFFF2C94C)
+          ..strokeWidth = 3.0 / z
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke,
+      );
+      for (final pt in sketchPts) {
+        final c = fit.toCanvas(pt);
+        canvas.drawCircle(
+          c,
+          4.5 / z,
+          Paint()..color = sketchClosed ? const Color(0xFFE63946) : const Color(0xFFF2C94C),
+        );
+      }
+    }
+    // v1.3b: Recorded field gate badges (G1..Gn)
+    for (final fg in fieldGates) {
+      final p = fit.toCanvas(res.mercLocal(fg.lat, fg.lon));
+      final r = 8.0 / z;
+      canvas.drawCircle(p, r, Paint()..color = const Color(0xFFF2C94C));
+      canvas.drawCircle(
+        p,
+        r,
+        Paint()
+          ..color = _bg
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6 / z,
+      );
+      final tp = TextPainter(
+        text: TextSpan(
+          text: fg.label,
+          style: TextStyle(
+            color: _bg,
+            fontSize: 7.5 / z,
+            fontWeight: FontWeight.w800,
+            fontFamily: 'IBMPlexMono',
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, p - Offset(tp.width / 2, tp.height / 2));
     }
     for (final g in res.gates) {
       final p = fit.toCanvas(g.pt);

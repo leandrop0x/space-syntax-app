@@ -76,7 +76,21 @@ class SegmentResult {
   final bool inStudy;
   final List<Offset> pts; // local metres, y up handled by painter
   final SegValues values; // e.g. values["NACH_R1200"]
-  SegmentResult(this.id, this.name, this.highway, this.lengthM, this.inStudy, this.pts, this.values);
+  /// v1.4b: optional unsigned grade (%) from Tobler 3D slope (0.0 when flat/disabled).
+  final double slopePct;
+  /// v1.4b: optional origin/destination attraction weight (1.0 when unweighted).
+  final double weight;
+  SegmentResult(
+    this.id,
+    this.name,
+    this.highway,
+    this.lengthM,
+    this.inStudy,
+    this.pts,
+    this.values, {
+    this.slopePct = 0.0,
+    this.weight = 1.0,
+  });
 }
 
 class StudyResults {
@@ -190,6 +204,8 @@ class StudyResults {
         inStudy,
         pts,
         values,
+        slopePct: (props['slope_pct'] as num?)?.toDouble() ?? 0.0,
+        weight: (props['weight'] as num?)?.toDouble() ?? 1.0,
       ));
     }
     return StudyResults(

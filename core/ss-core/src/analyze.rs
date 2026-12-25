@@ -272,6 +272,7 @@ impl Scratch {
         &mut self,
         g: &SegGraph,
         lens: &[f64],
+        seg_weights: Option<&[f64]>,
         origin: usize,
         ri: usize,
         acc: &mut Acc,
@@ -388,7 +389,7 @@ impl Scratch {
             }
         }
 
-        self.accumulate_brandes(origin, ri, acc, n, ch_w, false);
+        self.accumulate_brandes(origin, ri, acc, n, ch_w, seg_weights, false);
     }
 
     fn expand_finite(
@@ -460,6 +461,7 @@ impl Scratch {
         &mut self,
         g: &SegGraph,
         lens: &[f64],
+        seg_weights: Option<&[f64]>,
         origin: usize,
         r: f64,
         ri: usize,
@@ -468,7 +470,7 @@ impl Scratch {
         ch_w: f64,
     ) {
         if r.is_infinite() {
-            self.run_rn(g, lens, origin, ri, acc, n, ch_w);
+            self.run_rn(g, lens, seg_weights, origin, ri, acc, n, ch_w);
             return;
         }
 
@@ -534,7 +536,7 @@ impl Scratch {
             }
         }
 
-        self.accumulate_brandes(origin, ri, acc, n, ch_w, !self.pareto.is_empty());
+        self.accumulate_brandes(origin, ri, acc, n, ch_w, seg_weights, !self.pareto.is_empty());
     }
 
     fn accumulate_brandes(
@@ -544,13 +546,17 @@ impl Scratch {
         acc: &mut Acc,
         n: usize,
         ch_w: f64,
+        seg_weights: Option<&[f64]>,
         has_pareto: bool,
     ) {
+        let wo = seg_weights.map(|sw| sw[origin]).unwrap_or(1.0);
+        let eff_ch_w = if seg_weights.is_some() { ch_w * wo } else { ch_w };
         let mut nc = 0.0f64;
         let mut td = 0.0f64;
         for &sg_u32 in &self.reached_segs {
             let sg = sg_u32 as usize;
-            nc += 1.0;
+            let wd = seg_weights.map(|sw| sw[sg]).unwrap_or(1.0);
+            nc += wd;
             if sg == origin {
                 continue;
             }
@@ -562,24 +568,24 @@ impl Scratch {
             let d1 = if st1.settled { st1.best_ang } else { f64::INFINITY };
             let m0 = if st0.settled { st0.best_metric } else { f64::INFINITY };
             let m1 = if st1.settled { st1.best_metric } else { f64::INFINITY };
-            td += d0.min(d1);
+            td += if seg_weights.is_some() { d0.min(d1) * wd } else { d0.min(d1) };
 
             if d0.is_finite() && d1.is_finite() && (d0 - d1).abs() <= TIE_EPS {
                 if (m0 - m1).abs() <= METRIC_EPS {
                     let tot = st0.sigma + st1.sigma;
                     if tot > 0.0 {
-                        self.states[s0].end_weight = st0.sigma / tot;
-                        self.states[s1].end_weight = st1.sigma / tot;
+                        self.states[s0].end_weight = (st0.sigma / tot) * wd;
+                        self.states[s1].end_weight = (st1.sigma / tot) * wd;
                     }
                 } else if m0 < m1 {
-                    self.states[s0].end_weight = 1.0;
+                    self.states[s0].end_weight = wd;
                 } else {
-                    self.states[s1].end_weight = 1.0;
+                    self.states[s1].end_weight = wd;
                 }
             } else if d0 <= d1 {
-                self.states[s0].end_weight = 1.0;
+                self.states[s0].end_weight = wd;
             } else {
-                self.states[s1].end_weight = 1.0;
+                self.states[s1].end_weight = wd;
             }
         }
         acc.nc[ri * n + origin] = nc;
@@ -593,7 +599,7 @@ impl Scratch {
                 let st = self.states[idx];
                 let d_inter = st.delta;
                 if d_inter > 0.0 {
-                    acc.ch[base + (idx >> 1)] += quantize_choice(d_inter * ch_w);
+                    acc.ch[base + (idx >> 1)] += quantize_choice(d_inter * eff_ch_w);
                 }
                 let flow = d_inter + st.end_weight;
                 if flow > 0.0 && st.sigma > 0.0 {
@@ -616,7 +622,7 @@ impl Scratch {
                     let st = self.states[idx];
                     let d_inter = st.delta;
                     if d_inter > 0.0 {
-                        acc.ch[base + (idx >> 1)] += quantize_choice(d_inter * ch_w);
+                        acc.ch[base + (idx >> 1)] += quantize_choice(d_inter * eff_ch_w);
                     }
                     let flow = d_inter + st.end_weight;
                     if flow > 0.0 && st.sigma > 0.0 {
@@ -640,7 +646,7 @@ impl Scratch {
                     let pn = self.pareto[idx - ns];
                     let d_inter = pn.delta;
                     if d_inter > 0.0 {
-                        acc.ch[base + pn.seg as usize] += quantize_choice(d_inter * ch_w);
+                        acc.ch[base + pn.seg as usize] += quantize_choice(d_inter * eff_ch_w);
                         let pi = pn.pred as usize;
                         if pi < ns {
                             if (pi >> 1) != origin {
@@ -785,6 +791,13 @@ where
         return Acc::new(n, nr);
     }
     let lens: Vec<f64> = g.segs.iter().map(|s| s.len).collect();
+    let has_weights = g.segs.iter().any(|s| (s.weight - 1.0).abs() > 1e-12);
+    let sw_vec: Vec<f64> = if has_weights {
+        g.segs.iter().map(|s| s.weight).collect()
+    } else {
+        Vec::new()
+    };
+    let seg_weights: Option<&[f64]> = if has_weights { Some(&sw_vec) } else { None };
     let pool: std::sync::Mutex<Vec<(Acc, Scratch)>> = std::sync::Mutex::new(Vec::new());
     (start..end).into_par_iter().for_each_init(
         || Lease::take(&pool, n, nr),
@@ -792,7 +805,7 @@ where
             let (acc, sc) = lease.set();
             let (origin, w) = get(i);
             for (ri, &r) in radii.iter().enumerate() {
-                sc.run_radius(g, &lens, origin, r, ri, acc, n, w);
+                sc.run_radius(g, &lens, seg_weights, origin, r, ri, acc, n, w);
                 sc.reset();
             }
             ORIGINS_DONE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1501,5 +1514,114 @@ mod tests {
         let mr = route_metric(&g, 0, 0).expect("same-segment metric route exists");
         assert_eq!(mr.segs, vec![0]);
         assert_eq!(mr.turns, 0.0);
+    }
+
+    /// v1.4b: Brandes (2001) weighted origins/attractions multiplies each
+    /// origin-destination pair by w(origin) * w(destination) while keeping
+    /// unweighted runs (all w == 1.0) bit-for-bit identical.
+    #[test]
+    fn weighted_brandes_amplifies_anchor_corridor() {
+        // 3 collinear segments: s0 -- s1 -- s2
+        let verts = vec![
+            Pt { x: 0.0, y: 0.0 },
+            Pt { x: 100.0, y: 0.0 },
+            Pt { x: 200.0, y: 0.0 },
+            Pt { x: 300.0, y: 0.0 },
+        ];
+        let polys = vec![vec![0, 1], vec![1, 2], vec![2, 3]];
+        let pts = vec![
+            vec![verts[0], verts[1]],
+            vec![verts[1], verts[2]],
+            vec![verts[2], verts[3]],
+        ];
+        let net = net_from(verts, polys, pts);
+        let mut g = segment::build(&net, &Params::default());
+
+        let base = run(&g, &[f64::INFINITY]);
+        // Unweighted: ordered pairs (s0,s2) and (s2,s0) traverse s1 => CH(s1) == 2.0
+        assert!((base.per_radius[0].choice[1] - 2.0).abs() < 1e-9);
+
+        // Weight both endpoints x10 => ordered pairs contribute 10*10 + 10*10 = 200.0!
+        g.segs[0].weight = 10.0;
+        g.segs[1].weight = 1.0;
+        g.segs[2].weight = 10.0;
+        let weighted = run(&g, &[f64::INFINITY]);
+        assert!(
+            (weighted.per_radius[0].choice[1] - 200.0).abs() < 1e-9,
+            "expected weighted Brandes CH=200.0 on middle bridge, got {}",
+            weighted.per_radius[0].choice[1]
+        );
+        // Weighted NC from s1 reaches s0(10) + s1(1) + s2(10) = 21.0
+        assert!(
+            (weighted.per_radius[0].node_count[1] - 21.0).abs() < 1e-9,
+            "expected weighted NC=21.0, got {}",
+            weighted.per_radius[0].node_count[1]
+        );
+    }
+
+    /// v1.4b: Tobler (1993) 3D slope penalizes steep uphill routes so shortest
+    /// paths shift onto flatter alternatives when slope impedance is enabled.
+    #[test]
+    fn tobler_slope_shifts_routes_onto_flatter_bypass() {
+        let g_flat = detour_fixture();
+        // Verify flat route goes 0 -> 3 -> 2 (detour loop) or check direct vs steep.
+        // Build a 2-path diamond: s0 -> (steep s1) -> s3 vs s0 -> (flat s2) -> s3.
+        let mut g = SegGraph {
+            segs: vec![
+                segment::Segment {
+                    id: "s0".into(), poly: vec![Pt { x: 0.0, y: 0.0 }, Pt { x: 100.0, y: 0.0 }],
+                    len: 100.0, name: None, highway: "residential".into(),
+                    way_ids: vec![], weight: 1.0, slope_pct: 0.0,
+                },
+                segment::Segment {
+                    id: "s1_steep".into(), poly: vec![Pt { x: 100.0, y: 0.0 }, Pt { x: 200.0, y: 0.0 }],
+                    len: 100.0, name: None, highway: "residential".into(),
+                    way_ids: vec![], weight: 1.0, slope_pct: 20.0,
+                },
+                segment::Segment {
+                    id: "s2_flat".into(), poly: vec![Pt { x: 100.0, y: 0.0 }, Pt { x: 200.0, y: 20.0 }],
+                    len: 102.0, name: None, highway: "residential".into(),
+                    way_ids: vec![], weight: 1.0, slope_pct: 0.0,
+                },
+                segment::Segment {
+                    id: "s3".into(), poly: vec![Pt { x: 200.0, y: 0.0 }, Pt { x: 300.0, y: 0.0 }],
+                    len: 100.0, name: None, highway: "residential".into(),
+                    way_ids: vec![], weight: 1.0, slope_pct: 0.0,
+                },
+            ],
+            conns: vec![
+                // s0 exits at end 1 into s1 (straight 0.0) or s2 (slight turn 0.25)
+                [
+                    vec![],
+                    vec![
+                        segment::Conn { seg: 1, end: 0, ang: 0.0 },
+                        segment::Conn { seg: 2, end: 0, ang: 0.25 },
+                    ],
+                ],
+                [
+                    vec![segment::Conn { seg: 0, end: 1, ang: 0.0 }],
+                    vec![segment::Conn { seg: 3, end: 0, ang: 0.0 }],
+                ],
+                [
+                    vec![segment::Conn { seg: 0, end: 1, ang: 0.25 }],
+                    vec![segment::Conn { seg: 3, end: 0, ang: 0.25 }],
+                ],
+                [
+                    vec![
+                        segment::Conn { seg: 1, end: 1, ang: 0.0 },
+                        segment::Conn { seg: 2, end: 1, ang: 0.25 },
+                    ],
+                    vec![],
+                ],
+            ],
+        };
+        let _ = g_flat;
+        // Flat: straight s1 wins (0.0 < 0.5)
+        let r_flat = route(&g, 0, 3).unwrap();
+        assert_eq!(r_flat.segs, vec![0, 1, 3]);
+        // Apply Tobler +20% uphill penalty onto entering s1 from s0
+        g.conns[0][1][0].ang += segment::tobler_slope_penalty(0.20, 100.0, 1.0);
+        let r_hill = route(&g, 0, 3).unwrap();
+        assert_eq!(r_hill.segs, vec![0, 2, 3], "steep uphill must route walkers onto flatter bypass");
     }
 }

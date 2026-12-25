@@ -157,6 +157,45 @@ fn parse_cfg(cfg_v: &serde_json::Value) -> Result<StudyConfig, String> {
     if let Some(b) = cfg_v["oracle_straight"].as_bool() {
         params.oracle_straight = b;
     }
+    // v1.4b: optional Brandes (2001) weighting & Tobler (1993) 3D slope.
+    if let Some(wm) = cfg_v["weight_mode"].as_str() {
+        params.weight_mode = match wm {
+            "length" => ss_core::model::WeightMode::Length,
+            "transit" => ss_core::model::WeightMode::Transit,
+            "custom_pins" => ss_core::model::WeightMode::CustomPins,
+            _ => ss_core::model::WeightMode::None,
+        };
+    }
+    if let Some(arr) = cfg_v["anchor_pins"].as_array() {
+        params.anchor_pins = arr
+            .iter()
+            .filter_map(|p| serde_json::from_value(p.clone()).ok())
+            .collect();
+    }
+    if let Some(b) = cfg_v["slope_enabled"].as_bool() {
+        params.slope.enabled = b;
+    }
+    if let Some(st) = cfg_v["slope_strength"].as_f64() {
+        if st.is_finite() {
+            params.slope.strength = st.clamp(0.0, 5.0);
+        }
+    }
+    if let Some(arr) = cfg_v["elevations"].as_array() {
+        params.elevations = arr
+            .iter()
+            .filter_map(|row| {
+                let a = row.as_array()?;
+                if a.len() < 3 {
+                    return None;
+                }
+                Some(ss_core::model::ElevSample {
+                    lat: a[0].as_f64()?,
+                    lon: a[1].as_f64()?,
+                    z_m: a[2].as_f64()?,
+                })
+            })
+            .collect();
+    }
     let gates: Vec<Gate> = cfg_v["gates"]
         .as_array()
         .map(|a| {
@@ -447,6 +486,12 @@ fn seg_feature(
     props.insert("highway".into(), sg.highway.clone().into());
     props.insert("length_m".into(), serde_json::json!((sg.len * 10.0).round() / 10.0));
     props.insert("in_study_area".into(), serde_json::json!(in_study[i]));
+    if sg.slope_pct > 0.0 {
+        props.insert("slope_pct".into(), serde_json::json!((sg.slope_pct * 10.0).round() / 10.0));
+    }
+    if (sg.weight - 1.0).abs() > 1e-12 {
+        props.insert("weight".into(), serde_json::json!((sg.weight * 1000.0).round() / 1000.0));
+    }
     for rr in &analysis.per_radius {
         let l = radius_label(rr.radius);
         let (nc, td, ch) = (rr.node_count[i], rr.total_depth[i], rr.choice[i]);
@@ -826,6 +871,12 @@ fn graph_fingerprint(g: &SegGraph) -> u64 {
             }
         }
     }
+    if g.segs.iter().any(|s| (s.weight - 1.0).abs() > 1e-12) {
+        h.eat(0x5747_4854);
+        for s in &g.segs {
+            h.eat(s.weight.to_bits());
+        }
+    }
     h.0
 }
 
@@ -856,7 +907,9 @@ fn stage_analyze_chunk(opts_json: &str) -> Result<String, String> {
     let mut phase = "traversing";
     if s.seg.is_none() {
         let net = s.net.as_ref().ok_or("no network: run clean first")?;
-        s.seg = Some(ss_core::segment::build(net, &s.cfg.params));
+        let mut built = ss_core::segment::build(net, &s.cfg.params);
+        ss_core::segment::apply_weights_and_slope(&mut built, s.zone, &s.cfg.params);
+        s.seg = Some(built);
         s.net = None;
         s.partial = None;
         s.published = 0;
@@ -1114,7 +1167,8 @@ fn stage_analyze() -> Result<String, String> {
     let s = guard.as_mut().ok_or("no session: run load first")?;
     if s.analysis.is_none() {
         let net = s.net.as_ref().ok_or("no network: run clean first")?;
-        let seg2 = ss_core::segment::build(net, &s.cfg.params);
+        let mut seg2 = ss_core::segment::build(net, &s.cfg.params);
+        ss_core::segment::apply_weights_and_slope(&mut seg2, s.zone, &s.cfg.params);
         let analysis = ss_core::analyze::run(&seg2, &s.radii);
         s.seg = Some(seg2);
         s.analysis = Some(analysis);
@@ -1305,6 +1359,13 @@ fn publish_partial(
     header.insert("radii_pending".into(), serde_json::json!(s.radii.len() - done_radii));
     header.insert("graph_fp".into(), serde_json::json!(fp_hex(s.graph_fp)));
     header.insert("origins_fp".into(), serde_json::json!(fp_hex(s.origins_fp)));
+    if s.cfg.params.weight_mode != ss_core::model::WeightMode::None {
+        header.insert("weight_mode".into(), serde_json::json!(s.cfg.params.weight_mode.as_str()));
+    }
+    if s.cfg.params.slope.enabled {
+        header.insert("slope_enabled".into(), serde_json::json!(true));
+        header.insert("slope_strength".into(), serde_json::json!(s.cfg.params.slope.strength));
+    }
 
     // payload first, sidecar second — see stage_normalize for why the order
     // matters
@@ -1396,6 +1457,13 @@ and absent for segments that were not run.",
     // recomputing them; a different fingerprint must refuse the merge.
     header.insert("graph_fp".into(), serde_json::json!(fp_hex(s.graph_fp)));
     header.insert("origins_fp".into(), serde_json::json!(fp_hex(s.origins_fp)));
+    if s.cfg.params.weight_mode != ss_core::model::WeightMode::None {
+        header.insert("weight_mode".into(), serde_json::json!(s.cfg.params.weight_mode.as_str()));
+    }
+    if s.cfg.params.slope.enabled {
+        header.insert("slope_enabled".into(), serde_json::json!(true));
+        header.insert("slope_strength".into(), serde_json::json!(s.cfg.params.slope.strength));
+    }
 
     // Streaming path: write the payload straight to disk and hand back only
     // the header. The caller reads the file; nothing metropolitan-sized ever
