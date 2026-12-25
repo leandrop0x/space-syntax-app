@@ -1,176 +1,110 @@
-# Play Console — everything to paste, and how to answer
+# Store Listings — StreetGraph (v1.2.0, Build 58)
 
-Refreshed 8 October 2026 for build 43 (round 43, step A).
-Assets in this folder: `icon-512.png`, `feature-graphic-1024x500.png`,
-`screenshots/`: the four `android-*.png` are from the Android emulator,
-padded (never cropped) to 9:16 (1350 x 2400). The older `1-…4-` files are
-iPhone captures from build 37 and are superseded; do not upload both sets.
-The bundle to upload: **not yet built** — it follows the new upload key
-(`tools/build-android.sh play`). The 29 Aug bundle in `../SpaceSyntaxApp Play/`
-is signed with the retired, exposed key: never upload it.
+Assets in this folder:
+- `StreetGraph-1.2.0+58.aab` — signed 3-ABI release bundle for Google Play
+- `icon-512.png` — 512×512 StreetGraph store icon
+- `feature-graphic-1024x500.png` — 1024×500 Google Play feature graphic
+- `screenshots/` — Build 58 Google Play phone & tablet framed slides
+
+Apple App Store slides live in `../SpaceSyntaxApp Store Assets/` (iPhone 6.9" and iPad 13").
 
 ---
 
-## App details
+## App identity (both stores)
 
-- **App name** (30 max): `SpaceSyntaxApp`
-- **Short description** (80 max):
-  `Space syntax analysis on your phone — NACH and NAIN over satellite imagery.`
-- **Category**: Maps & Navigation
-- **Tags**: maps, urban planning, research
-- **Contact email**: bydesign@consilio.ltd
+- **App name** (30 max): `StreetGraph`
+- **Subtitle (App Store, 30 max)**: `Urban Street Network Analysis`
+- **Short description (Google Play, 80 max)**:
+  `Urban street-network analysis — NACH and NAIN over satellite imagery.`
+- **Category**: Maps & Navigation (Secondary on App Store: Reference or Education)
+- **Tags (Play)**: maps, urban planning, research
+- **Contact email**: bydesign@consilio.ltd (or leandro.poco@gmail.com)
 - **Privacy policy URL**: `https://github.com/leandrop0x/ss-extracts/blob/main/privacy-policy.md`
-  — only once the owner has approved publishing it there (the file is
-  prepared in a local clone, not pushed; see the note at the bottom)
+- **Support / Open-source URL**: `https://github.com/leandrop0x/streetgraph`
+- **Package / Bundle ID (unchanged)**: `dev.leandrop0x.foreground`
+- **Apple App ID (unchanged)**: `6803673650`
 
-## Full description (paste as-is)
+---
 
-SpaceSyntaxApp runs space syntax analysis — the configurational method used in
-urban research and planning practice — entirely on your phone.
+## Full description (paste into both Google Play & App Store)
 
-Drop a pin anywhere in the world. The app fetches OpenStreetMap road centre
-lines around it, cleans them automatically with a full audit log, and runs
-angular segment analysis (tulip-1024) at radii from 400 m to 10 km, plus Rn.
-Results are drawn over satellite imagery and can be exported as a printed
-atlas. A short tutorial walks a first-time user through a study of their own
-streets (or a bundled sample, if they prefer not to share a location).
+StreetGraph runs angular street-network analysis — the centrality and
+connectivity methods used in urban design, mobility research, and planning
+practice — directly on your device.
+
+Drop a pin anywhere in the world. StreetGraph downloads OpenStreetMap road
+centre lines around it, cleans the network automatically with a full audit log,
+and computes continuous-angle centrality at radii from 400 m to 10 km plus full
+network extent (Rn). Results render over satellite imagery and export cleanly
+to QGIS, CSV, GeoJSON, DXF, SVG, and print-ready A4 PDF atlases.
 
 WHAT IT COMPUTES
 
-• NACH — normalised angular choice: through-movement potential, the streets
-  that journeys pass through.
-• NAIN — normalised angular integration: to-movement potential, the streets
-  that are easiest to reach.
-• The raw measures behind them — angular choice, total depth and node count —
-  for the whole analysed network, so you can see how values behave out to the
-  edge of the map as well as inside the study area.
+• NACH — Normalised Angular Choice: through-movement potential, showing which
+  streets carry passing journeys across the network.
+• NAIN — Normalised Angular Integration: to-movement potential, showing which
+  streets are easiest to reach from everywhere else.
+• Raw measures — Angular Choice, Total Depth, and Node Count — computed across
+  the full buffered network (2x the largest radius) to avoid edge effects.
 
-CHECKED AGAINST THE REFERENCE
+INDEPENDENT CLEAN-ROOM ENGINE
 
-The analysis engine is a port of the angular segment analysis in depthmapX,
-the program the field's published results were generated with, created by
-Alasdair Turner and maintained by Tasos Varoudis and the UCL Space Syntax
-Laboratory (GPLv3). It is held to exact agreement with depthmapX: node count
-matching as integers, total depth and choice within one part in ten thousand, at
-finite radii as well as at Rn. Every study records the version it was computed
-with. Full credits: github.com/leandrop0x/ss-extracts/blob/main/credits.md
+StreetGraph runs an independent open-source Rust analysis engine (MIT /
+Apache-2.0) built from published graph algorithms: continuous-angle shortest
+paths (Dijkstra 1959) with Pareto metric-dominance re-opening at finite radii,
+exact fractional betweenness accumulation (Brandes 2001), and Hillier–Yang–
+Turner (2012) NACH/NAIN normalisation. Every study records its engine version,
+cleaning log, and parameters for full reproducibility.
 
-BUILT FOR FIELDWORK
+BUILT FOR FIELDWORK & RESEARCH
 
-• Download a map region once and work offline inside it.
-• A long analysis saves milestones as it goes and resumes if it is interrupted.
-• Manual corrections — link, unlink, extend, straighten — and gates for
-  private or gated streets. Everything is replayed on re-runs and written to
-  an audit log.
-• The foreground network filter keeps the streets that stay structurally
-  important at every scale, not just the one on screen.
-• Atlas PDF export: one map per measure and radius, with legends, scale bar,
-  north arrow and full attribution.
-• Walkable studies: a second network of streets, squares, footways and paths,
-  with radii up to 2 km, and whole-region studies for a city.
-• An option to leave out motorways, expressways and tollways from vehicular
-  studies.
-• Search for a street, a square or a place inside your downloaded maps.
-• A legend with values, and screens that use the width of a tablet.
+• Vehicular and Walkable modes: switch between full road networks and
+  pedestrian-accessible streets, paths, alleys, and crossings.
+• Optional curve splitting: choose between simplified centre-lines or curved
+  sub-segments for bending streets.
+• Offline map regions: download a region once and run studies without mobile
+  data.
+• Crash-safe resume: long analyses save milestones as they run and resume where
+  they left off if interrupted.
+• Manual street editor: link, unlink, extend, straighten, or gate private
+  streets — replayed deterministically on every re-run and recorded in the
+  audit log.
+• Foreground network filter: isolate the streets that remain structurally
+  important across multiple scales.
+• Research exports: one-tap QGIS package (GeoPackage + styled QML layers +
+  CSV + REPRODUCE.txt), UTM DXF/SVG, and multi-page A4 landscape PDF atlases.
+• Private sync & nearby transfer: sync study setups via iCloud or your own
+  Google Drive, or transfer complete studies over local Wi-Fi via QR code.
 
-Street network data © OpenStreetMap contributors, licensed ODbL. Imagery ©
-Esri and its data providers.
+Street network data © OpenStreetMap contributors (ODbL). Satellite imagery ©
+Esri, Maxar, Earthstar Geographics, and the GIS User Community.
 
-This is a research instrument, not a navigation app. It will not tell you
-where to turn.
-
----
-
-## App content declarations — recommended answers
-
-You sign these, so here is the reasoning as well as the answer.
-
-**Data safety → does the app collect or share user data?**
-Recommended: **yes, Location (precise and approximate), and nothing else.**
-
-Play counts data as *collected* when it leaves the device. Nothing about you
-is stored anywhere by us — we run no servers — but when you use the location
-button, the coordinate becomes the map area, and the requests for street data
-and satellite tiles carry that area to OpenStreetMap and Esri. Declaring "no
-data collected" would be arguable but not obviously true, and the honest
-declaration costs nothing:
-
-- Data type: **Location → Approximate location, Precise location**
-- Collected: **yes**. Shared: **no** (the requests are the user's own action,
-  and no third party receives data to use for its own purposes).
-- Purpose: **App functionality** only.
-- **Processed ephemerally** — tick this; the coordinate is used to build a
-  request and never stored.
-- **Not linked to a user identity** — there are no accounts.
-- Users can request deletion: **not applicable / no data is retained.**
-
-**Security practices**
-- Encrypted in transit: **yes** (every endpoint is HTTPS).
-
-**Other declarations**
-- Ads: **no ads.**
-- In-app purchases: **none.**
-- Target audience: **18 and over** (a professional research tool; keeps the
-  app out of the Families programme, which it does not belong in).
-- Content rating questionnaire: category **Utility / Productivity**; answer no
-  to every violence, sexual content, profanity, gambling and drugs question.
-  Expect "Everyone" / PEGI 3.
-- Government app: **no.** Financial features: **none.** Health: **no.**
-  News: **no.**
-- App access: **all functionality is available without an account** — say so;
-  no test credentials are needed.
-- Government-issued ID, biometrics, tracking: none.
-
-### What's new in this release (Play "release notes", 500 characters max)
-
-`Build 43: first-run tutorial with two bundled samples; walkable networks and whole-region studies; option to leave out motorways; faster large studies; legend with values; street and place search; layouts for tablets. NAIN now uses (NC+2)^1.2/TD, so its values differ from earlier builds.`
-
-(Android had been on build 37 since 29 August; this is the catch-up.)
-
-### Data safety and App-content answers for this release (changes marked)
-
-- **Location**: still **yes — approximate and precise, collected, not shared,
-  App functionality, processed ephemerally, not linked to identity.** What it
-  is used for now includes the **tutorial's first study** ("Use where I am"),
-  as well as the location button on the pin and region screens. The tutorial
-  can be done on bundled samples instead, so location stays optional.
-- **What leaves the device on Android: only the map and imagery requests** —
-  OpenStreetMap extracts (GitHub) and public Overpass servers for street
-  data, and Esri for satellite tiles. **There is no Apple search, no iCloud
-  sync, and no update check on Android** (those exist on Apple platforms
-  only). So no new data type is added to the form.
-- **Permissions in the manifest**: INTERNET, ACCESS_FINE_LOCATION,
-  ACCESS_COARSE_LOCATION. Nothing else.
-- Privacy policy URL, once the owner approves publishing it:
-  `https://github.com/leandrop0x/ss-extracts/blob/main/privacy-policy.md`
-  (see the note at the bottom: it replaces the "wherever it ends up" line).
-- Ads, in-app purchases, target audience, content rating, app access,
-  government/financial/health/news: unchanged, as above.
+StreetGraph is an independent research and urban design instrument, not a
+turn-by-turn navigation app.
 
 ---
 
-## Internal testing
+## What's New in 1.2.0 (Build 58)
 
-1. Create the app in Play Console (name `SpaceSyntaxApp`, language English
-   (US), app not game, free).
-2. Complete **App content** using the answers above.
-3. **Testing → Internal testing → Create new release**, upload
-   `app-release.aab`, write release notes, roll out.
-4. Add testers by email in the internal testing list, then send yourself the
-   opt-in link. Internal testing installs arrive through the Play Store app
-   and update the way TestFlight builds do.
+• Rebranded as StreetGraph with a new icon, obsidian slate visual palette, and
+  open-source MIT / Apache-2.0 licence.
+• New independent clean-room Rust engine using continuous-angle Dijkstra
+  routing, Pareto finite-radius dominance, and Brandes fractional betweenness.
+• One-tap QGIS package export (GeoPackage, styled QML layers, CSV, and
+  REPRODUCE.txt) plus full A4 PDF Atlas export with personalised credit line.
+• Optional per-study curve splitting toggle and improved walkable network
+  preservation for dual-carriageway crossings and pedestrian alleys.
+• Added a "Your location" button on map screens and refined cross-platform
+  layout across phone, tablet, and desktop.
 
-Play App Signing is on by default: Google holds the app signing key and
-`~/keys/spacesyntaxapp-upload.jks` is only the upload key. (The old upload key
-is exposed and is being replaced: `tools/make-android-key.sh --rotate`.) Losing the upload
-key is recoverable through Play support; losing it is still a bad day, so back
-it up.
+---
 
-## Where the privacy policy lives
+## App content declarations (Google Play)
 
-Decided (owner, 8 October 2026): the policy lives in the public `ss-extracts`
-repository, at
-`https://github.com/leandrop0x/ss-extracts/blob/main/privacy-policy.md`, and
-that is the URL to give Play. It is published there only after the owner's
-explicit yes; until then the file exists only as a local, uncommitted copy. It
-has to stay reachable for as long as the app is listed.
+- **Data safety**: Location (Approximate & Precise) collected ephemerally for
+  App functionality only; not shared; not linked to identity; encrypted in
+  transit (HTTPS).
+- **Ads**: None. **In-app purchases**: None.
+- **Target audience**: 18 and over (professional research tool).
+- **Content rating**: Utility / Productivity → Everyone / PEGI 3.
+- **App access**: All functionality is available without an account.
