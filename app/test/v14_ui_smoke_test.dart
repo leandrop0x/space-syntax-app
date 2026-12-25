@@ -13,8 +13,18 @@ import 'package:foreground/screens/gate_counter_sheet.dart';
 import 'package:foreground/screens/pin_screen.dart';
 
 void main() {
-  setUpAll(() async {
-    await initPaths();
+  late Directory testRoot;
+
+  setUpAll(() {
+    testRoot = Directory.systemTemp.createTempSync('sg_v14_ui_');
+    containerRoot = testRoot.path;
+    Directory(appDocs).createSync(recursive: true);
+  });
+
+  tearDownAll(() {
+    try {
+      testRoot.deleteSync(recursive: true);
+    } catch (_) {}
   });
 
   testWidgets('PinScreen Research Options are OFF by default and toggle cleanly', (tester) async {
